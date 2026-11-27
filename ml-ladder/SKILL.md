@@ -52,8 +52,10 @@ repacking exceeds compute by >2× on a local $0 run, fix the loop before launchi
 7. **Held out means held out.** Split by source (instrument, game, opponent, singer) and assert zero
    shared groups. Check the pretrained model's training data for your test set. Keep a reserve that
    is scored once, and a list of what each held-out item has already been used for.
-8. **The learner can see what the player sees.** Two states a player tells apart give different
-   inputs; list zero-variance columns; the learner's own last action is in its input.
+8. **The learner can see and remember what the player sees.**
+   - *Single-frame contrast:* Two states a player tells apart give different inputs AND non-zero logit deltas; list zero-variance columns; the learner's own last action is in its input.
+   - *Temporal reachability (sequential / partially observable tasks):* Two trajectories with identical current frame $o_t$ that differ only in a key event $k$ steps earlier (within the task's memory horizon) must yield non-zero memory delta $\|h_t(A) - h_t(B)\| > 0$ and non-zero $\partial \text{logits}_t / \partial o_{t-k}$ at random init. (Catches blind recurrent bottlenecks like a `MinGRU` fed only coarse vitals while spells/events/cover bypass memory.)
+   - *Supervised representation ceiling (before paid RL):* On ~1,000 rollout states, a 10-second linear/shallow probe over the architecture's outputs must decode the task's key tactical predicates (e.g., LoS reachability, lockout/CD state, root/CC state) cleanly above chance before burning RL compute.
 9. **One episode watched (or read by a cheap trace reader).** Open one trace or replay before any
    table, and write what happened in the task's own words (casts started, casts finished, why they
    broke). For repeated runs, export a compact ~50-line play-by-play story per fight so a cheap

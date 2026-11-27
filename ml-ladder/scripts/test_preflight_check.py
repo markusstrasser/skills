@@ -56,6 +56,7 @@ def block(tmp_path: Path, trivial: str = "9/640") -> Path:
         },
         "inputs": {
             "states_differ": True,
+            "temporal_reachable": True,
             "zero_variance_columns": [],
             "artifact": "a.txt",
         },
@@ -118,6 +119,7 @@ def test_unfilled_template_fails(tmp_path):
     [
         ("replay", "same_seed_identical", False, "same trajectory"),
         ("inputs", "states_differ", False, "different inputs"),
+        ("inputs", "temporal_reachable", False, "propagate past events"),
         ("held_out", "shared_groups", 5, "share no source group"),
         ("regime", "matches_deployment", False, "pipeline the model will run in"),
     ],
@@ -135,3 +137,11 @@ def test_no_arm_score_and_no_bar_says_nothing_was_compared(tmp_path, capsys):
     assert pc.main([str(block(tmp_path))]) == 0
     out = capsys.readouterr().out
     assert "NOT compared" in out and "below the arm" not in out
+
+
+def test_stateless_temporal_reachable_passes(tmp_path):
+    path = block(tmp_path)
+    data = json.loads(path.read_text())
+    data["inputs"]["temporal_reachable"] = "stateless"
+    path.write_text(json.dumps(data))
+    assert pc.main([str(path), "--arm-score", "500/640"]) == 0

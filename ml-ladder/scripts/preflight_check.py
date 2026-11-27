@@ -27,7 +27,12 @@ ROWS = {
     "smallest": ("sub_skills", "task", "result", "artifact"),
     "replay": ("same_seed_identical", "same_code_pair", "artifact"),
     "held_out": ("split_unit", "shared_groups", "prior_use", "artifact"),
-    "inputs": ("states_differ", "zero_variance_columns", "artifact"),
+    "inputs": (
+        "states_differ",
+        "temporal_reachable",
+        "zero_variance_columns",
+        "artifact",
+    ),
     "regime": ("scored_in", "matches_deployment", "artifact"),
     "watched": ("saw", "artifact"),
 }
@@ -56,7 +61,12 @@ TEMPLATE = {
         "prior_use": "",
         "artifact": "",
     },
-    "inputs": {"states_differ": None, "zero_variance_columns": [], "artifact": ""},
+    "inputs": {
+        "states_differ": None,
+        "temporal_reachable": None,
+        "zero_variance_columns": [],
+        "artifact": "",
+    },
     "regime": {
         "scored_in": "the pipeline, state length and inputs the score came from",
         "matches_deployment": None,
@@ -129,6 +139,12 @@ def check(
             "two states a player tells apart must give different inputs",
         ),
         (
+            "inputs",
+            "temporal_reachable",
+            (True, "stateless"),
+            "sequential models must propagate past events into memory/logits (or declare 'stateless')",
+        ),
+        (
             "held_out",
             "shared_groups",
             0,
@@ -144,7 +160,8 @@ def check(
         entry = block.get(row)
         if isinstance(entry, dict) and not empty(entry.get(field)):
             value = entry[field]
-            if type(value) is not type(want) or value != want:
+            allowed = want if isinstance(want, tuple) else (want,)
+            if not any(type(value) is type(ok) and value == ok for ok in allowed):
                 problems.append(f"{row}.{field} is {value!r}: {meaning}")
 
     control = block.get("positive_control", {})
