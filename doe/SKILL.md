@@ -31,6 +31,7 @@ For every contrasted PAIR of arms: are they graded under the identical, FULL sou
 - Bundled treatment → one treatment-vs-control arm cannot attribute the effect; build a ladder.
 - **SHAM-0** first (cheapest): does treatment beat the naive baseline at all, same budget/metric? If not, stop.
 - **SHAM-A/B/C**: each strips exactly ONE component; run cheapest-and-most-damning first (content-scramble usually sharpest). (`sham-integrity`.)
+- **Bundle-screen vs interaction attribution**: A flat bundle kills nothing unless each component's manipulation check fired (one toxic change can mask a working one). A winning bundle establishes joint effect in the tested regime only; for an interaction claim, run the smallest unaliased contrast (at k ≤ 3 and cheap/inference arms, run the full 2^k — a 3-factor half-fraction aliases main effects with 2-factor interactions).
 - **Treatment information budget**: for any arm that compresses/summarizes context, compute per-unit tokens (total ÷ units) and name the primitives the observable needs; if they cannot fit, the arm is STARVED and the design measures compression loss. (`treatment-starvation`.)
 
 ### 4. Controls

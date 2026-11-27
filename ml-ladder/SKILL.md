@@ -72,6 +72,7 @@ repacking exceeds compute by >2× on a local $0 run, fix the loop before launchi
 | Zero or near zero everywhere | The harness: rerun row 1 | Representation, reward |
 | A trivial policy matches the arm | The task, panel or opponent | More training |
 | Policy breaks multi-step actions or cannot hold commitment across ticks | Action / temporal abstraction (macro-skills, action chunking, duration head) | Reward tweaks, LR sweeps |
+| Probe decodes a tactical feature, yet the action never executes or gets zero gradient | Controls, action mask, or exploration/credit gate (verify execution and active mask) | Backbone capacity, loss weights |
 | Nothing ever wins; random play never shows the behaviour | Establish one working positive control on the real task first (macro-actions, compact public features, imitation, or synthesized code), then ablate downward; or shrink the action space (rows 4, 5) | Reward variants, micro-slicing dead sub-tasks |
 | Wins plateau against a fixed scripted opponent | The opponent or data: give the script the learned rule, add opponents that beat the trivial policy | Scale |
 | A denser objective improves its own score and play stays the same | Whatever the watched episode shows is missing (the action never completes, the panel is trivial) | Another objective |
@@ -94,7 +95,11 @@ keep micro-slicing a 0/N substrate into narrower sub-tasks that still lose the r
 **Intervene before explaining.** A cause read from code or a trace is a guess until one of these,
 each minutes long, has run: switch the suspected rule off; force the missing behaviour and count what
 it recovers; remove one input from the frozen model; fork the saved state so one decision differs;
-give the opponent the learned rule; shuffle the labels the method claims to use.
+give the opponent the learned rule; shuffle the labels the method claims to use. Before training on a
+proposed serial bundle, reproduce the intervention on the exact intended parent and verify each
+necessary action executed (a flat run with failed execution or zero exposure is inconclusive). Before
+implementing a paper's method, read its full body, appendices, and official code when linked — never
+code from an abstract or recalled equation.
 
 **Bound before searching.** Compute a ceiling first: perfect hindsight over the action set, or a
 large offline model on the same items and scorer. If the ceiling is near the current score, the
@@ -114,7 +119,10 @@ the shipped product's metric.
 - State the regime: model, mode, checkpoint, panel, seeds. A win or a kill does not carry to another
   regime; mark it unverified there.
 - One block of seeds is one draw. Run a second fresh block before telling anyone.
-- A fork reproduces its source's score before any change is measured on it.
+- A fork reproduces its source's score before any change is measured on it. A training branch either
+  restores full trainer state (actor, critic, EMA, optimizers, schedules, league counters) or is a
+  fresh warm-start whose control is a matched fresh warm-start — never label a weight-only restart
+  "continuation".
 - Print per-suite rows beside any pooled number, on the items every arm shares.
 - After any clean, controlled lever result (win or null) on an immutable referee, append one row to
   `references/effect-ledger.md` so future RL projects inherit what actually worked and at what scale.
