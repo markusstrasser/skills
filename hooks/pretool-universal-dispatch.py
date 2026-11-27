@@ -227,25 +227,9 @@ def run_tab_and_dupread(tool_name, tool_input, ppid, scope=""):
 
             total_reads = sum(1 for ln in lines if ln.split("|", 1)[0] == fpath and _since_change(ln))
 
-            if not has_offset and total_reads >= 4:
-                warn = (
-                    f"BLOCKED: {os.path.basename(fpath)} read {total_reads}x this session "
-                    "(full file, unchanged since). Content is in context, or a script can keep "
-                    "it in a variable. Use offset/limit for a specific section, or explain why "
-                    "you need the full content again."
-                )
-                block = True
-            elif not has_offset and total_reads >= 3:
-                warn = (
-                    f"REPEATED READ ({total_reads}x): {os.path.basename(fpath)} — content is "
-                    "likely still in context. Use offset/limit if you need a specific section."
-                )
-            # A second read within 20 tool calls used to draw "DUPLICATE READ ... likely still in
-            # context" here. Removed 2026-11-23: under Code Mode a script's read lands in a
-            # variable, not in context, so a read-edit-verify script drew it on correct work, and
-            # every `file(p).exists()` in a wait loop drew it too (115 on one lane marker). The
-            # 3x warning and 4x block stay. (The share of fires this tier accounted for was not
-            # measured; 25 of 32 in one week's Claude transcripts.)
+            # Duplicate-read warnings and >=4x hard blocks retired 2026-11-27
+            # (488 unique blocks + 1,117 warns in 30d; high friction on polling and Code Mode).
+            # Read history tracking still updates so precompact/reaper state stays clean.
         # `file(p).exists()` in a script is a Read with offset 0 and limit 1 (probed
         # 2026-11-23): an existence check, often polled, never content. It is not tracked.
         is_existence_probe = offset == 0 and tool_input.get("limit") == 1

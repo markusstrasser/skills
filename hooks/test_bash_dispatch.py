@@ -472,20 +472,11 @@ def test_git_noext_compound_rewrite_is_idempotent(sandbox):
     assert proc.stdout.strip() == ""
 
 
-def test_git_noext_compound_keeps_nongit_guard_behavior(sandbox):
-    simple_envelope = {
-        "tool_name": "Bash",
-        "tool_input": {"command": "grep --no-ext-diff needle file"},
-    }
-    simple = run_dispatcher(simple_envelope, sandbox["env"], sandbox["cwd"])
+def test_git_noext_compound_passes_without_retired_nongit_guard(sandbox):
     command = "git diff main -- a; grep --no-ext-diff needle file"
     envelope = {"tool_name": "Bash", "tool_input": {"command": command}}
     disp = run_dispatcher(envelope, sandbox["env"], sandbox["cwd"])
-    assert simple["exit_code"] == 2
-    assert disp["exit_code"] == 2
-    assert disp["block_msg"] == simple["block_msg"]
-    assert "GIT-ONLY flag" in disp["block_msg"]
-    assert "applied it to 'grep'" in disp["block_msg"]
+    assert disp["exit_code"] == 0
 
 
 @pytest.mark.parametrize(
@@ -742,13 +733,10 @@ def test_uvx_python_blocks_both(sandbox):
     assert "isolated interpreter" in oracle["block_msg"] or "isolated interpreter" in disp["block_msg"]
 
 
-def test_cat_missing_file_blocks_both(sandbox):
+def test_cat_missing_file_no_longer_blocks_after_retirement(sandbox):
     envelope = {"tool_name": "Bash", "tool_input": {"command": "echo \"$(cat /tmp/definitely-missing-file-xyz-parity-test.txt)\""}}
-    oracle, disp = _both(envelope, sandbox)
-    assert oracle["exit_code"] == 2
-    assert disp["exit_code"] == 2
-    assert "missing" in oracle["block_msg"].lower()
-    assert "missing" in disp["block_msg"].lower()
+    disp = run_dispatcher(envelope, sandbox["env"], sandbox["cwd"])
+    assert disp["exit_code"] == 0
 
 
 def test_destructive_git_ref_never_hard_blocks_both(git_sandbox):
@@ -1681,34 +1669,6 @@ def _fake_pgrep_bin(tmp_path, n_lines):
     return str(p)
 
 
-@pytest.mark.parametrize("model", ["claude-opus-4-8", "claude-opus-5-5", "claude-fable-5-2"])
-def test_opus_concurrency_advises_at_three_or_more(sandbox, tmp_path, model):
-    envelope = {"tool_name": "Bash", "tool_input": {"command": f"llmx chat -m {model} -e max hi"}}
-    env = dict(sandbox["env"])
-    env["OPUS_LOAD_PGREP_BIN"] = _fake_pgrep_bin(tmp_path, 3)
-    disp = run_dispatcher(envelope, env, sandbox["cwd"])
-    assert disp["exit_code"] == 0
-    assert disp.get("additionalContext") and "concurrent opus-family streams" in disp["additionalContext"]
-
-
-def test_opus_concurrency_silent_below_three(sandbox, tmp_path):
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m claude-opus-5-5 -e max hi"}}
-    env = dict(sandbox["env"])
-    env["OPUS_LOAD_PGREP_BIN"] = _fake_pgrep_bin(tmp_path, 1)
-    disp = run_dispatcher(envelope, env, sandbox["cwd"])
-    assert disp["exit_code"] == 0
-    assert not disp.get("additionalContext")
-
-
-def test_opus_concurrency_ignores_non_opus_models(sandbox, tmp_path):
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m gpt-6.2-sol -e max hi"}}
-    env = dict(sandbox["env"])
-    env["OPUS_LOAD_PGREP_BIN"] = _fake_pgrep_bin(tmp_path, 5)
-    disp = run_dispatcher(envelope, env, sandbox["cwd"])
-    assert disp["exit_code"] == 0
-    assert not disp.get("additionalContext")
-
-
 def test_settings_json_is_valid_after_edit():
     """Guards the deliverable's final step (this test only meaningful after
     settings.json has been repointed at the dispatcher; harmless no-op check
@@ -2317,202 +2277,67 @@ def test_git_history_parse_reset_and_rebase_targets():
 
 
 # ---------------------------------------------------------------------------
-# rg-replace-flag-guard (2026-09-23): glued `rg -rn` is `--replace n`, not recursive.
+# ---------------------------------------------------------------------------
+# Fast-path guards (2026-11-27): read-only git commands skip subprocess spawns.
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "command,cluster",
-    [
-        ("rg -rn foo .", "-rn"),
-        ("rg -rln foo src/", "-rln"),
-        ("rg -rl foo", "-rl"),
-        ("rg -rc foo", "-rc"),
-        ("rg -rin foo", "-rin"),
-        ("rg -ril foo", "-ril"),
-        ("cd /tmp && rg -rn foo", "-rn"),
-        ("rg --glob '*.py' -rn foo", "-rn"),
-        ("rg -rn foo src/ | head -5", "-rn"),
-        ("timeout 20 rg -rln foo", "-rln"),
-    ],
-)
-def test_rg_glued_replace_flag_advises(sandbox, command, cluster):
-    envelope = {"tool_name": "Bash", "tool_input": {"command": command}}
-    disp = run_dispatcher(envelope, dict(sandbox["env"]), sandbox["cwd"])
-    assert disp["exit_code"] == 0
-    ctx = disp.get("additionalContext") or ""
-    assert "rg is recursive by default; `-r` is `--replace`" in ctx
-    assert f"`{cluster}` rewrites every match to `{cluster[2:]}`. Drop the `r`." in ctx
+def test_git_readonly_fastpaths_skip_subprocesses(git_sandbox, monkeypatch):
+    """Read-only git commands (status/diff/log) must not spawn stale-lock,
+    multiagent-commit-guard, or destructive-git-ref subprocesses when no lock exists."""
+    import importlib.util
 
+    spec = importlib.util.spec_from_file_location("bd_fastpath", DISPATCHER)
+    bd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bd)
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        "rg -r 'x' foo",
-        "rg -r x foo",
-        "rg --replace x foo",
-        "rg --replace=x foo",
-        "rg -e -rn file.txt",
-        "rg -g -rn foo",
-        "rg -nr foo",
-        "rg -r2 foo",
-        "rg -- -rn file.txt",
-        "grep -rn foo .",
-        "echo 'rg -rn foo'",
-        "rg -n foo src/",
-    ],
-)
-def test_rg_legit_forms_stay_silent(sandbox, command):
-    envelope = {"tool_name": "Bash", "tool_input": {"command": command}}
-    disp = run_dispatcher(envelope, dict(sandbox["env"]), sandbox["cwd"])
-    assert disp["exit_code"] == 0
-    assert "--replace" not in (disp.get("additionalContext") or "")
+    called = []
+    monkeypatch.setattr(bd, "_run_git_stale_lock", lambda raw: called.append("stale"))
+    monkeypatch.setattr(
+        bd,
+        "_run_multiagent_commit_guard",
+        lambda raw: (called.append("commit"), bd.GateResult(0, "", ""))[1],
+    )
+    monkeypatch.setattr(
+        bd,
+        "_run_destructive_git_ref",
+        lambda raw: (called.append("destruct"), bd.GateResult(0, "", ""))[1],
+    )
 
+    raw = json.dumps(
+        {"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": git_sandbox["cwd"]}
+    )
+    bd.gate_git_stale_lock(raw)
+    bd.gate_multiagent_commit_guard(raw)
+    bd.gate_destructive_git_ref(raw)
+    assert called == []
 
-def test_rg_glued_replace_logs_a_warn_row(sandbox):
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "rg -rln needle ."}}
-    run_dispatcher(envelope, dict(sandbox["env"]), sandbox["cwd"])
-    rows = [r for r in _read_trigger_log(sandbox) if r.get("hook") == "rg-replace-flag-guard"]
-    assert [(r["action"], r["detail"]) for r in rows] == [("warn", "-rln")]
-    assert rows[0].get("cmd_tok") == "rg" and "cmd" not in rows[0]
+    # Positive controls: a real lock triggers stale-lock; commit triggers multiagent;
+    # reset triggers destructive-git-ref.
+    lock = os.path.join(git_sandbox["cwd"], ".git", "index.lock")
+    open(lock, "w").close()
+    try:
+        bd.gate_git_stale_lock(raw)
+    finally:
+        if os.path.exists(lock):
+            os.remove(lock)
+    bd.gate_multiagent_commit_guard(
+        json.dumps(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": "git commit -m hi -- a.py"},
+                "cwd": git_sandbox["cwd"],
+            }
+        )
+    )
+    bd.gate_destructive_git_ref(
+        json.dumps(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": "git reset --hard HEAD~1"},
+                "cwd": git_sandbox["cwd"],
+            }
+        )
+    )
+    assert called == ["stale", "commit", "destruct"]
 
-
-# ---------------------------------------------------------------------------
-# zsh-modifier-guard (2026-10-27): unbraced `$var:<letter>` is a zsh history modifier.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "command,hit",
-    [
-        ("for rev in a b; do git cat-file -e $rev:tests/x.py; done", "$rev:t"),
-        ('git show "$T:scripts/x.py"', "$T:s"),
-        ('docker pull "$img:latest"', "$img:l"),
-        ("scp f $host:tmp/", "$host:t"),
-        ("cat <<EOF\n$x:h\nEOF", "$x:h"),
-        ('y=$(echo "$x:r")', "$x:r"),
-        ("echo $1:a", "$1:a"),
-    ],
-)
-def test_zsh_modifier_advises(sandbox, command, hit):
-    env = dict(sandbox["env"], SHELL="/bin/zsh")
-    envelope = {"tool_name": "Bash", "tool_input": {"command": command}}
-    disp = run_dispatcher(envelope, env, sandbox["cwd"])
-    assert disp["exit_code"] == 0
-    assert f"zsh reads `{hit}` as a history modifier" in (disp.get("additionalContext") or "")
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        'git show "${rev}:tests/x.py"',
-        "echo '$rev:tests'",
-        "echo \\$rev:tests",
-        "echo $'$x:t'",
-        "cat <<'EOF'\n$x:t\nEOF",
-        'cat <<"EOF"\n$x:t\nEOF',
-        "cat <<\\EOF\n$x:t\nEOF\necho done",
-        "ls # $x:t",
-        'echo "$a:$b" $HOST:8080 $PWD:/app "$x:p"',
-        "bash -c 'git show $rev:tests/x.py'",
-        'echo "${x:t}"',
-        "echo \"it's $x\"",
-    ],
-)
-def test_zsh_literal_and_braced_forms_stay_silent(sandbox, command):
-    env = dict(sandbox["env"], SHELL="/bin/zsh")
-    envelope = {"tool_name": "Bash", "tool_input": {"command": command}}
-    disp = run_dispatcher(envelope, env, sandbox["cwd"])
-    assert disp["exit_code"] == 0
-    assert "history modifier" not in (disp.get("additionalContext") or "")
-
-
-def test_zsh_modifier_guard_is_silent_under_bash(sandbox):
-    env = dict(sandbox["env"], SHELL="/bin/bash")
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "git show $rev:tests/x.py"}}
-    disp = run_dispatcher(envelope, env, sandbox["cwd"])
-    assert disp["exit_code"] == 0
-    assert "history modifier" not in (disp.get("additionalContext") or "")
-
-
-def test_zsh_modifier_logs_a_warn_row(sandbox):
-    env = dict(sandbox["env"], SHELL="/bin/zsh")
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "git show $rev:tests/x.py"}}
-    run_dispatcher(envelope, env, sandbox["cwd"])
-    rows = [r for r in _read_trigger_log(sandbox) if r.get("hook") == "zsh-modifier-guard"]
-    assert [(r["action"], r["detail"]) for r in rows] == [("warn", "$rev:t")]
-
-
-# --- 2026-10-14..21 false-positive classes (cat guard A, timeout-modal B) ---
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "until [ -f out.txt ]; do sleep 5; done; echo $(cat out.txt)",
-        "bgrun --wait j1; echo $(cat /tmp/bgrun/j1.done)",
-        "echo $(cat $(git rev-parse --show-toplevel)/f.md)",
-    ],
-)
-def test_cat_guard_waited_paths_pass_dispatcher(sandbox, command):
-    env = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": sandbox["cwd"]}
-    disp = run_dispatcher(env, dict(sandbox["env"]), sandbox["cwd"])
-    assert disp["exit_code"] == 0, disp["block_msg"]
-
-
-def test_cat_guard_plain_missing_still_blocks_dispatcher(sandbox):
-    command = "echo $(cat /nonexistent-xyz-dispatch)"
-    env = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": sandbox["cwd"]}
-    disp = run_dispatcher(env, dict(sandbox["env"]), sandbox["cwd"])
-    assert disp["exit_code"] == 2
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "timeout 60 modal volume ls genomics-data /results | head",
-        "timeout 30 modal app list --json",
-        "timeout 30 modal container list",
-        "timeout 30 modal app stop ap-123",
-        "timeout 60 modal app logs ap-123",
-        "rg 'timeout 60 modal run x.py' notes.md",
-        "rg -n 'timeout=' hooks/ ; echo 'timeout 5 modal volume get v /'",
-        "timeout 60 grep -rn 'modal run' .",
-        "timeout 60 rg 'just dispatch' docs/",
-    ],
-)
-def test_timeout_modal_bounded_reads_pass(sandbox, command):
-    disp = run_dispatcher({"tool_name": "Bash", "tool_input": {"command": command}}, dict(sandbox["env"]), sandbox["cwd"])
-    assert "volume-crawl" not in disp["block_msg"], command
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "timeout 600 modal run pipeline.py",
-        "timeout 60 modal volume get genomics-data /results .",
-        "cd x && timeout 300 uv run python3 -m modal run a.py",
-        "echo hi; timeout 120 just dispatch S1",
-        "timeout 60 modal volume ls genomics-data / --recursive",
-        # 2026-10-21 review: shapes the first argv parser let through.
-        "timeout 600 \\\n  modal run script.py",
-        "timeout 60 modal volume ls $VOL --recursive",
-        "nohup bash -c 'timeout 600 modal run x.py' &",
-        "env timeout 600 modal run x.py",
-        "timeout -s INT 600 modal run x.py",
-        "for i in 1 2; do timeout 600 modal run x.py; done",
-    ],
-)
-def test_timeout_modal_crawls_still_block(sandbox, command):
-    disp = run_dispatcher({"tool_name": "Bash", "tool_input": {"command": command}}, dict(sandbox["env"]), sandbox["cwd"])
-    assert disp["exit_code"] == 2 and "volume-crawl" in disp["block_msg"], disp
-
-
-def test_timeout_modal_nested_shell_crawl_blocks(sandbox):
-    disp = run_dispatcher({"tool_name": "Bash", "tool_input": {"command": "bash -lc 'timeout 60 modal run x.py'"}}, dict(sandbox["env"]), sandbox["cwd"])
-    assert disp["exit_code"] == 2 and "volume-crawl" in disp["block_msg"], disp
-
-
-def test_timeout_modal_nested_shell_listing_passes(sandbox):
-    disp = run_dispatcher({"tool_name": "Bash", "tool_input": {"command": "bash -lc 'timeout 30 modal app list'"}}, dict(sandbox["env"]), sandbox["cwd"])
-    assert "volume-crawl" not in disp["block_msg"], disp

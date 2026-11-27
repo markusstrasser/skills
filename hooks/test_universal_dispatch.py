@@ -87,12 +87,8 @@ def test_fresh_read_exits_zero_and_writes_tab_file(tmp_path):
 
 
 def test_repeated_read_sequence_matches_oracle(tmp_path):
-    """Verified against the real tool-tracker.sh oracle (5 sequential calls,
-    same PPID, same file, no offset): calls 1-3 silent (the second-read
-    'DUPLICATE READ' tier was removed 2026-11-23; TOTAL_READS counts PRIOR entries
-    only, so it lags the call index by one); call4 'REPEATED READ (3x)';
-    call5 BLOCKED (TOTAL_READS=4) with exit 2. TOTAL_READS is computed from
-    entries written by PRIOR calls, so blocking needs 5 calls, not 4."""
+    """Duplicate-read warnings and >=4x hard blocks were retired 2026-11-27; repeated
+    reads exit 0 without blocking while read history stays tracked for precompact."""
     home, state = _isolated(tmp_path)
     envelope = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/dup_target_test_file.py"}}
     codes = []
@@ -104,14 +100,9 @@ def test_repeated_read_sequence_matches_oracle(tmp_path):
         outs.append(proc.stdout.strip())
         errs.append(proc.stderr)
 
-    assert codes == [0, 0, 0, 0, 2], (codes, outs)
-    assert outs[:3] == ["", "", ""]
-    assert json.loads(outs[3])["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
-    assert "REPEATED READ (3x)" in json.loads(outs[3])["hookSpecificOutput"]["additionalContext"]
-    blocked = json.loads(outs[4])["hookSpecificOutput"]["additionalContext"]
-    assert "BLOCKED" in blocked and "4x" in blocked
-    # Exit 2 delivers stderr only, so the block must state its reason there.
-    assert "BLOCKED" in errs[4] and "4x" in errs[4]
+    assert codes == [0, 0, 0, 0, 0], (codes, outs)
+    assert outs == ["", "", "", "", ""]
+    assert errs == ["", "", "", "", ""]
 
 
 def test_llmx_bash_command_reminds_once_then_dedups(tmp_path):
@@ -272,7 +263,7 @@ def _agent_read(fpath, agent_id=None):
 
 
 def test_reads_before_the_file_changed_and_existence_probes_do_not_count(tmp_path):
-    """Only full reads since the file's last change count; a script's exists() is not a read."""
+    """Existence probes are not recorded in the read tracker, and repeated full reads pass."""
     home, state = _isolated(tmp_path)
     target = tmp_path / "edited.py"
     target.write_text("x = 1\n")
@@ -281,12 +272,14 @@ def test_reads_before_the_file_changed_and_existence_probes_do_not_count(tmp_pat
     read = {"tool_name": "Read", "tool_input": {"file_path": str(target)}}
     probe = {"tool_name": "Read", "tool_input": {"file_path": str(target), "offset": 0, "limit": 1}}
     for _ in range(3):
-        assert run_dispatch(read, home_dir=home, state_dir=state).stdout.strip() == ""
+        p = run_dispatch(read, home_dir=home, state_dir=state)
+        assert (p.returncode, p.stdout.strip()) == (0, "")
     for _ in range(8):  # a wait loop polling the marker
         polled = run_dispatch(probe, home_dir=home, state_dir=state)
         assert (polled.returncode, polled.stdout.strip()) == (0, "")
-    assert "REPEATED READ (3x)" in run_dispatch(read, home_dir=home, state_dir=state).stdout
-    os.utime(target, (now + 3600, now + 3600))  # edited outside the Write/Edit tools
+    reads_files = list(state.glob("claude-reads-*"))
+    assert len(reads_files) == 1
+    assert len(reads_files[0].read_text().splitlines()) == 3
     after_edit = run_dispatch(read, home_dir=home, state_dir=state)
     assert (after_edit.returncode, after_edit.stdout.strip()) == (0, "")
 
@@ -308,12 +301,12 @@ def test_sibling_agents_sharing_a_ppid_keep_separate_read_histories(tmp_path):
     assert len(list(state.glob("claude-reads-*"))) == 8
 
 
-def test_one_agent_still_blocks_on_its_own_repeated_full_reads(tmp_path):
+def test_one_agent_does_not_block_on_repeated_full_reads(tmp_path):
     home, state = _isolated(tmp_path)
     envelope = _agent_read("/tmp/agent_own_dup_target.py", "a12bfef463b73db2f")
     procs = [run_dispatch(envelope, home_dir=home, state_dir=state) for _ in range(5)]
-    assert [p.returncode for p in procs] == [0, 0, 0, 0, 2]
-    assert "BLOCKED" in json.loads(procs[4].stdout)["hookSpecificOutput"]["additionalContext"]
+    assert [p.returncode for p in procs] == [0, 0, 0, 0, 0]
+    assert all(p.stdout.strip() == "" for p in procs)
 
 
 def test_agent_tracker_names_stay_reapable_and_inside_the_state_dir(tmp_path):

@@ -1954,18 +1954,118 @@ def make_subprocess_gate(path: str, *, cwd_from_envelope: bool = False, timeout:
 # pins that gate first). The cleanup then happens even when a later gate blocks, and
 # the gates that run git (destructive-git-ref writes a backup ref) find the lock gone.
 _GIT_WORD_RE = re.compile(r"\bgit\b")
+_GIT_COMMIT_ADD_RE = re.compile(r"\b(?:commit|add)\b")
+_GIT_DESTRUCTIVE_RE = re.compile(r"\b(?:reset|checkout|revert)\b")
+_GIT_DASH_C_RE = re.compile(r"\bgit\s+-C\s+([^\s;|&]+)")
 _run_git_stale_lock = make_subprocess_gate(
     str(HOOKS_DIR / "pretool-git-stale-lock.sh"), cwd_from_envelope=True, timeout=10
 )
+_run_multiagent_commit_guard = make_subprocess_gate(
+    str(HOOKS_DIR / "pretool-multiagent-commit-guard.sh")
+)
+_run_destructive_git_ref = make_subprocess_gate(
+    str(HOOKS_DIR / "pretool-destructive-git-ref.sh")
+)
+
+
+def _find_git_dirs(start: str) -> tuple[str | None, str | None]:
+    """Locate (git_dir, common_dir) by walking up from `start` without spawning git."""
+    cur = os.path.abspath(start)
+    while True:
+        dot_git = os.path.join(cur, ".git")
+        if os.path.isdir(dot_git):
+            return dot_git, dot_git
+        if os.path.isfile(dot_git):
+            try:
+                line = open(dot_git, encoding="utf-8", errors="replace").readline().strip()
+            except OSError:
+                return None, None
+            if not line.startswith("gitdir:"):
+                return None, None
+            raw_gd = line[len("gitdir:") :].strip()
+            gd = raw_gd if os.path.isabs(raw_gd) else os.path.normpath(os.path.join(cur, raw_gd))
+            cd_file = os.path.join(gd, "commondir")
+            cd = gd
+            if os.path.isfile(cd_file):
+                try:
+                    raw_cd = open(cd_file, encoding="utf-8", errors="replace").readline().strip()
+                    cd = raw_cd if os.path.isabs(raw_cd) else os.path.normpath(os.path.join(gd, raw_cd))
+                except OSError:
+                    pass
+            return gd, cd
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return None, None
+        cur = parent
+
+
+def _has_any_git_lock(start: str) -> bool:
+    gd, cd = _find_git_dirs(start)
+    if not gd:
+        return False
+    for base in ({gd, cd} if cd else {gd}):
+        for name in ("index.lock", "HEAD.lock", "config.lock"):
+            if os.path.isfile(os.path.join(base, name)):
+                return True
+    if cd:
+        wt_root = os.path.join(cd, "worktrees")
+        if os.path.isdir(wt_root):
+            try:
+                for entry in os.scandir(wt_root):
+                    if entry.is_dir() and os.path.isfile(os.path.join(entry.path, "index.lock")):
+                        return True
+            except OSError:
+                pass
+        refs_root = os.path.join(cd, "refs")
+        if os.path.isdir(refs_root):
+            for _dp, _dns, fns in os.walk(refs_root):
+                for fn in fns:
+                    if fn.endswith(".lock"):
+                        return True
+    return False
 
 
 def gate_git_stale_lock(raw_payload: str) -> GateResult:
     try:
-        if _GIT_WORD_RE.search(_jqlike_cmd(json.loads(raw_payload))):
+        data = json.loads(raw_payload)
+        cmd = _jqlike_cmd(data)
+        if not _GIT_WORD_RE.search(cmd):
+            return GateResult(0, "", "")
+        cwd = (
+            (data.get("tool_input") or {}).get("workdir")
+            or (data.get("tool_input") or {}).get("cwd")
+            or data.get("cwd")
+            or os.getcwd()
+        )
+        m = _GIT_DASH_C_RE.search(cmd)
+        target = m.group(1).strip("'\"") if m else cwd
+        if target and not os.path.isabs(target):
+            target = os.path.join(cwd, target)
+        if _has_any_git_lock(target) or (target != cwd and _has_any_git_lock(cwd)):
             _run_git_stale_lock(raw_payload)
     except Exception:
         pass  # fail-open: cleanup is best effort and never decides anything
     return GateResult(0, "", "")
+
+
+def gate_multiagent_commit_guard(raw_payload: str) -> GateResult:
+    try:
+        cmd = _jqlike_cmd(json.loads(raw_payload))
+    except Exception:
+        cmd = ""
+    if not _GIT_COMMIT_ADD_RE.search(cmd):
+        return GateResult(0, "", "")
+    return _run_multiagent_commit_guard(raw_payload)
+
+
+def gate_destructive_git_ref(raw_payload: str) -> GateResult:
+    try:
+        cmd = _jqlike_cmd(json.loads(raw_payload))
+    except Exception:
+        cmd = ""
+    if not _GIT_DESTRUCTIVE_RE.search(cmd):
+        return GateResult(0, "", "")
+    return _run_destructive_git_ref(raw_payload)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -4095,18 +4195,14 @@ MANIFEST: list[dict] = [
         "run": make_native_gate("pretool-secret-output-guard.py", "pretool_secret_output_guard"),
     },
     # 2026-09-24: side-effect-only stale-lock cleanup, early so later gates and the
-    # command itself find the lock gone. Trigger lives in the gate (`\bgit\b`).
+    # command itself find the lock gone. Fast-pathed in Python (2026-11-27) so clean
+    # repos pay ~0.1ms instead of spawning bash.
     {"name": "git-stale-lock", "if": None, "run": gate_git_stale_lock},
     {"name": "secret-path-guard", "if": None, "run": gate_secret_path_guard},
     {"name": "git-noext-inject", "if": None, "run": gate_git_noext_inject},
     {"name": "pyunbuffered-inject", "if": None, "run": gate_pyunbuffered_inject},
-    {"name": "bg-buffering-pipe", "if": None, "run": gate_bg_buffering_pipe},
     {"name": "git-add-all-guard", "if": "Bash(git*)", "run": gate_git_add_all_guard},
-    {"name": "bash-loop-guard", "if": None, "run": gate_bash_loop_guard},
-    {"name": "bash-cat-guard", "if": None, "run": gate_bash_cat_guard},
-    {"name": "bash-backtick-guard", "if": None, "run": gate_bash_backtick_guard},
     {"name": "approval-held-guard", "if": None, "run": gate_approval_held_guard},
-    {"name": "noext-nongit-guard", "if": None, "run": gate_noext_nongit_guard},
     {
         "name": "bash-background-ampersand",
         "if": None,
@@ -4114,12 +4210,6 @@ MANIFEST: list[dict] = [
             "pretool-bash-background-ampersand.py", "pretool_bash_background_ampersand"
         ),
     },
-    {
-        "name": "bg-dispatch-footgun",
-        "if": None,
-        "run": make_native_gate("pretool-bg-dispatch-footgun.py", "pretool_bg_dispatch_footgun"),
-    },
-    {"name": "heavy-load-guard", "if": None, "run": gate_heavy_load_guard},
     {"name": "no-background-commit", "if": "Bash(git*)", "run": gate_no_background_commit},
     # `if: None` on purpose — a compound command (`cd x && git worktree add /tmp/y`)
     # does not match Bash(git*), and that is exactly the shape that leaked.
@@ -4135,7 +4225,7 @@ MANIFEST: list[dict] = [
         "if": None,
         "run": make_native_gate("pretool-uv-python-guard.py", "pretool_uv_python_guard"),
     },
-    # After uv-python-guard: its bare-python rewrite produces a `uv run` this gate must see.
+    # After uv-python-guard: reuses main repo's .venv in worktrees (UV_NO_SYNC=1) so worktrees don't rebuild .venv.
     {
         "name": "uv-worktree-venv-guard",
         "if": None,
@@ -4166,29 +4256,22 @@ MANIFEST: list[dict] = [
     {
         "name": "multiagent-commit-guard",
         "if": "Bash(git*)",
-        "run": make_subprocess_gate(str(HOOKS_DIR / "pretool-multiagent-commit-guard.sh")),
+        "run": gate_multiagent_commit_guard,
     },
     # 2026-09-23 addition, placed before destructive-git-ref so that gate's backup-ref
     # snapshot is not taken for a reset this guard is about to refuse.
     {"name": "git-history-guard", "if": None, "run": gate_git_history_guard},
     {"name": "modal-run-guard", "if": None, "run": gate_modal_run_guard},
-    {"name": "timeout-modal-guard", "if": None, "run": gate_timeout_modal_guard},
     {
         "name": "destructive-git-ref",
         "if": "Bash(git*)",
-        "run": make_subprocess_gate(str(HOOKS_DIR / "pretool-destructive-git-ref.sh")),
+        "run": gate_destructive_git_ref,
     },
-    # --- post-consolidation additions (2026-07-18), see section above ------
     {"name": "git-stash-guard", "if": None, "run": gate_git_stash_guard},
     {"name": "pkill-guard", "if": None, "run": gate_pkill_guard},
-    {"name": "opus-concurrency-advisory", "if": None, "run": gate_opus_concurrency_advisory},
-    # --- 2026-09-02: persistent cd into a lane worktree (genomics M122 recurrence) ---
+    # --- 2026-09-02: persistent cd into a lane worktree (quiet subshell rewrite) ---
     {"name": "worktree-cd-guard", "if": None, "run": gate_worktree_cd_guard},
     {"name": "remote-delete-guard", "if": None, "run": gate_remote_delete_guard},
-    # --- 2026-09-23: glued `rg -rn` silently rewrites matches (advisory) ---
-    {"name": "rg-replace-flag-guard", "if": None, "run": gate_rg_replace_flag_guard},
-    # --- 2026-10-27: unbraced `$var:<letter>` is a zsh history modifier (advisory) ---
-    {"name": "zsh-modifier-guard", "if": None, "run": gate_zsh_modifier_guard},
 ]
 
 

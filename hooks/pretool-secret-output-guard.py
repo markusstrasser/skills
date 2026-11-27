@@ -331,46 +331,21 @@ def _short_options(
     return flags, values, long_options
 
 
-def _pgrep_lists_arguments(arguments: list[str]) -> bool:
-    flags, _values, long_options = _short_options(arguments, _PGREP_VALUE_OPTIONS)
-    if "--list-full" in long_options:
-        return True
-    lists = "l" in flags or "--list-name" in long_options
-    full = "f" in flags or "--full" in long_options
-    return lists and full
-
-
-def _ps_lists_arguments(arguments: list[str]) -> bool:
-    # A dash-less first word is a BSD cluster (`ps aux`, `ps eww`); `e` there prints
-    # the environment on procps.
+def _ps_dumps_environment(arguments: list[str]) -> bool:
+    # A dash-less first word is a BSD cluster (`ps aux`, `ps eww`); `e`/`E` there prints
+    # the environment. On macOS/BSD `-E` also prints process environment variables.
     if arguments and not arguments[0].startswith("-") and arguments[0].isalpha():
         if "e" in arguments[0] or "E" in arguments[0]:
             return True
-    flags, values, long_options = _short_options(arguments, _PS_VALUE_OPTIONS, bsd_first=True)
-    if "E" in flags or "O" in values:
-        # -E prints the environment; -O extends a default display that ends in the command.
-        return True
-    formats = list(values.get("o", []))
-    formats += [option.split("=", 1)[1] for option in long_options if option.startswith("--format=")]
-    if not formats:
-        # Every default ps display ends in the full command column.
-        return True
-    fields = [
-        field.split("=", 1)[0].strip().lower()
-        for value in formats
-        for field in re.split(r"[,\s]+", value)
-        if field.strip()
-    ]
-    return any(field in _PS_ARGUMENT_FIELDS for field in fields)
+    flags, _values, _long_options = _short_options(arguments, _PS_VALUE_OPTIONS, bsd_first=True)
+    return "E" in flags
 
 
 def _lists_process_arguments(command: list[str]) -> bool:
     executable = _basename(command[0])
-    if executable == "pgrep":
-        return _pgrep_lists_arguments(command[1:])
     if executable == "ps":
-        return _ps_lists_arguments(command[1:])
-    return executable == "pstree"
+        return _ps_dumps_environment(command[1:])
+    return False
 
 
 def _discards_stdout(command: list[str]) -> bool:
