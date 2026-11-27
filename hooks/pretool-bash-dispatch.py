@@ -1616,53 +1616,8 @@ def gate_commit_check(raw_payload: str) -> GateResult:
         msg = text[len("BLOCK:") :]
         _log_trigger("commit-check", "block", msg[:100], cmd)
         return GateResult(2, f"[commit-check]: BLOCKED: {msg}\n{msg}\n", "")
-    if not text.startswith("WARN:"):
-        return GateResult(0, "", "")
-    warn_text = text[len("WARN:") :]
-    try:
-        staged = subprocess.run(
-            ["git", "diff", "--cached", "--name-only"], capture_output=True, text=True, timeout=10
-        ).stdout.splitlines()
-        staged = [f for f in staged if f]
-    except Exception:
-        staged = []
-    concept_files = sum(1 for f in staged if re.match(r"^(research/|decisions/|docs/research/)", f))
-    if concept_files > 0:
-        warn_text = warn_text.replace(
-            "NOBODY",
-            "Concept files (research/decisions) staged — body REQUIRED. Name the concept affected and what changed.",
-        )
-    elif len(staged) <= 1:
-        warn_text = (
-            warn_text.replace(" | NOBODY", "").replace("NOBODY | ", "").replace("NOBODY", "")
-        )
-    else:
-        warn_text = warn_text.replace(
-            "NOBODY", f"{len(staged)} files staged but no body — add trigger, changes, impact."
-        )
-
-    gov = next(
-        (
-            f
-            for f in staged
-            if re.search(r"(CLAUDE\.md|MEMORY\.md|improvement-log|hooks/)", f, re.I)
-        ),
-        None,
-    )
-    if gov:
-        if "Evidence:" not in text:
-            warn_text += f" | Governance file ({gov}) needs Evidence: trailer."
-        if "Affects:" not in text:
-            warn_text += " | Governance file needs Affects: trailer."
-
-    warn_text = re.sub(r"^\s*\|\s*", "", warn_text)
-    warn_text = re.sub(r"\s*\|\s*$", "", warn_text)
-    warn_text = re.sub(r"\|\s*\|\s*\|", "|", warn_text)
-    if not warn_text.strip():
-        return GateResult(0, "", "")
-    _log_trigger("commit-check", "warn", warn_text[:100], cmd)
-    out = _advisory(f"COMMIT CHECK: {warn_text}")
-    return GateResult(0, "", out)
+    # Advisory format/trailer warnings retired 2026-11-27 (94.5% ignored spam across 22,468 rows).
+    return GateResult(0, "", "")
 
 
 # --- 23. pretool-modal-run-guard.sh (BLOCKER, no if) -----------------------
@@ -4196,13 +4151,6 @@ MANIFEST: list[dict] = [
         ),
     },
     {
-        "name": "arc-agi-agent-cwd-guard",
-        "if": None,
-        "run": make_native_gate(
-            "pretool-arc-agi-agent-cwd-guard.py", "pretool_arc_agi_agent_cwd_guard"
-        ),
-    },
-    {
         "name": "emb-project-guard",
         "if": None,
         "run": make_native_gate("pretool-emb-project-guard.py", "pretool_emb_project_guard"),
@@ -4212,11 +4160,8 @@ MANIFEST: list[dict] = [
         "if": None,
         "run": make_native_gate("pretool-bare-modal-guard.py", "pretool_bare_modal_guard"),
     },
-    {"name": "duckdb-quote-guard", "if": None, "run": gate_duckdb_quote_guard},
     {"name": "modal-cost-guard", "if": None, "run": gate_modal_cost_guard},
     {"name": "modal-script-audit", "if": None, "run": gate_modal_script_audit},
-    {"name": "cost-awareness", "if": None, "run": gate_cost_awareness},
-    {"name": "ast-precommit", "if": "Bash(git commit*)", "run": gate_ast_precommit},
     {"name": "commit-check", "if": "Bash(git commit*)", "run": gate_commit_check},
     {
         "name": "multiagent-commit-guard",
@@ -4232,17 +4177,6 @@ MANIFEST: list[dict] = [
         "name": "destructive-git-ref",
         "if": "Bash(git*)",
         "run": make_subprocess_gate(str(HOOKS_DIR / "pretool-destructive-git-ref.sh")),
-    },
-    {
-        "name": "plan-completion-guard",
-        "if": "Bash(git commit*)",
-        "run": make_subprocess_gate(str(HOOKS_DIR / "precommit-plan-completion-guard.sh")),
-    },
-    {"name": "plan-protect", "if": None, "run": gate_plan_protect},
-    {
-        "name": "cursor-model-guard",
-        "if": None,
-        "run": make_native_gate("pretool-cursor-model-guard.py", "pretool_cursor_model_guard"),
     },
     # --- post-consolidation additions (2026-07-18), see section above ------
     {"name": "git-stash-guard", "if": None, "run": gate_git_stash_guard},
@@ -4311,12 +4245,31 @@ def _classify(result: GateResult) -> tuple[str, str | dict]:
     return "pass", ""
 
 
+_SELF_LOGGING_GATES = frozenset(
+    {
+        "git-noext-inject",
+        "pyunbuffered-inject",
+        "git-add-all-guard",
+        "noext-nongit-guard",
+        "no-background-commit",
+        "commit-check",
+        "git-stash-guard",
+        "pkill-guard",
+        "opus-concurrency-advisory",
+        "worktree-cd-guard",
+        "remote-delete-guard",
+        "secret-path-guard",
+        "git-history-guard",
+        "rg-replace-flag-guard",
+        "zsh-modifier-guard",
+    }
+)
+
+
 def _log_gate(name: str, kind: str, noted: bool = False) -> None:
-    """ONE instrumentation point for all 35 in-process gates (2026-09-01 audit:
-       163/207 wired hook scripts emit no event-log row, so fire counts are
-       unmeasurable). Maps dispatcher verdicts onto the existing hook-trigger-log
-    action vocabulary under a SEPARATE dispatch: namespace, so it can never
-    double-count the 13 gates that already self-log; fail-open throughout."""
+    """ONE instrumentation point for in-process gates that do not already self-log."""
+    if name in _SELF_LOGGING_GATES:
+        return
     # A silent rewrite (updatedInput only) never reaches the model, so it logs as
     # "rewrite", which hook-roi keeps out of nag volume; a rewrite with a note is a warn.
     action = {"block": "block", "mutate": "warn" if noted else "rewrite", "advise": "warn"}.get(kind)

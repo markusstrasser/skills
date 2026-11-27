@@ -39,13 +39,9 @@ fi
 case $STATE in
   *"-> IDLE_UNREAD"*)
     MSG="UNDELIVERED: $TO is idle with a message already unread past the watcher's grace, so this one will sit unread too ($STATE). TaskStop $TO, then send ONE message restating everything still open."
-    ;;
-  *"-> IDLE"*)
-    MSG="UNCONFIRMED: $TO is idle ($STATE). An idle teammate has taken such a message as its next prompt within a second (ten of ten sends on 2026-11-24) and has also left one unread for hours (four dates up to 2026-11-03). In about two minutes check that its transcript grew, or that lane-stall-watch does not report IDLE_UNREAD. Only if the message sat unread, TaskStop $TO and send ONE message restating everything still open."
+    jq -n --arg msg "$MSG" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $msg}}'
     ;;
   *)
-    MSG="QUEUED, not delivered: $TO reads its inbox only when its current turn ends, which can take hours. If this message changes its current work, TaskStop $TO and resend it as one restating message."
     ;;
 esac
-jq -n --arg msg "$MSG" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $msg}}'
 exit 0

@@ -19,6 +19,8 @@ Scope (deliberately narrow — zero-false-positive slices only; the full PAIR ch
 Non-Monitor tools pass through untouched. Fails open on any parse error (guards must never
 brick the harness).
 """
+from __future__ import annotations
+
 import json
 import re
 import sys

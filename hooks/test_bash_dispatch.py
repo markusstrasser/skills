@@ -751,14 +751,6 @@ def test_cat_missing_file_blocks_both(sandbox):
     assert "missing" in disp["block_msg"].lower()
 
 
-def test_cursor_agent_foreign_model_blocks_both(sandbox):
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "cursor-agent --model gpt-5.5 'review this'"}}
-    oracle, disp = _both(envelope, sandbox)
-    assert oracle["exit_code"] == 2
-    assert disp["exit_code"] == 2
-    assert "grok-4.7" in oracle["block_msg"] or "grok-4.7" in disp["block_msg"]
-
-
 def test_destructive_git_ref_never_hard_blocks_both(git_sandbox):
     """pretool-destructive-git-ref.sh is ADVISORY-FIRST by design (never
     exits 2 on its own — only a hard git failure would). Verifies parity on

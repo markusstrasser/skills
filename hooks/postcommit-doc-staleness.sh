@@ -10,6 +10,12 @@ trap 'exit 0' ERR
 
 INPUT=$(cat)
 
+# Pure-bash fast path: 99% of Bash calls are not git commit; skip the 425ms Python spawn.
+case "$INPUT" in
+    *"git commit"*|*"create mode"*) ;;
+    *) exit 0 ;;
+esac
+
 # Only trigger on git commit commands
 CMD=$(echo "$INPUT" | python3 -c "
 import sys, json

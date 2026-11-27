@@ -16,6 +16,19 @@ THRESHOLD=5
 
 INPUT=$(cat)
 
+# Fast path: on a green PostToolUse with no existing failure counter for this process tree,
+# skip hook_identity (jq) and Python JSON parsing completely (~246ms saved per green Bash call).
+case "$INPUT" in
+    *'"PostToolUseFailure"'*|*'"exit_code": '[1-9]*|*'"exit_code":'[1-9]*|*'"exitCode": '[1-9]*|*'"exitCode":'[1-9]*)
+        ;;
+    *)
+        if ! compgen -G "/tmp/claude-bash-failure-count-*${PPID}" >/dev/null 2>&1 \
+            && [ ! -f "/tmp/claude-tab-error-${PPID:-0}" ]; then
+            exit 0
+        fi
+        ;;
+esac
+
 # One counter per calling agent (in-process subagents share the CLI's PID, so a $PPID-only
 # counter chained one sibling's failures onto another's and let any sibling's success reset it).
 . "$(dirname "$0")/lib_hook_identity.sh" 2>/dev/null || exit 0

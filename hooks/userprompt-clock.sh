@@ -11,6 +11,17 @@
 # never blocks, no state mutation. Read-only `date`. Reversibility: delete the hook + registration.
 trap 'exit 0' ERR
 
+INPUT=$(cat 2>/dev/null || true)
+# Skip harness-injected frames (<task-notification>, <teammate-message>, <system-reminder>)
+# so automated wakes do not accrue redundant clock-stamp token overhead.
+case "$INPUT" in
+    *'"prompt":"<task-notification>'*|*'"prompt": "<task-notification>'*|\
+    *'"prompt":"<teammate-message'*|*'"prompt": "<teammate-message'*|\
+    *'"prompt":"<system-reminder>'*|*'"prompt": "<system-reminder>'*)
+        exit 0
+        ;;
+esac
+
 NOW=$(date '+%Y-%m-%d %H:%M %Z')
 printf '{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "[clock: %s]"}}\n' "$NOW"
 exit 0

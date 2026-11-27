@@ -71,9 +71,9 @@ def main():
         from_subagent = dict(queued, agent_id="asubagent123")
 
         check("idle lane: UNDELIVERED", run(queued, idle).startswith("UNDELIVERED: lane-x is idle"))
-        check("idle lane, nothing overdue: UNCONFIRMED", run(queued, plain).startswith("UNCONFIRMED: lane-x is idle"))
-        check("lane dead on an API error: UNCONFIRMED", run(queued, died).startswith("UNCONFIRMED: lane-x is idle"))
-        check("busy lane: QUEUED", run(queued, busy).startswith("QUEUED, not delivered: lane-x"))
+        check("idle lane, nothing overdue: silent", run(queued, plain) == "")
+        check("lane dead on an API error: silent", run(queued, died) == "")
+        check("busy lane: silent", run(queued, busy) == "")
         check("resumed lane: silent", run(resumed, idle) == "")
         check("send to main: silent", run(to_main, idle) == "")
         check("subagent's send: silent", run(from_subagent, idle) == "")
