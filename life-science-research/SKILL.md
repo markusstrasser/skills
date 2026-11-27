@@ -72,32 +72,22 @@ table compresses the lane + tool tables below into a single decision.
 | Question shape | First move |
 |---|---|
 | Personal genome / variant in this user's WGS | genomics `just` recipes / volume reads / stable `results/` artifacts (genomics-consumer MCP retired 2026-06-28) |
-| Public variant annotation (ClinVar / gnomAD / AF) | `biomedical` MCP `variants_lookup`, `variants_clinvar`, `population_variant_frequency`; or BioMCP |
+| Public variant annotation (ClinVar / gnomAD / AF) | `biomedical` MCP `composite_variant_context`; or BioMCP |
 | Variant regulatory effect prediction | `biomcp get variant <id> predict` (AlphaGenome) |
-| Gene → disease / panel / dosage | `biomedical` MCP `curation_*`, `panels_*`, `phenotype_*`, `targets_disease_associations` |
-| Drug / PGx / mechanism / labels | `biomedical` MCP `drugs_*`, `supplements_pharmgkb_lookup`, `targets_pharmacogenetics`; PharmGKB skill |
-| Pathway / interaction / GO | `biomedical` MCP `pathways_*`, `proteins_interactions`; Reactome / STRING skills |
-| Structure / domain | UniProt / AlphaFold / RCSB skills |
+| Gene → disease / panel / dosage | `biomedical` MCP `composite_gene_dossier`, `composite_disease_profile` |
+| Drug / PGx / mechanism / labels | `biomedical` MCP `composite_drug_profile`, `composite_gene_dossier`; ClinPGx/PharmGKB skill |
+| Pathway / interaction / GO | `biomedical` MCP `composite_gene_dossier`, `composite_protein_profile`; Reactome / STRING skills |
+| Structure / domain | `biomedical` MCP `composite_protein_profile`; UniProt / AlphaFold / RCSB skills |
 | Locus → gene (GWAS, noncoding) | `locus-to-gene-mapper` skill; eQTL Catalogue / Open Targets |
 | Structural variants / CNV / STR / MEI | dedicated SV lane below — none of the 50 source skills are SV-aware |
-| Clinical trials | `biomedical` MCP `clinical_*`; ClinicalTrials.gov skill |
+| Clinical trials | `biomedical` MCP `composite_drug_profile` / `composite_disease_profile`; ClinicalTrials.gov skill |
 | Literature search | `research` MCP, scite, NCBI Entrez/PMC, bioRxiv skills — and **always check retraction status (see Output Contract)** |
 
 Do NOT scan the full Source Index until the route above falls through.
 
 ## Biomedical MCP coverage hint
 
-If the host agent has the `biomedical` MCP loaded, the following sources are
-already wrapped — prefer the MCP tool over opening the source skill:
-HPO / OMIM / Orphanet / Monarch (`phenotype_*`, `rare_disease_*`),
-PanelApp (`panels_*`), ClinGen gene validity + dosage (`curation_*`),
-KEGG (`pathways_kegg_*`), CPIC (folded into `supplements_pharmgkb_lookup` /
-`targets_pharmacogenetics`), DGIdb (via `targets_*`), LitVar2
-(`literature_variant_publications`), ISBT blood groups (`bloodgroups_*`),
-GTEx eQTL (`expression_eqtl`), USDA FoodData (`nutrition_*`).
-Open the per-source skill only if (a) the MCP isn't loaded, (b) the MCP
-wrapper is too coarse for the question, or (c) you need a query the wrapper
-doesn't expose.
+If the host agent has the `biomedical` MCP loaded, prefer its 6 composite tools (`composite_variant_context`, `composite_gene_dossier`, `composite_drug_profile`, `composite_protein_profile`, `composite_disease_profile`, `composite_bio_search` — inspect available sections via `composite_describe_sections`) over opening individual source skills. Together they wrap HPO, OMIM, Orphanet, Monarch, PanelApp, ClinGen gene validity/dosage, KEGG, CPIC/PharmGKB, DGIdb, LitVar2, ISBT blood groups, GTEx eQTL, and gnomAD/ClinVar. Open a per-source skill only if (a) the MCP isn't loaded, (b) the composite wrapper is too coarse, or (c) you need a query the wrapper doesn't expose.
 
 ## Core Rule
 

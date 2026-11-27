@@ -3,7 +3,7 @@
 # Known Issues
 <!-- Append-only. Session-analyst may suggest additions. -->
 
-1. **`variants_lookup` returns hg19 in the dbSNP field** — Never compare hg19 positions to GRCh38 claims. Use `population_variant_frequency` (gnomAD r4) for definitive GRCh38 coordinates.
+1. **dbSNP fields can return hg19** — Never compare hg19 positions to GRCh38 claims. Use `composite_variant_context` (gnomAD r4) and `databases/hg38.fa` for definitive GRCh38 coordinates and REF alleles.
 2. **gnomAD doesn't index every variant** — Some valid variants (especially non-coding regulatory) are absent from gnomAD. Use `verify_claim` (Exa) as fallback, but note it's lower confidence.
 3. **Gene renaming is common** — BCMO1→BCO1, GBA→GBA1, MUT→MMUT. Check Ensembl for canonical current name. Old names in scripts are low-severity unless they break lookups.
 4. **ISBT blood group nomenclature** — Use `bloodgroups_search_alleles` with both ISBT number and common name. Some alleles have multiple valid designations.

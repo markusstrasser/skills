@@ -25,22 +25,22 @@ Scripts and configs embed these claim types, ordered by verification priority:
 
 | Type | Example | Verification source | Failure mode |
 |------|---------|-------------------|-------------|
-| **Genomic position** | `chr12:47879112` | `variants_lookup` (dbSNP), `population_variant_frequency` (gnomAD r4) | Silent lookup miss — wrong position returns no data |
-| **Ref/alt alleles** | `ref="C", alt="T"` | gnomAD r4 (definitive for GRCh38), dbSNP | Silent lookup miss — wrong alleles never match VCF |
-| **rsID ↔ position** | `rs2228570 → chr12:47879112` | `variants_lookup` | Wrong variant entirely |
-| **Gene coordinates** | `("chr9", 4985028, 5128183)` | `genetics_ensembl_gene` | Gene body not fully covered → exons missed |
-| **Gene name** | `gene="BCMO1"` | `genetics_ensembl_gene`, `genetics_gene_info` | Stale name (BCMO1→BCO1), wrong gene at locus |
-| **Gene list membership** | `ACMG_SF_GENES = [...]` | `curation_gene_validity`, `panels_panel_genes` | Missing genes, extra genes, wrong version. Count can be coincidentally correct with wrong composition |
-| **Disease association** | `"disease": "CPEO"` | MITOMAP, ClinVar, OMIM, `rare_disease_gene_rare_diseases` | Wrong disease for variant/gene |
+| **Genomic position** | `chr12:47879112` | `composite_variant_context` (gnomAD r4/dbSNP), `batch_verify_variants.py --inline`, `databases/hg38.fa` | Silent lookup miss — wrong position returns no data |
+| **Ref/alt alleles** | `ref="C", alt="T"` | `databases/hg38.fa` (exact GRCh38 REF), `composite_variant_context` (gnomAD r4) | Silent lookup miss — wrong alleles never match VCF |
+| **rsID ↔ position** | `rs2228570 → chr12:47879112` | `composite_variant_context`, `batch_verify_variants.py --inline` | Wrong variant entirely |
+| **Gene coordinates** | `("chr9", 4985028, 5128183)` | `composite_gene_dossier` (Ensembl/HGNC) | Gene body not fully covered → exons missed |
+| **Gene name** | `gene="BCMO1"` | `composite_gene_dossier` (HGNC/Ensembl) | Stale name (BCMO1→BCO1), wrong gene at locus |
+| **Gene list membership** | `ACMG_SF_GENES = [...]` | `composite_gene_dossier`, `composite_disease_profile` (ClinGen/PanelApp) | Missing genes, extra genes, wrong version. Count can be coincidentally correct with wrong composition |
+| **Disease association** | `"disease": "CPEO"` | MITOMAP, ClinVar, OMIM, `composite_disease_profile` / `composite_gene_dossier` | Wrong disease for variant/gene |
 | **UPD / imprinting** | `"maternal_upd": "MODY"` | GeneReviews, literature | Wrong parent-of-origin → disease mapping |
-| **Risk ratio / effect size** | `"3x risk"`, `"OR ~4.5"` | `gwas_variant_associations`, `verify_claim` (Exa) | Inflated/outdated/wrong-population estimate |
-| **Inheritance mode** | `inheritance="AR"` | `rare_disease_gene_rare_diseases`, `curation_gene_validity` | XL misclassified as AR, etc |
-| **Drug-gene interaction** | `"poor metabolizer"` | `targets_pharmacogenetics`, `drugs_star_alleles`, BioMCP `get pgx` (CPIC/PharmGKB), FDA DDI tables | Wrong phenotype, outdated CPIC guideline |
+| **Risk ratio / effect size** | `"3x risk"`, `"OR ~4.5"` | `composite_variant_context` (GWAS), `verify_claim` (Exa) | Inflated/outdated/wrong-population estimate |
+| **Inheritance mode** | `inheritance="AR"` | `composite_gene_dossier`, `composite_disease_profile` (ClinGen/Orphanet) | XL misclassified as AR, etc |
+| **Drug-gene interaction** | `"poor metabolizer"` | `composite_drug_profile`, `composite_gene_dossier` (CPIC/PharmGKB), BioMCP `get pgx`, FDA DDI tables | Wrong phenotype, outdated CPIC guideline |
 | **Oncology variant** | `"oncogenic"`, `"V600E tier 1"` | BioMCP `get variant BRAF V600E` (OncoKB/CIViC/cBioPortal), `composite_variant_context` (CGI/COSMIC from MyVariant) | Wrong evidence level, missing therapy implications |
 | **CGI drug association** | `"level A association"` | `composite_variant_context` (CGI field from MyVariant) | Wrong evidence level or tumor type |
 | **COSMIC context** | `"high frequency in melanoma"` | `composite_variant_context` (COSMIC field from MyVariant) | Wrong tumor site or frequency |
 | **Literature citation** | `PMID 28940476` | `verify_claim`, web search | Wrong PMID for claimed finding, sensitivity/specificity swapped |
-| **Blood group antigen** | `Kell: K/k` | `bloodgroups_alleles`, `bloodgroups_search_alleles` | Wrong antigen assignment, missing alleles |
+| **Blood group antigen** | `Kell: K/k` | `composite_bio_search` / `composite_gene_dossier` (ISBT) | Wrong antigen assignment, missing alleles |
 
 ## Workflow
 
@@ -101,17 +101,17 @@ Group extracted claims by verification method:
 
 | Domain | Claims routed here | Primary MCP tools |
 |--------|-------------------|-------------------|
-| **coordinates** | positions, ref/alt, rsID mappings, gene regions | `variants_lookup`, `population_variant_frequency`, `genetics_ensembl_gene` |
-| **genes** | gene names, gene lists, gene-disease associations | `genetics_ensembl_gene`, `genetics_gene_info`, `curation_gene_validity` |
-| **panels** | curated gene panel membership, ACMG-SF genes | `panels_panel_genes`, `panels_gene_panels`, web search |
-| **disease** | disease associations, UPD conditions, MITOMAP | `verify_claim`, `rare_disease_gene_rare_diseases`, web search |
-| **risk** | effect sizes, odds ratios, prevalence, sensitivity/PPV | `gwas_variant_associations`, `verify_claim` |
-| **clinical** | ClinVar classifications, severity tiers | `variants_clinvar`, `composite_variant_context` |
-| **inheritance** | AR/AD/XL mode claims | `rare_disease_gene_rare_diseases`, `curation_gene_validity` |
-| **pgx** | drug-gene interactions, metabolizer status, CYP pathways | `targets_pharmacogenetics`, `drugs_star_alleles`, BioMCP `get pgx <gene> recommendations` (CPIC/PharmGKB), FDA DDI tables |
+| **coordinates** | positions, ref/alt, rsID mappings, gene regions | `composite_variant_context`, `composite_gene_dossier`, `batch_verify_variants.py --inline`, `databases/hg38.fa` |
+| **genes** | gene names, gene lists, gene-disease associations | `composite_gene_dossier`, `composite_disease_profile` |
+| **panels** | curated gene panel membership, ACMG-SF genes | `composite_disease_profile`, `composite_bio_search`, web search |
+| **disease** | disease associations, UPD conditions, MITOMAP | `verify_claim`, `composite_disease_profile`, web search |
+| **risk** | effect sizes, odds ratios, prevalence, sensitivity/PPV | `composite_variant_context`, `verify_claim` |
+| **clinical** | ClinVar classifications, severity tiers | `composite_variant_context` |
+| **inheritance** | AR/AD/XL mode claims | `composite_gene_dossier`, `composite_disease_profile` |
+| **pgx** | drug-gene interactions, metabolizer status, CYP pathways | `composite_drug_profile`, `composite_gene_dossier`, BioMCP `get pgx <gene> recommendations` (CPIC/PharmGKB), FDA DDI tables |
 | **oncology** | oncogenic classifications, therapy levels, somatic evidence | BioMCP `get variant <variant>` (OncoKB/CIViC/cBioPortal), `composite_variant_context` (CGI/COSMIC from MyVariant) |
 | **citations** | PMIDs, DOIs, author-year claims | `verify_claim`, web search |
-| **blood** | blood group antigens, HDFN risk | `bloodgroups_alleles`, `bloodgroups_search_alleles`, `bloodgroups_systems` |
+| **blood** | blood group antigens, HDFN risk | `composite_bio_search`, `composite_gene_dossier` |
 
 ### Step 4: Dispatch verification agents
 
@@ -140,7 +140,7 @@ Use these MCP tools:
 {tool_list_for_domain}
 
 IMPORTANT:
-- For coordinates: gnomAD r4 is the ground truth for GRCh38. If variants_lookup returns hg19 in the dbSNP field, do NOT compare hg19 to GRCh38.
+- For coordinates: gnomAD r4 / `databases/hg38.fa` is the ground truth for GRCh38. Never compare hg19 dbSNP fields against GRCh38.
 - For ref/alt: Always verify the GRCh38 reference allele. Strand inversions are common errors.
 - For gene names: Check if the gene was renamed (e.g., BCMO1→BCO1). Old names aren't errors if the script's logic works, but flag for update.
 - For gene lists: Check COMPOSITION not just count. A list can have the right count but wrong genes.
@@ -173,8 +173,7 @@ If `--fix` or user confirms:
 1. Apply fixes grouped by file (one Edit batch per file)
 2. After fixing, run `ruff check --select F821,F601` on modified files
 3. For coordinate/ref/alt fixes: verify the fix by running a re-verification agent to confirm new values are correct GRCh38
-4. Commit with: `[curation] Fix N hardcoded bio constants — bio-verify audit YYYY-MM-DD`
-   - `Evidence: docs/audit/biomedical-fact-check-YYYY-MM-DD/`
+4. Commit with: `[curation] Fix N hardcoded bio constants — bio-verify audit YYYY-MM-DD` (citing the audit path in the commit body).
 
 ### Step 7: Re-verify fixes
 
@@ -235,7 +234,7 @@ show the remaining exact-subject backlog.
 
 17 documented gotchas in `references/known-issues.md`. The critical ones for dispatch:
 
-- **hg19/GRCh38 confusion** (#1, #8): `variants_lookup` returns hg19 in dbSNP field. Use gnomAD r4 for GRCh38 ground truth. Assembly confusion is the #1 error type.
+- **hg19/GRCh38 confusion** (#1, #8): dbSNP fields in MyVariant can return hg19; use gnomAD r4 (`composite_variant_context`) and `databases/hg38.fa` for GRCh38 ground truth. Assembly confusion is the #1 error type.
 - **Gene list composition** (#6): Count can match with wrong genes. Always verify composition.
 - **Config > script error rate** (#7): Config JSON files (especially with coordinates) have higher error rates.
 - **Effect allele AF convention** (#17): Some scripts track effect/archaic allele AF, not gnomAD alt AF. Check convention before flagging.
@@ -266,4 +265,4 @@ When `--sweep` encounters a 404 for a previously-verified entity:
 
 Bio-verify checks **data correctness** (are biological constants accurate?). Two complementary systems check **logic correctness**:
 
-- **Canary gate** (`just canary` in genomics) — 55 sentinel variants through `auto_classify()`. Catches classification logic regressions. Runs as pre-commit hook on classification file changes.
+- **Canary gate** (`just canary` in genomics) — runs sentinel variants through `auto_classify()`. Run it explicitly after editing `variant_review_rules.py`, `lr_combiner.py`, `vcep_*.py`, `population_benign.py`, or `config/vcep_*_specifications.json` (pre-commit only triggers on a narrow path regex).
