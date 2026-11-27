@@ -1,6 +1,6 @@
 ---
 name: fable-brief
-description: "Use when: /fable-brief, 'big task', 'big prompt', 'brief for Fable', 'write the prompt for Fable', or before handing one large piece of work to a fresh Claude Fable 5.2 session. Reads the repo first, grills Markus one decision at a time (each question with a recommended answer, never one the code can settle) until a coverage checklist built from Anthropic's Fable 5.2 prompting guide is filled, writes the prompt to files and gives the launch command. NOT small or briefed checkable work (Opus subagents), taste calls (/taste), goal discovery alone (/ambition), plan review (/critique)."
+description: "Use when: /fable-brief, 'big prompt/brief for Fable', or handing one large task to a fresh Claude Fable 5.2 session. Grills one decision at a time, writes prompt files + launch command. NOT small work, /taste, /ambition, or /critique."
 user-invocable: true
 argument-hint: "[task, or path to a rough brief]"
 ---

@@ -1,6 +1,6 @@
 ---
 name: steer
-description: "Use when: stuck, about to wrap up, or the operator asks what you haven't thought of. One thinking prompt or hole-poke from his usual moves (operator-deck): a divergent angle or an obvious miss, never process or agent orchestration. NOT a checklist to run through."
+description: "Use when stuck, wrapping up, or asked what's missing. One divergent prompt or hole-poke from the operator's usual moves (never process or agent orchestration). NOT a checklist."
 user-invocable: true
 ---
 

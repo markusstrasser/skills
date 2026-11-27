@@ -1,6 +1,6 @@
 ---
 name: ambition
-description: "Use when: /ambition, 'make this more ambitious', or before a substantive task whose brief is the operator's first guess at a means. Elicits from Markus the goal beyond the goal, the raw source, the outside judge and the fields to borrow, then rewrites the brief and does the work. NOT speed tasks, taste calls (/taste) or plan review (/critique)."
+description: "Use when: /ambition, 'make this more ambitious', or before a substantive task whose brief is a first guess at a means. Elicits the deeper goal, raw source, and outside judge, then rewrites the brief. NOT speed tasks, /taste, or /critique."
 user-invocable: true
 argument-hint: "[task, prompt, or brief path]"
 ---

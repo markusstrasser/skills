@@ -1,6 +1,6 @@
 ---
 name: taste
-description: "Use when: building or restyling an app, interface, page, 3D scene, animation, diagram, poster or artwork and choosing a visual direction — pull exemplars from Markus's own saved media (Pinterest, Twitter, Instagram) before designing. NOT data-form choice (/figure) or interaction architecture (/interface-thinking)."
+description: "Use when choosing a visual direction for an app, UI, page, 3D scene, animation, diagram, poster, or artwork — pulls exemplars from Markus's saved media before designing. NOT data-form choice (/figure) or interaction design (/interface-thinking)."
 user-invocable: true
 argument-hint: "[design brief]"
 allowed-tools: [Bash, Read]

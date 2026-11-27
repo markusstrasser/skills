@@ -1,6 +1,6 @@
 ---
 name: figure
-description: "Use when: deciding WHETHER and HOW to show data — sentence vs table vs chart, which form (incl. distributions, uncertainty, multiverse/sensitivity), which tool (Plot/d3/matplotlib/TikZ/three.js), and checking a figure with a blind reader. Styling of HTML charts → /dataviz; diagrams → /scientific-drawing."
+description: "Use when deciding whether and how to show data (sentence vs table vs chart, distributions/uncertainty, Plot/d3/matplotlib/TikZ/three.js) and blind-reader checks. HTML styling -> /dataviz; diagrams -> /scientific-drawing."
 user-invocable: true
 argument-hint: '[claim or data to show]'
 allowed-tools: [Bash, Read, Write, Edit, Grep, Glob, Agent]

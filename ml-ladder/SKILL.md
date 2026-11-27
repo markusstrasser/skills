@@ -1,6 +1,6 @@
 ---
 name: ml-ladder
-description: "Use when: a training, fine-tune, self-play or benchmark run of a learner or agent harness is about to launch, has just returned a score (zero, flat or high), or the question is what to run next (more runs, arms, hyperparameters, a bigger net, compute, a new reward). Load it BEFORE deciding or reporting. Preflight block with a checker, and which lever to change: harness, task, action/temporal abstraction, opponent/data, reward/loss, observation, eval, scale. NOT arm design (/doe), grader design (/eval) or causal why (/analyze)."
+description: "Use before launching or acting on a training, fine-tune, self-play, or benchmark run (zero, flat, or high score; what lever to change next). Preflight checker + lever ladder (harness, task, data, reward, obs, eval, scale). NOT /doe, /eval, or /analyze."
 user-invocable: true
 argument-hint: "[what you are about to run or the result you are reading]"
 ---

@@ -1,6 +1,6 @@
 ---
 name: model-guide
-description: "Choose a model and effort by principle: the cheapest frontier model that passes the task's verifier, cross-lab review for consequential judgment, facts from tools. Pareto-frontier roster (Opus 5.5, GPT-6.2 Sol, GPT-6.2 Astra/Luna, Gemini 4 Carbon, Fable 5.2, Grok 4.7, DeepSeek on LithosAI, opt-in lanes); per-model prompting in references. Transport flags: /llmx-guide."
+description: "Choose model and effort: cheapest frontier model that passes the verifier, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.5, GPT-6.2 Sol/Astra, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI). Flags: /llmx-guide."
 user-invocable: true
 argument-hint: '[task description or model name]'
 effort: low

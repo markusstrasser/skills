@@ -1,6 +1,6 @@
 ---
 name: agent-browser
-description: Headless/scripted browser automation from Bash (Vercel Labs CLI, Rust/CDP). Use for navigating pages, filling forms, clicking, screenshots, scraping JS-rendered pages, testing web apps, Electron apps, or any programmatic web interaction — especially in subagents, scouts, launchd jobs, and autonomous runs where claude-in-chrome MCP is unavailable. NOT for the operator's logged-in Chrome session (use claude-in-chrome) or static fetches (WebFetch/Firecrawl).
+description: "Headless/scripted browser automation from Bash (Rust/CDP CLI): navigate, fill forms, click, screenshot, scrape JS pages, test web/Electron apps in subagents or autonomous runs. NOT logged-in Chrome (claude-in-chrome) or static fetches (WebFetch)."
 allowed-tools: Bash(agent-browser:*), Bash(npx agent-browser:*)
 ---
 
