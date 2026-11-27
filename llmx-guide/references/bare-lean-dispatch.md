@@ -43,6 +43,10 @@ Measured floor for one doc:
 Rule: **one-off = raw messages** (gemini paid-lean, or claude-sub `--system-prompt`).
 Reach for an agent only when the task genuinely needs tools/multi-step.
 
+## `llmx chat --lean` and `--session KEY` (canonical lean subscription dispatch)
+- **`llmx chat --lean`** runs `claude-cli` or `codex-cli` with none of the CLI's own context (system prompt, tool schemas, skills, `CLAUDE.md`, and rules); `-s`/`--system` becomes the system prompt. Use it for high-volume calls whose prompt is the whole task (game turns, labels, extraction). Exit 2 on any other transport (a GPT model needs `--subscription`), with `--mode agent`, or with `--lite`; it never falls back to the API.
+- Add **`--session KEY`** for many calls with one system text and a growing log, and send only the new turn. Exit 2 means start a new `KEY` with the whole log: changed model, effort, or system text; `KEY` busy; `KEY`'s last call failed; or the session cannot be resumed. Never combine with `--fallback`. A resumed session keeps the model's earlier answers in context, so its output can differ from a fresh call's.
+
 ## BARE invocations (strip MCPs + harness) — per CLI
 - **codex** (ChatGPT subscription): for an explicitly isolated bare invocation, use `codex exec -s read-only --ignore-user-config -m <requested-model> -c model_reasoning_effort=low -C <clean-dir> "<task>"`. Select workspace-write only for authorized writes. This omits user configuration; supply required tools/settings explicitly. The Codex agent harness still exists, so measure the actual overhead for the task. See [current Codex mechanics](codex-dispatch.md).
 - **claude** (OAuth sub, free): `env -u ANTHROPIC_API_KEY -u CLAUDE_API_KEY claude -p --system-prompt "<minimal>" --tools "" --strict-mcp-config --output-format json`. `--system-prompt` **REPLACES** the Claude-Code harness (there's also `--system-prompt-file`); `--strict-mcp-config` drops project MCPs; `--tools ""` drops tools. Key-stripped env = subscription, not API billing. This is the lean FREE one-off.
