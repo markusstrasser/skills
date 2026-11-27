@@ -66,6 +66,7 @@
   test-set adaptation, not capability; the trustworthy signal is a RANKING flip. Defenses: refresh items to
   recalibrate level (LiveBench-style), and anchor-equate (adopts §canon M1) so deltas read against a frozen scale.
 - N chosen by vibes — run `just power` and declare the regime
+- **A gate band inherited from another N** — a fixed control range or margin reused on a smaller set fails real effects on chance; derive every gate band from this eval's own null at its actual N (≥200 label shuffles or analytic SE, bootstrap SE for margins, family-wise false-alarm ≤5%). Genomics SpliceAI2 follow-up (2026-10-26): a 0.45–0.55 shuffle band inherited from a run with ~400× more pairs sat ±1.65 SD from the null mean at 624 pairs, so about a third of runs failed it on chance, and a +0.053 AUROC win came back INCONCLUSIVE.
 - Eval with no consumer; verdict that never reaches DECISIONS.md or production
 - LLM re-audit of gold labels; editing a prereg decision rule after results exist
 - Single-gold recall@k on a corpus with co-relevant siblings — scores label noise as model skill
