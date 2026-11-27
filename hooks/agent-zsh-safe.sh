@@ -25,7 +25,7 @@ case "$_phase" in
     ;;
   rc)
     if (( _agent_shell || ${AGENT_SHELL:-0} )); then
-      unalias t dl 2>/dev/null
+      unalias t dl tree treed 2>/dev/null
     fi
     ;;
 esac
