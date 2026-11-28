@@ -15,6 +15,7 @@ Home base: `~/Projects/evals` (MACVB + standing bakeoffs + `evalcore` + scaffold
 ## Operator Framing & Sanity Tier
 
 - **Materiality ≥1.5–2×** (tokens, wall, or quality): below that, take the default and move.
+- **Token cost per arm (mandatory):** every eval/benchmark reports reasoning/thinking tokens (`reason_tok`) AND output tokens (`out_tok`) — plus input when it varies — alongside quality and wall-time, even on `$0`/subscription lanes. Decide on **quality-per-token**; capture via `llmx` usage logs (`usage_tail_for` / `--json` usage fields) baked into the harness.
 - **Own-benchmark rule:** adopt literature *design* and confounds (Phase 0), but measure live frontier/rig behavior yourself.
 - **Ride real work:** dispatch production work as preregistered arms so tokens pay twice.
 - **Sanity-check tier:** ≤10-call probe with a 1-line prediction, no scaffold/DECISIONS row. Once its result steers a default, it must retroactively pass the full gate.

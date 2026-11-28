@@ -163,7 +163,7 @@ A long step that commits only at its end loses everything on interruption; desig
 - Writing code against an API you have not used this session: `functions.md`, `images.md` (base images, deps, build caching, eStargz), `volumes.md` (commits, concurrent access, v1 vs v2, uploads), `scaling.md` (.map/.starmap, concurrency, limits), `secrets.md`, `web-endpoints.md`, `scheduled-jobs.md`, `sandboxes.md`, `resources.md` (CPU, memory, disk, billing), `examples.md` (end-to-end code).
 - Bumping Modal or porting old code: `migration.md`, `changelog.md`. CLI, Sandbox-as-REPL, image probing: `debugging.md`.
 - Reporting status or spend: `status-reconciliation.md`, `attribution.md` (question/source/status/spend pattern).
-- A failure matches a dated incident: `known-issues.md`. Marker PDF→Markdown on Modal: `marker-pdf-extraction.md`. Full original index: `index.md`.
+- A failure matches a dated incident: `known-issues.md`. Marker PDF→Markdown: default to Modal (`corpus ingest --pdf`, L4+vLLM, ~$0.02 warm / batch PDFs), not local text-layer-only; see `marker-pdf-extraction.md`. Full original index: `index.md`.
 
 **Hit a fresh Modal gotcha or a defect in THIS skill?** Log it so the next deploy inherits the fix:
 `~/Projects/skills/hooks/append-skill-memento.sh modal '<one-line issue>'`.
