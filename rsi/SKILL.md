@@ -1,13 +1,73 @@
 ---
 name: rsi
-description: "Use when: /rsi close, session-end digest nudge, goal achieved + verify one claim. fm.py evidence or one [obs]. NOT deep retro (/observe retro)."
+description: "Use when: /rsi (active anti-local-optimum & self-building harness: break flatlines/plateaus, build boundary truth-plane checks, run $0 paired interventions, convert operator catches into executable checks) OR /rsi close (session-end digest nudge, verify one claim, ack). NOT deep multi-session retro (/observe retro)."
 user-invocable: true
-argument-hint: close
+argument-hint: "[diagnose|harden|close]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
-effort: medium
+effort: high
 ---
 
-# RSI — session close
+# RSI — Active Local-Optimum Breaker & Session Close
+
+Two modes:
+- **Active RSI (`/rsi`, `/rsi diagnose`, `/rsi harden`)** — use **mid-project** whenever a metric plateaus, two probes miss on the same theory, a diagnostic looks suspiciously clean/broken, or the operator catches a flaw you should have caught yourself.
+- **Session Close (`/rsi close`)** — thin Tier 1 close for the goal-gated learning loop (`SessionStart`/`SessionEnd` digest verify + ack). Do not run `/rsi close` mid-goal unless explicitly invoked.
+
+---
+
+## Mode 1: Active RSI — Escape Local Optima & Build Your Own Harness
+
+**Core failure mode:** testing *inside* the first plausible explanation instead of testing the explanation itself — and shipping proxy diagnostics without testing the diagnostic's own positive, negative, and trivial controls.
+
+### 1. Boundary Truth-Plane Checks (verify inside producing commands, not downstream prose)
+
+Put executable checks at the boundary that produces the artifact or receipt so bad data cannot travel downstream:
+
+1. **Target-runtime load & step smoke:** After touching schema, tokenizer, weights, or sim binaries, load an actual saved incumbent *and* candidate in the target runtime and take a real step before launching a run.
+2. **Fail-loud aggregation conservation:** Every fan-in/merge (`starmap`, shard combine, paired diff) rejects missing, duplicate, or unexpected keys, mismatched namespaces/seeds/root identities, and broken count conservation (`W + L + D == games`). Never emit paired SEs across unpaired roots.
+3. **Diagnostic self-controls (positive + negative + trivial comparator):** Never trust a new metric, eval panel, or probe until you verify:
+   - **Positive control:** A known-good policy/action fires the *native* engine signal end-to-end (`opportunity → command → engine ack → physical effect`), not a downstream proxy.
+   - **Negative control:** An inactive head, on-CD ability, blocked state, or masked support yields exact `0` contribution and finite `0` gradient (never `0 * inf = NaN`).
+   - **Trivial comparator:** Compare against a dumb baseline (stand-still spam, random legal, simple script) before claiming transfer or capability gain.
+4. **Cadence & budget forecast on tick 1:** Log real optimizer steps (`actor_steps`, `critic_steps`, `rollouts_done`) in run receipts and project full-run counts on the first post-warmup step. Scaling batch size without scaling inner steps silently starves critic updates by 8–9×.
+
+### 2. Five-Stage Anti-Local-Optimum Escalation Ladder
+
+When a score is flat or two consecutive probes on one theory miss, **stop retrying the same explanation** and climb one rung at a time:
+
+1. **Stage 0 — Matched trace diff (before hypothesizing):** Pull 5–10 wins/good episodes and 5–10 losses/timeouts on the *same* seeds/opponents. Split failures by stage (e.g., `no_contact` vs `stalled` vs `active_exchange`) and read raw events/actions, not pooled means.
+2. **Stage 1 — `$0` paired intervention (sham → 1-step → $k$-step → sustained):** Before spending compute to train away a supposed mistake, test the claim directly on paired seeds:
+   - Compare sham vs 1-step fix vs $k$-step lookahead vs sustained teacher takeover.
+   - If 1-step rescues `0/16` while sustained rescues `15/16`, the gap is multi-step trajectory control, not one missed button.
+   - If forcing the "missing" action *hurts* while legality is `100%`, you are in a coordinated basin (local optimum), not a legality/exploration dead zone.
+3. **Stage 2 — Receipts, tradeoffs & power check:** Inspect per-slice dissociation (a `+38% / -46%` swing hides behind a flat mean), multi-seed variance, and optimizer step counts. If your noise floor needs `+10 pp` to separate cleanly in 1–2 seeds, stop tuning `+2–3 pp` micro-knobs.
+4. **Stage 3 — Unprimed cross-lab challenger:** After two valid misses or before launching an expensive run that bundles multiple explanations, dispatch **one** independent reviewer with raw receipts, matched good/bad traces, and exact code paths (never feed your favorite hypothesis as a leading question). Ask for *the cheapest test that could change the next action*:
+   - Formal math / IS bias / clipping / power / optimization cadence → math-strong model (e.g. Astra `max`).
+   - Paradigm shift / representation / objective / search reframing → generalist frontier model (e.g. Opus `max`).
+5. **Stage 4 — Structural lever shift:** When local gradient tweaks are bounded by basin geometry, move up a structural lever: short-horizon counterfactual search (`fork` Q-values), founder/teacher diversity, multi-class/multi-task cross-pollination, credit-assignment horizon, or reward/opponent-pool geometry.
+
+### 3. Self-Owning Harness Loop (stop needing the operator to rescue you)
+
+Every time the operator catches a blind spot, bad eval, or premature spend, ask: *what cheap executable check at the producing boundary would have caught this automatically before I proposed it?*
+
+- **First occurrence:** Add a positive-control regression test or report-only receipt/alarm (`cadence_alarm`, `matchup_tradeoff_alarm`, `timeout_no_contact`) so thresholds prove they fire on broken runs and stay quiet on healthy ones.
+- **Second occurrence of the same defect class:** Promote to a fail-loud assertion inside the producing command (`referee_merge`, `load_actor`, `paired_diff`, `trainer`).
+- **Anti-bloat rule:** Never add generic "remember to zoom out" prose, Stop-hooks, or lint gates that lack a positive control. Delete checks that cry wolf without catching real bugs.
+
+### 4. Grounded Examples (verified Arena cases)
+
+| What fooled us first | Cheap check that broke the illusion | Harness check landed |
+|---|---|---|
+| `46/48` looked like strong transfer | Trivial comparator (stand still + cast Heavy) won **`48/48`** on the same panel | Always score trivial comparator on new panels |
+| First wrong command looked decisive | Replacing 1st command rescued **`0/16`**; sustained teacher takeover rescued **`15/16`** | Paired 1-step vs sustained intervention before training |
+| Timeouts looked like a short clock | Raw trace stage check showed zero-contact standoffs, not unfinished fights | Emit `timeout_no_contact` / `stalled` / `active` in receipts |
+| Low pillar use looked like a legality/dead-zone bug | `PEEK_PILLAR` was legal **`100%` (`752/752`)**; forced priors hurt **`-9.4` to `-37.5 pp`** | Check legality + `$0` paired intervention before exploration hacks |
+| Sharded PPO looked flat from "bad hyperparams" | Step-count audit showed critic starved **`8–9×` (`576` vs `4,632`)**; 2-seed power for `+4 pp` was only **`56.9%`** | `[CADENCE-FORECAST]` / `[CADENCE-ALARM]` + step receipts; hunt `+10–15 pp` levers |
+| Proxy interrupt metric & silent boundary bugs | `_kl_v2` gave `0 * inf = NaN` on inactive heads; shard merge overwrote dupes; `foe CS CD` proxy differed from native `INTERRUPT_EVENT == 17` | Inactive-head `NaN` grad test, fail-loud `referee_merge`, 4 native end-to-end tactic fixtures |
+
+---
+
+## Mode 2: `/rsi close` — Session Close
 
 Thin Tier 1 close for the goal-gated learning loop. Loads this session's close digest,
 verifies one principal claim, captures one structural lesson, acks.
@@ -15,15 +75,15 @@ verifies one principal claim, captures one structural lesson, acks.
 **Do not run mid-goal** unless the user explicitly invoked `/rsi close`. SessionEnd
 already skipped Tier 1 when goal is still active.
 
-## When to invoke
+### When to invoke
 
 - User says `/rsi close` or asks for session retrospective with evidence
 - SessionStart nudge: "Prior session … has an RSI close digest"
 - Goal was achieved this session and digest exists
 
-## Workflow
+### Workflow
 
-### 1. Load digest
+#### 1. Load digest
 
 ```bash
 uv run --project ~/Projects/agent-infra python3 \
@@ -54,7 +114,7 @@ The drain is fail-loud: it prints `N intents read, M digests written, K skipped 
 and exits nonzero on a silent zero. Still no digest after a clean drain → this session
 had no Tier-1-eligible close; stop here.
 
-### 2. Verify one load-bearing claim
+#### 2. Verify one load-bearing claim
 
 First read the digest's `real_issue_kinds` + `verify_hint` — they name WHY this close fired and
 point the verify at the right claim:
@@ -70,7 +130,7 @@ Pick ONE claim from the session episode (not the `/goal` Haiku evaluator — tha
 
 Record the command + output snippet. If verification fails, report failure — do not attach evidence.
 
-### 3. Close: structural lesson + ack
+#### 3. Close: structural lesson + ack
 
 The close centers on the Step-2 verify plus ONE durable capture — write the structural
 lesson where the next session finds it: a project memory file (+ MEMORY.md pointer), OR
@@ -140,7 +200,7 @@ uv run --project ~/Projects/agent-infra python3 \
   ~/Projects/agent-infra/scripts/reflect_session_close.py --ack <SESSION_ID>
 ```
 
-### 4. Steward proposal (optional, max one)
+#### 4. Steward proposal (optional, max one)
 
 If a concrete, reversible guard would prevent recurrence:
 
@@ -156,14 +216,14 @@ the queue is frozen until drained (`just questions-drain --dispatch`). The cap i
 style choice (2026-09-02 tabula rasa: 105 open proposals, 118 stale questions, zero human
 dispositions in 22 days).
 
-## Vetoes
+### Vetoes
 
 - Never hook Stop for this workflow
 - No LLM on SessionEnd (capture is already done)
 - Do not trust goal-achieved without independent verification
 - Max one `[obs]` OR one steward proposal per close
 
-## Related
+### Related
 
 - ADR: `agent-infra/decisions/2026-06-15-rsi-session-close-gate.md`
 - Capture: `agent-infra/scripts/reflect_capture.py`
