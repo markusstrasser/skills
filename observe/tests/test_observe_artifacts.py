@@ -92,14 +92,8 @@ class ObserveArtifactsTest(unittest.TestCase):
 
     def test_active_observe_docs_use_agent_infra_root(self) -> None:
         observe_root = Path(__file__).resolve().parents[1]
-        combined = "\n".join(
-            [
-                (observe_root / "SKILL.md").read_text(),
-                (observe_root / "references" / "artifact-contract.md").read_text(),
-                (observe_root / "references" / "transcript-extraction.md").read_text(),
-                (observe_root / "references" / "findings-staging.md").read_text(),
-            ]
-        )
+        doc_paths = [observe_root / "SKILL.md", *sorted((observe_root / "references").glob("*.md"))]
+        combined = "\n".join(path.read_text() for path in doc_paths)
 
         self.assertNotIn("Projects/meta", combined)
         self.assertIn("Projects/agent-infra", combined)

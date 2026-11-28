@@ -2,95 +2,23 @@
   "name": "observe",
   "kind": "orchestrator",
   "intent_class": "observational",
-  "summary": "The RSI loop: transcript-derived diagnostics, backlog drain, forward leverage hunt, and repo-scale improvement routing.",
+  "summary": "Evidence-backed diagnostics and improvement loops: deterministic session/tool/hook health, session retros, dual-family codebase audits, and 10x leverage/negative-space sweeps.",
   "entrypoint": {
     "type": "skill_doc",
     "path": "observe/SKILL.md"
   },
   "modes": {
-    "all": {
-      "intent_class": "observational",
-      "requires_packet": true,
-      "requires_gpt": false,
-      "artifacts": ["manifest.json", "digest.md", "candidates.jsonl", "preflight.json"]
-    },
-    "sessions": {
-      "intent_class": "observational",
-      "requires_packet": true,
-      "requires_gpt": false,
-      "artifacts": ["manifest.json", "signals.jsonl", "candidates.jsonl", "digest.md", "dispatch.meta.json"]
-    },
-    "architecture": {
-      "intent_class": "observational",
-      "requires_packet": true,
-      "requires_gpt": false,
-      "artifacts": ["manifest.json", "signals.jsonl", "candidates.jsonl", "digest.md", "dispatch.meta.json"]
-    },
-    "supervision": {
+    "health": {
       "intent_class": "observational",
       "requires_packet": false,
       "requires_gpt": false,
-      "artifacts": ["manifest.json", "signals.jsonl", "candidates.jsonl", "digest.md"]
-    },
-    "drift": {
-      "intent_class": "observational",
-      "requires_packet": true,
-      "requires_gpt": false,
-      "artifacts": ["manifest.json", "candidates.jsonl", "drift-digest.md", "drift-output.meta.json"]
+      "artifacts": ["manifest.json", "digest.md", "candidates.jsonl"]
     },
     "retro": {
       "intent_class": "observational",
       "requires_packet": false,
       "requires_gpt": false,
-      "artifacts": ["manifest.json", "signals.jsonl", "candidates.jsonl", "digest.md"]
-    },
-    "failures": {
-      "intent_class": "observational",
-      "requires_packet": false,
-      "requires_gpt": false,
-      "artifacts": ["failures.json", "shell-env-gate.json", "shell-env-candidate.jsonl"]
-    },
-    "blindspot": {
-      "intent_class": "observational",
-      "requires_packet": false,
-      "requires_gpt": false,
-      "artifacts": ["blindspot-digest.md", "candidates.jsonl"]
-    },
-    "harvest": {
-      "intent_class": "convergent",
-      "requires_packet": false,
-      "requires_gpt": false,
-      "artifacts": ["harvest.md", "candidates.jsonl"]
-    },
-    "suggest": {
-      "intent_class": "divergent",
-      "requires_packet": true,
-      "requires_gpt": false,
-      "artifacts": ["candidates.md"]
-    },
-    "maintain": {
-      "intent_class": "operator",
-      "requires_packet": false,
-      "requires_gpt": false,
-      "artifacts": ["maintenance-actions.jsonl", "PRIORITIES.md", "MAINTAIN.md"]
-    },
-    "lever": {
-      "intent_class": "divergent",
-      "requires_packet": false,
-      "requires_gpt": false,
-      "artifacts": ["report.md"]
-    },
-    "missing": {
-      "intent_class": "divergent",
-      "requires_packet": false,
-      "requires_gpt": false,
-      "artifacts": ["report.md"]
-    },
-    "generators": {
-      "intent_class": "divergent",
-      "requires_packet": false,
-      "requires_gpt": false,
-      "artifacts": ["report.md"]
+      "artifacts": ["retro.md"]
     },
     "audit": {
       "intent_class": "operator",
@@ -98,45 +26,18 @@
       "requires_gpt": true,
       "artifacts": ["coverage.json", "findings.json", "report.md"]
     },
-    "harness": {
-      "intent_class": "operator",
-      "requires_packet": true,
-      "requires_gpt": true,
-      "artifacts": ["coverage.json", "findings.json", "report.md"]
-    },
-    "discover": {
-      "intent_class": "operator",
-      "requires_packet": true,
-      "requires_gpt": true,
-      "artifacts": ["synthesis.md", "coverage.json", "report.md"]
-    },
-    "pliability": {
-      "intent_class": "operator",
+    "lever": {
+      "intent_class": "divergent",
       "requires_packet": false,
       "requires_gpt": false,
       "artifacts": ["report.md"]
-    },
-    "forensics": {
-      "intent_class": "operator",
-      "requires_packet": true,
-      "requires_gpt": true,
-      "artifacts": ["report.md"]
-    },
-    "conventions": {
-      "intent_class": "operator",
-      "requires_packet": false,
-      "requires_gpt": false,
-      "artifacts": ["findings.md"]
     }
   },
   "uses": {
     "dispatch_profiles": [
-      "observe_bulk",
       "fast_extract",
-      "cheap_tick",
       "deep_review",
-      "formal_review",
-      "gpt_general"
+      "formal_review"
     ],
     "packet_builders": [
       "observe_transcript_packet",
@@ -145,49 +46,21 @@
     "artifact_schemas": [
       "observe.signal.v1",
       "observe.candidate.v1",
-      "review-coverage.v1",
-      "brainstorm.matrix.v1"
+      "review-coverage.v1"
     ]
   },
   "follow_on": [
     "rsi",
     "critique",
     "brainstorm",
-    "research",
-    "research-ops",
-    "trending-scout"
+    "research"
   ],
   "references": [
     "observe/SKILL.md",
-    "observe/references/artifact-contract.md",
-    "observe/references/maintain-rotation.md",
-    "observe/references/harvest-sources.md",
-    "observe/references/audit-pipeline.md",
-    "observe/references/discover-gates.md",
-    "observe/references/axes.md",
-    "observe/references/missing.md",
-    "observe/references/generators.md",
-    "observe/references/all.md",
-    "observe/references/sessions.md",
-    "observe/references/architecture.md",
-    "observe/references/supervision.md",
-    "observe/references/drift.md",
+    "observe/references/health.md",
     "observe/references/retro.md",
-    "observe/references/failures.md",
-    "observe/references/blindspot.md",
-    "observe/references/harvest.md",
-    "observe/references/suggest.md",
-    "observe/references/maintain-workflow.md",
+    "observe/references/audit.md",
     "observe/references/lever.md",
-    "observe/references/pliability.md",
-    "observe/references/forensics.md",
-    "observe/references/conventions.md",
-    "observe/references/scope-and-arguments.md",
-    "observe/references/analysis-dispatch.md",
-    "observe/references/candidate-lifecycle.md",
-    "observe/references/analysis-safeguards.md",
-    "observe/references/recipes.md",
-    "observe/references/transcript-extraction.md",
     "observe/references/known-issues.md"
   ]
 }

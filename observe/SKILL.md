@@ -1,76 +1,36 @@
 ---
 name: observe
-description: "Analyze agent sessions and improve shared workflows or codebases through /observe modes. Excludes ordinary edits, single bugs, diff reviews and session-end digests."
+description: "Analyze agent sessions, broken tools, decaying hooks, codebase correctness, or 10x leverage opportunities through 4 /observe modes. Excludes ordinary edits, single bugs, diff reviews (/diff-review), and session-end digests (/rsi close)."
 user-invocable: true
-argument-hint: <mode> [target] [options...]
+argument-hint: "[health|retro|audit|lever] [target] [options...]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent]
 effort: medium
 ---
 
 # Observe
 
-Use the mode that answers the requested system-level question. A small fix or local retrospective
-does not require a codebase audit, frontier scan, or broad review. Diff/PR review belongs to
-`/diff-review`, plans/findings to `/critique`, one bug to `/analyze`, ideation to `/brainstorm`,
-literature work to `/research`, and the session-end digest to `/rsi close`.
+Evidence-backed diagnostics and improvement loops over sessions, tools, hooks, and codebases.
+Scope boundaries: diff/PR review → `/diff-review`, plans/findings → `/critique`, single bug → `/analyze`, ideation → `/brainstorm`, literature → `/research`, session-end digest → `/rsi close`.
 
-## Select and load a workflow
+## Modes
 
-The first positional argument is the mode; the rest are the target and options. Default to `retro`
-for an explicit retrospective at session wrap-up, otherwise `sessions`. Read the selected workflow
-below before acting, including after compaction or resumption. Load its supporting references only
-when the current step needs them; do not load every mode. Options, defaults, and fleet scope are in
-[scope and arguments](references/scope-and-arguments.md).
+Default to `retro` at explicit session wrap-up, otherwise `health`. Load only the workflow file for the selected mode.
 
-| Mode | Question / result | Workflow |
-|------|-------------------|----------|
-| `all` | Full RSI pass with every deterministic lane and scope-aware triangulation | [All lanes](references/all.md) |
-| `sessions` | Behavioral anti-patterns; `--corrections` mines user corrections | [Sessions](references/sessions.md) |
-| `architecture` | Repeated workflows and emerging abstractions; proposal memo | [Architecture](references/architecture.md) |
-| `supervision` | Human correction load and its direction | [Supervision](references/supervision.md) |
-| `drift` | Slow patterns across many sessions | [Drift](references/drift.md) |
-| `retro` | This session's failures; local capture only, no dispatch or fixes | [Retro](references/retro.md) |
-| `failures` | Tools/CLIs broken in actual use | [Failures](references/failures.md) |
-| `blindspot` | Loop misses the human had to catch | [Blindspot](references/blindspot.md) |
-| `harvest` | Consume producers' artifacts, dedup, rank, and drain | [Harvest](references/harvest.md) |
-| `suggest` | Repeated workflows worth a skill/tool; scaffold after approval | [Suggest](references/suggest.md) |
-| `maintain` | One highest-priority action this tick | [Maintain](references/maintain-workflow.md) |
-| `lever` | Order-of-magnitude improvement on a known surface; shipped, measured change | [Lever](references/lever.md) |
-| `missing` | Categories never placed on an axis | [Missing](references/missing.md) |
-| `generators` | A better set of discovery mechanisms when wins arrive off-trail | [Generators](references/generators.md) |
-| `audit` | Code correctness; verified fixes (`--quick`: findings only) | [Audit pipeline](references/audit-pipeline.md) |
-| `harness` | Enforcement gaps causing future bug classes | [Harness workflow](references/audit-pipeline.md#harness-mode) |
-| `discover` | Missing codebase capabilities; gated inventory through implementation | [Discovery gates and phases](references/discover-gates.md) |
-| `pliability` | File discovery; approved splits, renames, and indexing | [Pliability](references/pliability.md) |
-| `forensics` | How code and rules evolve, decay, or survive | [Forensics](references/forensics.md) |
-| `conventions` / `sweep` | Consistency across code; mechanical checks before model residue | [Conventions](references/conventions.md) |
+| Mode | Question / output | Workflow |
+|---|---|---|
+| `health` *(default; aliases: `sessions`, `all`, `failures`, `blindspot`)* | What is breaking, rotting, or costing human corrections across recent sessions? One ranked action list from $0 deterministic miners + raw turns. | [health.md](references/health.md) |
+| `retro` | What failed, wasted turns, or needed steering in *this* session? Local capture only. | [retro.md](references/retro.md) |
+| `audit` *(absorbs `harness`, `conventions`)* | Where is this codebase silently wrong, inconsistent, or missing enforcement? Verified fixes or evidence-cited dispositions. | [audit.md](references/audit.md) |
+| `lever` *(absorbs `missing`, `generators`, `architecture`)* | Where is a 10× win or unframed blind spot that reactive failure logs cannot see? | [lever.md](references/lever.md) |
 
-Retrospective modes see failures. `lever`, `missing`, and `generators` cover unused capabilities
-and successful work that falls short of what is possible; use them when that is the actual gap.
+## Shared Invariants
 
-## Shared boundaries
+- **Raw evidence first:** Keep transcripts read-only and institutional logs append-only. Read raw transcript turns and actual code before grading—summaries, counters, and model claims only locate evidence.
+- **Report denominators:** For every miner, report `scanned / parsed / matched`. `parsed 0` is a broken source, not a clean run.
+- **Verify before retaining:** Check session IDs, verbatim quotes, tool sequences, and `file:line` paths before keeping any model finding or proposing a fix.
+- **Promotion discipline:** Promote a finding to a rule or hook only at 2+ session recurrence with a checkable predicate or architectural fix. Before any promotion write to `improvement-log.md`, run `uv run python3 ~/Projects/skills/observe/scripts/observe_gates.py --artifact-root <dir> preflight`.
+- **Autonomy boundaries:** Running `/observe` does not grant new deployment authority. Keep self-directed changes local and reversible; propose shared hooks/skills, cross-repo changes, or architectural deletions first.
 
-- Keep raw transcripts read-only and human/institutional evidence append-only. Read raw turns before
-  grading a session; model output, extracted signals, and summaries need verification against source.
-- Report miner denominators: scanned, parsed, matched. `parsed 0` is a broken source, not a clean run.
-  Verify session IDs, quotations, tool sequences, and file paths before retaining model findings.
-- For candidate staging or backlog work, read [candidate lifecycle](references/candidate-lifecycle.md).
-  It defines dedup, observation/action streams, ranking, promotion, and proposal-queue backpressure.
-  Before creating a steward proposal or pending question, enforce its queue gate.
-- Follow the selected mode's [artifact contract](references/artifact-contract.md). `manifest.json`,
-  `signals.jsonl`, and `candidates.jsonl` are working artifacts; `improvement-log.md` is a promotion
-  sink. Run `observe_gates.py preflight` before any promotion write.
-- A mode is not additional authorization. Continue work the user already authorized; self-directed
-  work stays within the mode's limits. Capital, external contacts, protected changes, and shared
-  infrastructure deployment retain their existing approval boundaries. Architecture and retro
-  produce proposals/capture; `maintain` escalates boundary-crossing work as reviewable drafts.
-
-For an unfamiliar command, use the native [recipe and script entry points](references/recipes.md)
-and inspect `--help`. Dispatch details belong to [analysis dispatch](references/analysis-dispatch.md)
-only when the selected workflow actually requires a model.
-
-If a run exposes a defect in this skill, consult the [append-only issue history](references/known-issues.md)
-and log it with `~/Projects/skills/hooks/append-skill-memento.sh observe '<one-line issue>'`.
-The helper appends to that history, keeping accumulated incidents out of this router.
+Skill defect? Read [known-issues.md](references/known-issues.md) and log via `~/Projects/skills/hooks/append-skill-memento.sh observe '<one-line issue>'`.
 
 $ARGUMENTS
