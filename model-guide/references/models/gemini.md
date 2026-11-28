@@ -60,6 +60,13 @@ the paired measurement below is read. Hydrogen is registered and priced, not rou
 
  **2026-11-25 (operator: "critique can use neon ... not argon, neon is cheaper"): Neon replaces Carbon on the `arch` axis and the `deep_review` profile (skills `shared/llm_dispatch.py`), at effort high.** The long-packet arm was not run first; the operator chose on the five-packet result and price.
 
+- **Repo-scale blind head-to-head audit & engineering evidence (2026-11-28, single repo `genomics` at `f71815f42b`, n=1 repo / 2 blind read-only tracks — per Principle 8, treat as directional, not a settled multi-repo eval):**
+  - **Audit recall & speed vs GPT-6.2 Astra `max` (word-for-word identical prompts, read-only, zero cross-visibility):**
+    - Track H1 (Donor Spine, Clinical Panels, PGx): Neon found **7 source-verified novel defects** (0 FP); Astra `max` found **7** (0 FP); only ~3 overlapped.
+    - Track H2 (45 modules: Noncoding/DL, SV/Paralog/HiFi, Interpretive/GWAS/Microbiome): Neon found **23 novel H2-scope verified defects** in ~14 min (0 FP) vs Astra `max`'s **14** in ~26.5 min (0 FP); only **~3.5 of ~34 total unique defects (~10%) overlapped**.
+    - **Observed strength profile:** Neon excelled at high-breadth cross-file execution/contract tracing (negative-scope refusals, redaction leaks, `NaN`/dtype/parsing crashes, coordinate dead zones, unguarded callers) and at **performance/optimization/architecture engineering** (profiling + fixing pre-commit latency, Modal full-suite wall time, stage sharding, and import-closure refactoring across Waves 6–11).
+    - **Observed blind spots (where Astra `max` and Fable 5.2 beat Neon):** Neon missed several subtle single-domain biological/export seams that Astra `max` caught (`bundle.json` raw PharmCAT G6PD export leak, suppressed CYP3A5 still emitting tacrolimus guidance, mitochondrial multi-ALT shared-substitution summing, phased-MNV synonymous AlphaMissense false missense, HiFi replacement-vs-insertion SV matching) and missed operational/ledger-level meta-checks that Fable 5.2 caught (code-only `Rekey: none` causing `EXACT_REUSE` on the live `syn3sr` ledger, tautological verification gates).
+
 Sources: blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/ ·
 aistudio.google.com/docs/pricing · the Gemini API model list (v1beta/models), 2026-11-20.
 

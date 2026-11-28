@@ -21,6 +21,10 @@ Opus 5.5 stays the default Claude. The vendor also recommends Opus 5.5 as the da
 
 All of these are vendor-run numbers (principle 8). No local eval has compared Fable 5.2 with Opus 5.5 yet. The open question is whether 5.2 at `low`/`medium` beats Opus 5.5 at `high` per token on our research and synthesis lanes; that comparison decides `fable-low`'s license. Until it is measured, the license stays suspended.
 
+- **Local holistic repo audit observation (2026-11-28, single repo `genomics` at `f71815f42b`, `llmx chat --subscription --mode agent -m claude-fable-5-2 -e xhigh`, ~42 min, n=1 repo — directional per Principle 8):**
+  - Found **15 source-verified issues** (3 HIGH, 8 MEDIUM, 4 LOW; 0 FP), almost completely orthogonal to both Neon (30 defects) and GPT-6.2 Astra `max` (21 defects) — overlapping on only 1 shared bug (`pgx_adjudication_contract.py:220`, where Fable also caught a 3rd sibling in `bilirubin_interaction.py:229`).
+  - **Observed strength profile:** Strongest of the three on **meta-systemic, operational, policy, and verifier-integrity judgment** sitting above individual files: catching that 42/44 commits used `Rekey: none` so re-driving `syn3sr` would `EXACT_REUSE` pre-fix outputs for 5+ `CURRENT` stages, spotting `anesthesia_risk_card.py` coupling independent RYR1/CACNA1S MH scans to PGx status, flagging inconsistent G6PD vs CYP2D6 withheld-gene display policy, calling out tautological oracle/method-drift gates, and catching clinically misleading prose (`Biallelic genotype: 0/1`). Used internal subagents automatically at `xhigh` (as documented in Role above) and labeled probe vs traced vs reviewer-run evidence cleanly.
+
 ## Watch-items (card digest has the sections)
 
 - **Long context regressed.** ProgramBench 85.6 vs Opus 5.5 91.2, because it ran out of its 1M context on 68% of tasks; a visible remaining-token counter lifted it to 91.6. Give long single-agent runs compaction or a budget, or use Opus 5.5.
