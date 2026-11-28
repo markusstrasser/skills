@@ -2,13 +2,25 @@
 
 > Moved verbatim from modal/SKILL.md (2026-10-21, context-cost reduction). SKILL.md keeps a short current-baseline summary; dated platform notes, the historical 1.5.2 baseline and the 1.5.1/1.5.2 feature tables live here. Append new dated entries at the top of the dated list.
 
-## Current genomics baseline: Modal 1.5.5, parity required
+## Current genomics baseline: Modal 1.6.4, parity required (2026-11-28)
 
-**2026-09-08 correction:** genomics requires `modal[api-proxy-support]>=1.5.5,<1.6`
-and locks 1.5.5. Align the shell-global CLI with
-`uv tool install 'modal[api-proxy-support]==1.5.5' --force`, then run the parity
-checks below. Preserve the proxy extra. This supersedes the 1.5.2 genomics pin
-and installation example in the historical baseline below.
+Genomics pins `modal[api-proxy-support]>=1.6.4,<1.7` (upgraded from `1.6.1` on 2026-11-28). Align the shell-global CLI with `uv tool install 'modal[api-proxy-support]==1.6.4' --force`, then run `uv run python3 scripts/modal_version_parity.py` and verify `scripts/modal_read_retry.py` fault-class parity against the installed SDK.
+
+### Modal 1.6.2 → 1.6.4 Releases (verified via `modal changelog --newer`, 2026-11-28)
+
+| Version | Date | Key additions relevant to genomics / ops |
+|---|---|---|
+| **1.6.4** | 2026-11-11 | `App.stats()` / `modal app stats`; `App.sandboxes.stats()` (tag-aggregated sandbox cost/metrics); `App.lookup(app_id)` for ephemeral/stopped apps; `Function.from_id(fu-...)` for Cls observability/autoscaling; `Image.build()` without explicit App; `Client.close()` / `Client.from_credentials()` context manager; **Secret values reload on memory snapshot restore**; `modal image build`/`pull`/`names delete` + `modal server deploy`; `modal token rotate` + `Workspace.member_tokens.disable()`; Sandboxes stop setting `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/`OPENBLAS_NUM_THREADS`/`BLIS_NUM_THREADS`/`ORT_*` by default; **Python 3.10 deprecated (removed in 1.7.0)**. |
+| **1.6.3** | 2026-10-27 | **Image Builder `2026.10`** (`modal environment update --set-image-builder-version`, updated Debian/Python/Modal base layers, Python added in a separate layer); **`App.stop()`** programmatic app stop; `Image.from_registry(..., secret=...)` replaces `from_aws_ecr`/`from_gcp_artifact_registry`; `Image.from_dockerfile(..., registry_secret=..., force_build=True)`; `Workspace.member_tokens`; `--shared` endpoints. |
+| **1.6.2** | 2026-10-15 | **`modal function metrics` / `Function.metrics`** & `Server.metrics` (time-resolved CPU/RAM/perf export to JSON/CSV); `Function.autoscaler.settings()` / `.update()` (replaces deprecated `.update_autoscaler()`); `modal function calls --since/--until`; `Sandbox.from_name(..., include_terminated=True)`; `modal run -` (read script from stdin); `Workspace.service_users`; Python 3.15 support; faster `Sandbox.filesystem` writes. |
+
+**Feature guidance (2026-11-28):**
+- **CPU Memory Snapshots (`enable_memory_snapshot=True`)**: production-ready for repeated cold-start Python workers (e.g., sharded test suites, generic runners) — pair with `@modal.enter(snap=True)` for static imports and keep volumes/sockets post-restore; `1.6.4` reloads Secrets automatically on restore. GPU snapshots remain alpha (and measured slower than cold load on 27B vLLM).
+- **Volumes v2 (`version=2` / `--version=2`)**: Open Beta, unlimited inodes, 100s of concurrent writers, 6–10× faster small-file reads. Use for rebuildable high-concurrency scratch/test-result volumes (`genomics-test-suite-results-v2`); keep canonical durable `genomics-data` on v1 until v2 exits beta with documented durability guarantees.
+
+## Historical 1.5.5 → 1.6.1 genomics baseline (superseded above)
+
+**2026-09-08 note:** genomics moved to `modal[api-proxy-support]>=1.5.5,<1.6` (then `1.6.1` on 2026-10-06, `b209b73be`).
 
 The supported update repairs `ModalChannel._connected`: a closing Connection is
 unusable even before its handler receives connection-lost notification. Real

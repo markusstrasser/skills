@@ -11,13 +11,14 @@ Start from the question, choose the truth surface, then reason about failure mod
 Shared status contract:
 `references/status-reconciliation.md`
 
-## Version baseline (genomics, as of 2026-10)
+## Version baseline (genomics, as of 2026-11-28)
 
-- The pin lives in genomics `pyproject.toml` and `uv.lock` (1.6.1 since 2026-10-06, `b209b73be`); read it there, not from this file. Align the shell CLI with `uv tool install 'modal[api-proxy-support]==<pin>' --force` (keep the proxy extra).
+- The pin lives in genomics `pyproject.toml` and `uv.lock` (`1.6.4`, bumped from `1.6.1` on 2026-11-28); read it there, not from this file. Align the shell CLI with `uv tool install 'modal[api-proxy-support]==<pin>' --force` (keep the proxy extra).
 - Parity check: `modal --version` must equal `uv run python3 -m modal --version`, and `uv run python3 scripts/modal_version_parity.py` must pass. A split reopens C4.
 - 1.5+ CLI JSON keys differ from 1.4.x: use the repo normalizer, never raw `.get("App ID")` / `.get("app_id")`.
-- `genomics-data` is a v1 volume, so the Volumes v2 grep speedups do not apply.
-- Dated platform notes, the historical 1.5.2 baseline and the 1.5.1/1.5.2 feature-adoption tables: `references/changelog.md`.
+- 1.6.2–1.6.4 highlights: `modal function metrics` / `Function.metrics`, `App.stats()` / `App.sandboxes.stats()`, `App.stop()`, `App.lookup(app_id)`, `Image.build()` without App, Image Builder `2026.10`, `modal image build`/`pull`, `modal server deploy`, `modal token rotate`, `modal run -` stdin, secret reload on memory snapshot restore, Sandbox no longer sets `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/`OPENBLAS_NUM_THREADS` by default, and Python 3.10 is deprecated (dropped in 1.7.0).
+- `genomics-data` is a v1 volume (500k inode cap, ~5 writers), so Volumes v2 speedups do not apply there; Volumes v2 (`--version=2`, Open Beta) fits rebuildable high-concurrency scratch/test-result volumes, not canonical durable data yet.
+- Dated platform notes, 1.6.2–1.6.4 changelog, and feature-adoption tables: `references/changelog.md`.
 
 ## Workflow
 
