@@ -1,9 +1,5 @@
-"""Parity tests for pretool-universal-dispatch.py against the two originals it replaces:
-tool-tracker.sh and pretool-companion-remind.sh.
+"""Tests for the lean pretool-universal-dispatch.py (tab title, llmx-subscription-flag, reaper)."""
 
-Hermetic: every test runs with an isolated $TMPDIR/$HOME so state files never touch
-real /tmp or ~/.claude. Run: uv run pytest hooks/test_universal_dispatch.py -q
-"""
 import json
 import os
 import subprocess
@@ -13,7 +9,6 @@ from pathlib import Path
 HOOKS_DIR = Path(__file__).resolve().parent
 DISPATCH = HOOKS_DIR / "pretool-universal-dispatch.py"
 ORIGINAL_TRACKER = Path("/Users/alien/.claude/hooks/tool-tracker.sh")
-ORIGINAL_COMPANION = HOOKS_DIR / "pretool-companion-remind.sh"
 
 
 def run_dispatch(envelope, env_extra=None, tmp_dir=None, home_dir=None, state_dir=None):
@@ -22,12 +17,12 @@ def run_dispatch(envelope, env_extra=None, tmp_dir=None, home_dir=None, state_di
         env["TMPDIR"] = str(tmp_dir)
     if home_dir:
         env["HOME"] = str(home_dir)
-        env.pop("HOOK_TRIGGER_LOG", None)  # conftest's redirect; an isolated HOME has its own log
+        env.pop("HOOK_TRIGGER_LOG", None)
     if state_dir:
         env["CLAUDE_HOOK_STATE_DIR"] = str(state_dir)
     if env_extra:
         env.update(env_extra)
-    proc = subprocess.run(
+    return subprocess.run(
         [sys.executable, str(DISPATCH)],
         input=json.dumps(envelope),
         capture_output=True,
@@ -35,33 +30,9 @@ def run_dispatch(envelope, env_extra=None, tmp_dir=None, home_dir=None, state_di
         env=env,
         cwd=str(tmp_dir) if tmp_dir else None,
     )
-    return proc
-
-
-def run_original_tracker(envelope, env_extra=None):
-    env = os.environ.copy()
-    if env_extra:
-        env.update(env_extra)
-    proc = subprocess.run(
-        ["bash", str(ORIGINAL_TRACKER)],
-        input=json.dumps(envelope),
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-    return proc
-
-
-def isolated_tmp(tmp_path):
-    """Create a fake /tmp under tmp_path and point our helpers at it via a fixed PPID dir."""
-    fake_tmp = tmp_path / "tmp"
-    fake_tmp.mkdir()
-    return fake_tmp
 
 
 def advice(proc) -> str:
-    """The additionalContext the hook delivered ("" when it printed none). Companion reminders went
-    to stderr until 2026-11-23, where Claude never saw them."""
     out = proc.stdout.strip()
     return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
 
@@ -73,82 +44,6 @@ def _isolated(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
     return home, state
-
-
-def test_fresh_read_exits_zero_and_writes_tab_file(tmp_path):
-    home, state = _isolated(tmp_path)
-    envelope = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/some/fresh_file.py"}}
-    proc = run_dispatch(envelope, home_dir=home, state_dir=state)
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == ""
-    tab_files = list(state.glob("claude-tab-tool-*"))
-    assert len(tab_files) == 1
-    assert tab_files[0].read_text() == "Read fresh_file.py"
-
-
-def test_repeated_read_sequence_matches_oracle(tmp_path):
-    """Duplicate-read warnings and >=4x hard blocks were retired 2026-11-27; repeated
-    reads exit 0 without blocking while read history stays tracked for precompact."""
-    home, state = _isolated(tmp_path)
-    envelope = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/dup_target_test_file.py"}}
-    codes = []
-    outs = []
-    errs = []
-    for _ in range(5):
-        proc = run_dispatch(envelope, home_dir=home, state_dir=state)
-        codes.append(proc.returncode)
-        outs.append(proc.stdout.strip())
-        errs.append(proc.stderr)
-
-    assert codes == [0, 0, 0, 0, 0], (codes, outs)
-    assert outs == ["", "", "", "", ""]
-    assert errs == ["", "", "", "", ""]
-
-
-def test_llmx_bash_command_reminds_once_then_dedups(tmp_path):
-    home, state = _isolated(tmp_path)
-    session = "test-session-llmx"
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m gpt-6.2-sol 'hi'"}}
-    p1 = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": session}, home_dir=home, state_dir=state)
-    p2 = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": session}, home_dir=home, state_dir=state)
-    assert p1.returncode == 0 and p2.returncode == 0
-    assert "[companion]" in advice(p1) and "llmx-guide" in advice(p1)
-    assert advice(p2).strip() == ""  # deduped second call
-
-
-def test_llmx_gpt56_without_subscription_warns_once_then_dedups(tmp_path):
-    home, state = _isolated(tmp_path)
-    session = "test-session-gpt56-subflag"
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m gpt-6.2-sol -e xhigh 'hi'"}}
-    p1 = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": session}, home_dir=home, state_dir=state)
-    p2 = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": session}, home_dir=home, state_dir=state)
-    assert p1.returncode == 0 and p2.returncode == 0
-    assert "BILLS per-token" in advice(p1) and "gpt-6.2-sol" in advice(p1)
-    assert "BILLS per-token" not in advice(p2)  # deduped second call
-
-
-def test_llmx_gpt56_with_subscription_flag_silent(tmp_path):
-    home, state = _isolated(tmp_path)
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat --subscription -m gpt-6.2-sol -e xhigh 'hi'"}}
-    proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-subflag-safe"}, home_dir=home, state_dir=state)
-    assert proc.returncode == 0
-    assert "BILLS per-token" not in advice(proc)
-
-
-def test_llmx_model_not_in_subscription_allowlist_silent(tmp_path):
-    home, state = _isolated(tmp_path)
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m gpt-5.5 'hi'"}}
-    proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-subflag-notlisted"}, home_dir=home, state_dir=state)
-    assert proc.returncode == 0
-    assert "BILLS per-token" not in advice(proc)
-
-
-def test_llmx_explicit_provider_flag_silences_subscription_warning(tmp_path):
-    home, state = _isolated(tmp_path)
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat --provider openrouter -m gpt-6.2-sol 'hi'"}}
-    proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-subflag-provider"}, home_dir=home, state_dir=state)
-    assert proc.returncode == 0
-    assert "BILLS per-token" not in advice(proc)
 
 
 def _read_trigger_log(home):
@@ -164,11 +59,64 @@ def _read_trigger_log(home):
     return rows
 
 
-def test_llmx_gpt56_without_subscription_logs_warn_fire_with_fingerprint(tmp_path):
-    """T1/T3 (guard-forcerate-study / rescue-class-surface-closure-loop):
-    remind() is stderr-only, so before 2026-07-18 this fire never reached
-    ~/.claude/hook-triggers.jsonl at all — this is the first test proving it
-    does now, WITH a command fingerprint and WITHOUT the raw command."""
+def test_fresh_read_exits_zero_and_writes_tab_file_only(tmp_path):
+    home, state = _isolated(tmp_path)
+    envelope = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/some/fresh_file.py"}}
+    proc = run_dispatch(envelope, home_dir=home, state_dir=state)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == ""
+    tab_files = list(state.glob("claude-tab-tool-*"))
+    assert len(tab_files) == 1
+    assert tab_files[0].read_text() == "Read fresh_file.py"
+    assert list(state.glob("claude-reads-*")) == []
+
+
+def test_repeated_reads_never_block_or_warn(tmp_path):
+    home, state = _isolated(tmp_path)
+    envelope = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/dup_target_test_file.py"}}
+    for _ in range(5):
+        proc = run_dispatch(envelope, home_dir=home, state_dir=state)
+        assert proc.returncode == 0
+        assert proc.stdout.strip() == ""
+        assert proc.stderr == ""
+
+
+def test_llmx_without_subscription_warns_once_then_dedups(tmp_path):
+    home, state = _isolated(tmp_path)
+    session = "test-session-subflag"
+    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m gpt-6.2-sol -e xhigh 'hi'"}}
+    p1 = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": session}, home_dir=home, state_dir=state)
+    p2 = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": session}, home_dir=home, state_dir=state)
+    assert p1.returncode == 0 and p2.returncode == 0
+    assert "BILLS per-token" in advice(p1) and "gpt-6.2-sol" in advice(p1)
+    assert advice(p2).strip() == ""
+
+
+def test_llmx_with_subscription_flag_silent(tmp_path):
+    home, state = _isolated(tmp_path)
+    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat --subscription -m gpt-6.2-sol -e xhigh 'hi'"}}
+    proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-subflag-safe"}, home_dir=home, state_dir=state)
+    assert proc.returncode == 0
+    assert advice(proc) == ""
+
+
+def test_llmx_model_not_in_subscription_allowlist_silent(tmp_path):
+    home, state = _isolated(tmp_path)
+    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m gpt-5.5 'hi'"}}
+    proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-subflag-notlisted"}, home_dir=home, state_dir=state)
+    assert proc.returncode == 0
+    assert advice(proc) == ""
+
+
+def test_llmx_explicit_provider_flag_silences_subscription_warning(tmp_path):
+    home, state = _isolated(tmp_path)
+    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat --provider openrouter -m gpt-6.2-sol 'hi'"}}
+    proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-subflag-provider"}, home_dir=home, state_dir=state)
+    assert proc.returncode == 0
+    assert advice(proc) == ""
+
+
+def test_llmx_without_subscription_logs_warn_fire_with_fingerprint(tmp_path):
     home, state = _isolated(tmp_path)
     envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m gpt-6.2-sol -e xhigh 'hi'"}}
     proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-fp-warn"}, home_dir=home, state_dir=state)
@@ -182,10 +130,7 @@ def test_llmx_gpt56_without_subscription_logs_warn_fire_with_fingerprint(tmp_pat
     assert "gpt-6.2-sol" in warns[0].get("detail", "")
 
 
-def test_llmx_gpt56_with_subscription_flag_logs_exposure_clean(tmp_path):
-    """The eligible-and-clean denominator row for this guard: the
-    precondition (llmx + a subscription-eligible model) matched, but the
-    routing flag was already present, so nothing fired."""
+def test_llmx_with_subscription_flag_logs_exposure_clean(tmp_path):
     home, state = _isolated(tmp_path)
     envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat --subscription -m gpt-6.2-sol -e xhigh 'hi'"}}
     proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-fp-exposure"}, home_dir=home, state_dir=state)
@@ -197,30 +142,21 @@ def test_llmx_gpt56_with_subscription_flag_logs_exposure_clean(tmp_path):
     assert len(exposures[0].get("cmd_fp", "")) == 8
 
 
-def test_llmx_model_not_in_allowlist_logs_nothing_for_subscription_flag(tmp_path):
-    """Precondition never matched (model not in the subscription-eligible
-    set) -> no fire, no exposure row either — this guard structurally does
-    not apply to this call at all."""
-    home, state = _isolated(tmp_path)
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m gpt-5.5 'hi'"}}
-    proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-fp-notlisted"}, home_dir=home, state_dir=state)
-    assert proc.returncode == 0
-    rows = _read_trigger_log(home)
-    assert not [r for r in rows if r.get("hook") == "llmx-subscription-flag"]
-
-
-def test_llmx_claude_opus_no_flag_fires_both_claude_and_subscription_reminders(tmp_path):
-    """claude-opus-5-5/claude-fable-5-2 are in BOTH the coarse Claude-cli check
-    (fires regardless of --subscription presence) and the precise
-    subscription-flag check (fires only when the flag is actually missing) —
-    both firing here is intended, not a duplicate bug (see the gate's own
-    comment in pretool-universal-dispatch.py)."""
+def test_llmx_claude_opus_no_flag_warns_billing(tmp_path):
     home, state = _isolated(tmp_path)
     envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m claude-opus-5-5 'hi'"}}
     proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-subflag-claude"}, home_dir=home, state_dir=state)
     assert proc.returncode == 0
-    assert "use --subscription (NEVER anthropic-direct" in advice(proc)
     assert "BILLS per-token" in advice(proc)
+
+
+def test_regex_skill_nudges_retired(tmp_path):
+    home, state = _isolated(tmp_path)
+    envelope = {"tool_name": "mcp__exa__web_search_exa", "tool_input": {"query": "arxiv paper on causal inference ticker CEO"}}
+    for _ in range(3):
+        proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-no-nudges"}, home_dir=home, state_dir=state)
+        assert proc.returncode == 0
+        assert advice(proc) == ""
 
 
 def test_benign_bash_no_block_no_remind(tmp_path):
@@ -229,7 +165,6 @@ def test_benign_bash_no_block_no_remind(tmp_path):
     proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-benign"}, home_dir=home, state_dir=state)
     assert proc.returncode == 0
     assert proc.stdout.strip() == ""
-    assert advice(proc).strip() == ""
 
 
 def test_agent_tool_action_naming_matches_tab_convention(tmp_path):
@@ -241,167 +176,28 @@ def test_agent_tool_action_naming_matches_tab_convention(tmp_path):
     assert tab_files[0].read_text() == "Agent: audit the repo for b"
 
 
-def test_write_clears_prior_read_dedup_entries(tmp_path):
-    home, state = _isolated(tmp_path)
-    fpath = "/tmp/write_clears_target.py"
-    read_env = {"tool_name": "Read", "tool_input": {"file_path": fpath}}
-    write_env = {"tool_name": "Write", "tool_input": {"file_path": fpath, "content": "x = 1"}}
-    run_dispatch(read_env, home_dir=home, state_dir=state)
-    run_dispatch(read_env, home_dir=home, state_dir=state)
-    p = run_dispatch(write_env, home_dir=home, state_dir=state)
-    assert p.returncode == 0
-    # after a write, reads reset — three more reads should not immediately block
-    codes = [run_dispatch(read_env, home_dir=home, state_dir=state).returncode for _ in range(3)]
-    assert codes == [0, 0, 0], codes
-
-
-def _agent_read(fpath, agent_id=None):
-    envelope = {"tool_name": "Read", "tool_input": {"file_path": fpath}}
-    if agent_id:
-        envelope.update({"agent_id": agent_id, "agent_type": "researcher"})
-    return envelope
-
-
-def test_reads_before_the_file_changed_and_existence_probes_do_not_count(tmp_path):
-    """Existence probes are not recorded in the read tracker, and repeated full reads pass."""
-    home, state = _isolated(tmp_path)
-    target = tmp_path / "edited.py"
-    target.write_text("x = 1\n")
-    now = int(target.stat().st_mtime)
-    os.utime(target, (now - 100, now - 100))
-    read = {"tool_name": "Read", "tool_input": {"file_path": str(target)}}
-    probe = {"tool_name": "Read", "tool_input": {"file_path": str(target), "offset": 0, "limit": 1}}
-    for _ in range(3):
-        p = run_dispatch(read, home_dir=home, state_dir=state)
-        assert (p.returncode, p.stdout.strip()) == (0, "")
-    for _ in range(8):  # a wait loop polling the marker
-        polled = run_dispatch(probe, home_dir=home, state_dir=state)
-        assert (polled.returncode, polled.stdout.strip()) == (0, "")
-    reads_files = list(state.glob("claude-reads-*"))
-    assert len(reads_files) == 1
-    assert len(reads_files[0].read_text().splitlines()) == 3
-    after_edit = run_dispatch(read, home_dir=home, state_dir=state)
-    assert (after_edit.returncode, after_edit.stdout.strip()) == (0, "")
-
-
-def test_sibling_agents_sharing_a_ppid_keep_separate_read_histories(tmp_path):
-    """2026-09-21: seven reader agents dispatched with one shared BRIEF.md. In-process subagents
-    share the CLI's PID, so the PPID-keyed tracker counted them as one reader: the second sibling
-    got DUPLICATE READ and the fifth was BLOCKED on its first read. Every dispatch below has the
-    same PPID (this test process), as in the incident."""
-    home, state = _isolated(tmp_path)
-    brief = "/tmp/shared_brief_for_siblings.md"
-    procs = [
-        run_dispatch(_agent_read(brief, f"a{n}2bfef463b73db2f"), home_dir=home, state_dir=state)
-        for n in range(7)
-    ]
-    procs.append(run_dispatch(_agent_read(brief), home_dir=home, state_dir=state))  # main loop
-    assert [p.returncode for p in procs] == [0] * 8
-    assert [p.stdout.strip() for p in procs] == [""] * 8
-    assert len(list(state.glob("claude-reads-*"))) == 8
-
-
-def test_one_agent_does_not_block_on_repeated_full_reads(tmp_path):
-    home, state = _isolated(tmp_path)
-    envelope = _agent_read("/tmp/agent_own_dup_target.py", "a12bfef463b73db2f")
-    procs = [run_dispatch(envelope, home_dir=home, state_dir=state) for _ in range(5)]
-    assert [p.returncode for p in procs] == [0, 0, 0, 0, 0]
-    assert all(p.stdout.strip() == "" for p in procs)
-
-
-def test_agent_tracker_names_stay_reapable_and_inside_the_state_dir(tmp_path):
-    """reap_stale_trackers reads the owning PID from the filename suffix, and agent_id arrives
-    from the envelope, so it must not be able to steer the path."""
-    sys.path.insert(0, str(HOOKS_DIR))
-    from reap_stale_trackers import PID_SUFFIX
-
-    home, state = _isolated(tmp_path)
-    run_dispatch(_agent_read("/tmp/x.py", "../../evil/a-1"), home_dir=home, state_dir=state)
-    names = sorted(p.name for p in state.glob("claude-reads-*"))
-    assert names == [f"claude-reads-evila1-{os.getpid()}"], names
-    assert int(PID_SUFFIX.search(names[0]).group(1)) == os.getpid()
-    assert not (tmp_path / "evil").exists()
-
-
 def test_precompact_clears_every_tracker_of_its_own_process_only(tmp_path):
     home, state = _isolated(tmp_path)
-    pid = os.getpid()  # the script's $PPID
-    own = [f"claude-reads-{pid}", f"claude-toolcount-{pid}",
-           f"claude-reads-a12bfef-{pid}", f"claude-toolcount-a12bfef-{pid}"]
+    pid = os.getpid()
+    own = [
+        f"claude-reads-{pid}",
+        f"claude-toolcount-{pid}",
+        f"claude-reads-a12bfef-{pid}",
+        f"claude-toolcount-a12bfef-{pid}",
+    ]
     foreign = [f"claude-reads-{pid}7", f"claude-reads-a12bfef-7{pid}", f"claude-tab-tool-{pid}"]
     for name in own + foreign:
         (state / name).write_text("x")
     env = dict(os.environ, HOME=str(home), CLAUDE_HOOK_STATE_DIR=str(state))
-    proc = subprocess.run(["bash", str(HOOKS_DIR / "precompact-log.sh")], input="{}",
-                          capture_output=True, text=True, env=env, cwd=str(tmp_path))
+    proc = subprocess.run(["bash", str(HOOKS_DIR / "precompact-log.sh")], input="{}", capture_output=True, text=True, env=env, cwd=str(tmp_path))
     assert proc.returncode == 0, proc.stderr
     assert sorted(p.name for p in state.iterdir()) == sorted(foreign)
-
-
-def test_mcp_search_tool_triggers_research_reminder_at_third_call(tmp_path):
-    home, state = _isolated(tmp_path)
-    session = "test-session-search-burst"
-    envelope = {
-        "tool_name": "mcp__exa__web_search_exa",
-        "tool_input": {"query": "arxiv paper on causal inference"},
-    }
-    stderrs = []
-    for _ in range(3):
-        p = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": session}, home_dir=home, state_dir=state)
-        stderrs.append(advice(p))
-    assert "research" in stderrs[2] and "[companion]" in stderrs[2]
-    assert "research" not in stderrs[0]
-    assert "research" not in stderrs[1]
-    # s2-for-papers should also fire (query matches "paper|arxiv"); the printed
-    # message text, not the internal skill slug, is what lands in the delivered context.
-    assert any("Paper/venue name detected" in s for s in stderrs)
-
-
-def test_matches_original_tracker_for_fresh_read():
-    """Direct comparison against the bash original. The original hardcodes
-    /tmp/claude-*-$PPID with no override, so this test unavoidably touches
-    real /tmp (keyed to this pytest process's own PID) — cleaned up in
-    `finally` regardless of outcome."""
-    own_pid = os.getpid()
-    tab_file = f"/tmp/claude-tab-tool-{own_pid}"
-    non_agent_file = f"/tmp/claude-non-agent-{own_pid}"
-    reads_file = f"/tmp/claude-reads-{own_pid}"
-    count_file = f"/tmp/claude-toolcount-{own_pid}"
-    # Distinct file paths for each side — both must independently see a FRESH
-    # (first-ever) read under the shared PPID's reads_file, not a dup of the
-    # other side's just-recorded entry.
-    orig_envelope = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/parity_compare_orig.py"}}
-    dispatched_envelope = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/parity_compare_dispatched.py"}}
-    try:
-        orig = run_original_tracker(orig_envelope)
-        assert orig.returncode == 0, orig.stderr
-        orig_tab_content = Path(tab_file).read_text()
-
-        dispatched = run_dispatch(dispatched_envelope, state_dir="/tmp")  # same real-/tmp path
-        assert dispatched.returncode == 0, dispatched.stderr
-        dispatched_tab_content = Path(tab_file).read_text()
-
-        # Original uses `echo` (trailing \n); dispatcher uses write() (no \n) —
-        # trailing whitespace is not part of the tab-title contract (consumers
-        # display it, no downstream parser depends on exact byte-for-byte).
-        assert orig_tab_content.rstrip("\n") == "Read parity_compare_orig.py"
-        assert dispatched_tab_content.rstrip("\n") == "Read parity_compare_dispatched.py"
-        assert orig.stdout.strip() == dispatched.stdout.strip() == ""
-    finally:
-        for f in (tab_file, non_agent_file, reads_file, count_file):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
 
 
 def test_settings_json_is_valid_and_wires_dispatcher():
     settings_path = Path("/Users/alien/.claude/settings.json")
     data = json.loads(settings_path.read_text())
-    catchall_blocks = [
-        blk for blk in data.get("hooks", {}).get("PreToolUse", [])
-        if "matcher" not in blk
-    ]
+    catchall_blocks = [blk for blk in data.get("hooks", {}).get("PreToolUse", []) if "matcher" not in blk]
     assert len(catchall_blocks) == 1, catchall_blocks
     commands = [h["command"] for h in catchall_blocks[0]["hooks"]]
     assert any("pretool-universal-dispatch.py" in c for c in commands)

@@ -142,6 +142,6 @@ remaining three handlers and run the test suite"), not "continue" (A, Approvals)
 3. Review the diff, not the summary. With the ownership sentence, the summary often leaves out
    small changes (A, Say who owns the code).
 4. Record output tokens and cost next to the outcome (A, Where to start, step 4;
-   `~/.claude/rules/eval-token-costs.md`).
+   `/eval` token-cost invariant).
 5. For each thing the run got wrong, name the checklist item that would have caught it. Edit
    that item's guidance in this skill.
