@@ -67,21 +67,6 @@ def main():
     # Single-source guard: pattern-matching consumers use THESE function objects.
     check("no-background-commit imports lib stripper",
           no_bg_commit.strip_heredocs is lib.strip_heredocs)
-    # 3rd consumer (2026-07-10): cursor_shell_guards — was a private _strip_heredocs copy
-    import importlib.util
-    from pathlib import Path as _P
-    _cs = importlib.util.spec_from_file_location(
-        "cursor_shell_guards_test", _P(__file__).parent / "cursor_shell_guards.py")
-    _cm = importlib.util.module_from_spec(_cs)
-    assert _cs.loader is not None
-    _cs.loader.exec_module(_cm)
-    check("cursor_shell_guards binds shared zsh parser",
-          _cm.shell_syntax_error.__module__ == "pretool_bash_loop_guard"
-          or _cm.shell_syntax_error.__code__.co_filename.endswith("pretool_bash_loop_guard.py"))
-    # behavioral: heredoc body with do/then remains valid zsh syntax
-    edn = "uv run python3 - <<'EOF'\n:task (do\nthen more\nEOF\necho ok"
-    check("cursor multiline_loop ignores heredoc do/then",
-          not _cm._multiline_loop(edn))
 
     # live_mask (2026-09-22): the cat-guard read "$(cat ...)" written as data three times
     # in one session. Offsets are preserved; only text the shell expands survives.

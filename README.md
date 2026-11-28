@@ -37,15 +37,12 @@ All three tools discover skills via user-level symlinks pointing here:
 | `google-workspace` | Automate Google Workspace via gws CLI — Drive uploads, Sheets logs, Gmail alerts, Calendar. Use for session logs to sheets, artifact uploads, pipeline notifications. Not for general HTTP or interactive workflows. |
 | `illustration-gen` | Generate designer-style SVGs from text prompts via Quiver Arrow API (paid). Use when: 'make a logo', 'generate an icon', 'illustrate this concept as SVG'. NOT for precise scientific/technical diagrams — use scientific-drawing instead. |
 | `improve` | Use when: 'what should I fix next', 'suggest improvements', 'run maintenance'. Modes: harvest (gather+rank findings), suggest (repeated workflows → skills), maintain (quality checks + implement), tick (one orchestrator cycle). |
-| `life-science-research` | Biomedical source routing — ClinVar, gnomAD, Ensembl, GTEx, OpenTargets, ChEMBL, PharmGKB, UniProt, PDB, PubMed, bioRxiv. Source lookup + multi-lane synthesis. |
 | `llmx-guide` | llmx CLI gotchas (Python/Bash). Use when writing llmx calls, debugging llmx failures, or choosing model/provider options. |
 | `manim-animations` | Create mathematical animations using Manim. Use when the user mentions animations, mathematical visualizations, 3Blue1Brown-style videos, explaining math concepts visually, animating equations, or working with manim files. |
 | `ml-ladder` | Before and during training or evaluating a learner: a preflight block (the harness ran, trivial policies on the exact panel, the smallest version, held-out really held out, one episode watched) with a checker, and which lever to change when a run fails or stalls. Built from our own dated incidents. |
 | `modal` | Modal serverless Python. Writing/debugging Modal scripts, deploying, or choosing GPU/resource configs. |
-| `model-guide` | Frontier model selection and prompting for Claude Opus 5, GPT-5.6 Sol/Terra/Luna, Grok 4.5, Kimi K3. |
-| `neurokit2` | NeuroKit2 biosignal proc: ECG/PPG/EDA/EEG/RSP/EMG/EOG/HRV. HRV analysis, Oura data, sleep studies, wearables. |
-| `observe` | Session retros. Modes: sessions/architecture/supervision/retro. 'what went wrong', 'session quality', 'wasted time'. |
-| `oura-ring` | Oura Ring v2 API: sleep, HRV, readiness, activity, stress, SpO2. Analysis, dashboards, wearable→NeuroKit2. |
+| `model-guide` | Frontier model selection and prompting for Claude Opus 5.5, Fable 5.2, GPT-6.2 Sol/Astra, Gemini 4, Grok 4.7. |
+| `observe` | Session/tool/hook health, retros, codebase audits, and 10x leverage sweeps (4 modes: `health`, `retro`, `audit`, `lever`). |
 | `research` | 'find papers about', 'research X', 'what's known about'. One-shot research with source grading. /research-ops for cycles/compile/diff. |
 | `research-ops` | Use when: 'run research cycle', 'compile memos into article', 'what's not in training data', 'dispatch parallel audit'. Autonomous research loops, knowledge compilation, training-data diff. For one-shot research questions use /research. |
 | `scientific-drawing` | Use when: 'draw a diagram', 'scientific figure', 'visualize this', 'architecture diagram', 'plot this function'. Typst/CeTZ (fast, default), TikZ (math/circuits/chemistry), D2 (architecture/ERD), Asymptote (3D). |
@@ -57,21 +54,6 @@ All three tools discover skills via user-level symlinks pointing here:
 | `writing-style` | Write emails, texts, outreach, scheduling notes, or any short prose on behalf of Markus Strasser in his voice. Embeds hard rules, register reference, and banned vocabulary; deeper guide lives in phenome. |
 | `x-api` | X (Twitter) API v2 pay-per-use client — paginated user-tweets pull, cost-tracked Bearer auth, server-side cashtag extraction. Use when monitoring a curated set of finance/research accounts for ticker mentions and material claims. |
 | `youtube-transcript` | Fetch YouTube transcripts via yt-dlp (auto-captions or subs, .vtt → plain text). Use when citing a podcast/video, quoting a speaker, or building a searchable video corpus. Transcript-only. |
-
-## Life Science Source Skills
-
-The Life Science Research bundle is hierarchical to stay inside Claude Code's
-skill-description budget. `life-science-research` is the only top-level skill.
-Its source-specific lookup recipes live under
-`life-science-research/sources/*-skill/` and are loaded on demand for AlphaFold,
-Bgee, BindingDB, BioBank Japan PheWAS, bioRxiv/medRxiv,
-BioStudies/ArrayExpress, cBioPortal, CELLxGENE, ChEBI, ChEMBL, CIViC,
-ClinicalTrials.gov, ClinVar, EFO, ENCODE, Ensembl, EpiGraphDB, eQTL Catalogue,
-EVA, FinnGen, Genebass, gnomAD, GTEx, GWAS Catalog, HMDB, Human Protein Atlas,
-IPD, MetaboLights, MGnify, NCBI BLAST, NCBI Clinical Tables, NCBI Datasets,
-NCBI Entrez, NCBI PMC, Open Targets, PharmGKB, PRIDE, ProteomeXchange,
-PubChem, QuickGO, RCSB PDB, Reactome, Rhea, RNAcentral, STRING, TPMI,
-UKB-TOPMed, and UniProt.
 
 ## Hooks
 
