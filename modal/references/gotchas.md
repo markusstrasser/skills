@@ -92,3 +92,14 @@ truths, not one project's bug list — they reappear on any large stage graph.
   loses at most one unit and the parent can grade from volume artifacts. Two
   launches died to this in one day before the detach; brief templates should cite
   this bullet, not restate it.
+
+## Performance & Cost Patterns (2026-11-29, Modal 1.6.4)
+
+Field-measured platform economics from a 179-stage WGS DAG:
+
+- **1-shot ephemeral `enable_memory_snapshot=True` burns ~7–11s billed time for 0% hits.** Ephemeral `app.run()` invocations still pay full CPU/RAM snapshot creation on Modal 1.6.4 even when no second container ever restores it (including 3× `nonpreemptible` stages). Reserve `enable_memory_snapshot=True` for deployed services and multi-shard `.map()` fan-outs.
+- **Local NVMe (`/tmp`) staging beats Volume FUSE and `bwrap --tmpfs` by 5–10×.** Ephemeral container `/tmp` is ~512 GiB local NVMe, whereas Volume FUSE pays network amplification on scratch writes + re-reads, and `bwrap --tmpfs /tmp` steals from the container's RAM cgroup. Bind-mount NVMe scratch (verifying `/proc/self/mountinfo` is neither `tmpfs`/`ramfs` nor the Volume device), run write + validation + hashing on NVMe, then publish validated files to the Volume in one pass (writing 0 Volume bytes on failure).
+- **16-thread `os.scandir` eliminates FUSE metadata walk latency.** Serial `os.walk`/`stat`/`realpath` over multi-hundred-file Volume trees pays linear RPC latency; collapsing into one `ThreadPoolExecutor(16)` `os.scandir` pass verified 738 files (37 GB) in `0s`.
+- **Canary-aware LPT bin-packing beats 1-item-per-container `.map()`.** Spawning 24–58 containers for small tasks multiplies cold starts, source-bundle unpacks, and volume attaches/commits. Reserve the smallest unit as index-0 fast canary and LPT-pack remaining work into `<= max_containers` balanced shards (measured 8.7× wall + 3× cost on 2-phase fan-out; 24→9 and 58→10 shards).
+- **Price Volume transfer before decoupling CPU/GPU steps.** An A100-40GB container idle across serial CPU prep/post wastes 75–85% of the bill, but splitting across 3 containers adds 90–150 GB Volume bounce latency/egress. Evaluate an L4 (`$0.80/hr`) or L40S (`$1.95/hr`, 48 GB VRAM) single container with GPU sort/write before paying Volume round-trips.
+- **Measure live peak CPU/RAM + `nonpreemptible` tax before trusting estimates.** `nonpreemptible=True` bills 3× CPU+RAM, and Modal bills requested cores/RAM for full wall time regardless of utilization. Audit `worker-runtime` peaks + replay safety to right-size containers and flip idempotent/checkpointed stages to preemptible.

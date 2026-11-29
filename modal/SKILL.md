@@ -148,6 +148,11 @@ A long step that commits only at its end loses everything on interruption; desig
 - `@app.server` (flash) URLs are `*.modal.direct`, not `*.modal.run`; parse `modal deploy` output only with `COLUMNS=300` (it wraps at 80 in non-tty).
 - vLLM: bake `VLLM_USE_FLASHINFER_SAMPLER=0` into the image `.env()` (flashinfer JIT can take >18 min inside a readiness window). Qwen3-Next/Qwen3.6/GDN-Mamba hybrids with a repeated shared long prefix: pass `--no-enable-prefix-caching` via `SERVE_EXTRA_ARGS` (symptom: one HTTP 500 `EngineCore`, then empty 204s; only a redeploy recovers).
 - vLLM compile cache is keyed per engine-config hash: changing `max_inputs`/quant/spec forces a full recompile (~11-18 min). GPU-snapshot restore measured ~93s trigger→ready for a 27B, not the vendor 5-12s.
+- **No `enable_memory_snapshot=True` on 1-shot ephemeral `app.run()` functions** — Modal 1.6.4 still builds a throwaway ~7–11s billed CPU/RAM snapshot with a 0% hit rate; keep it only on deployed or multi-shard fan-out functions.
+- **Stage heavy scratch & post-processing on ephemeral local NVMe (`/tmp`), not Volume FUSE or `tmpfs`** — copy validated outputs to the Volume once at the end (avoids 5–10× FUSE amplification and leaves 0 Volume bytes on failure; under `bwrap`, verify `/proc/self/mountinfo` so `--tmpfs /tmp` does not eat cgroup RAM).
+- **Collapse large Volume tree walks into 16-thread `os.scandir`** — serial `walk`/`stat` pays linear FUSE RPC latency; 16-thread `os.scandir` drops hundreds-of-files verification to ~0s.
+- **Canary-aware LPT bin-packing for `.map()` fan-outs** — avoid 1 container per small unit (cold-start + bundle-fetch + volume-commit tax); reserve the smallest unit as canary and LPT-pack the rest into `<= max_containers` shards.
+- **Price Volume bounce before splitting GPU stages** — holding an A100 idle across serial CPU prep/post wastes 75–85% of the bill, but splitting across CPU/GPU containers adds 90–150 GB Volume transfer cost; an L4/L40S single container with GPU-accelerated sort/write often beats both.
 
 ## MANDATORY: Test Before Deploying
 
