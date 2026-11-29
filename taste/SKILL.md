@@ -1,6 +1,6 @@
 ---
 name: taste
-description: "Use when choosing a visual direction for an app, UI, page, 3D scene, animation, diagram, poster, or artwork — pulls exemplars from Markus's saved media before designing. NOT data-form choice (/figure) or interaction design (/interface-thinking)."
+description: "Use when choosing a visual direction for an app, UI, page, 3D scene, animation, diagram, poster, or artwork, or matching menswear to Markus's taste. Uses saved media and, for clothing, the personal shopping profile and votes. NOT data-form choice (/figure) or interaction design (/interface-thinking)."
 user-invocable: true
 argument-hint: "[design brief]"
 allowed-tools: [Bash, Read]
@@ -23,6 +23,13 @@ the path, and the description. For a video the path is a 2x2 frame grid in the
 order 10/35/60/85% of the clip; `--json` also gives the original video `path`.
 
 ## How to use it
+
+For Markus's menswear, shoes, belts and jewelry, start with the clothing entry in
+[`life/CURRENT.md`](/Users/alien/Projects/personal/life/CURRENT.md) and its linked
+shopping brief. Read the latest local votes and comparison answers alongside
+the photos. A purchase identifies a chosen model and colorway, a might-buy pin
+records purchase interest, and a vote concerns the particular piece. Use a worn
+photo when judging fit.
 
 1. Run two or three searches that phrase the brief differently: the artifact
    ("analytics dashboard"), the quality ("dense tabular data, monospace"), and
