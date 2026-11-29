@@ -1,8 +1,10 @@
 # Model Guide Changelog
 
-## 2026-11-29 - Neon-orchestrated Astra hillclimbing & explicit moonshot-thread pattern
+## 2026-11-29 - Neon-orchestrated Astra hillclimbing & Opus 5.5 task-framing watch-item
 
 Added practitioner-validated and locally corroborated guidance for pairing Gemini 4 Neon as the high-coherence operator-facing orchestrator over `gpt-6.2-astra` (`xhigh`/`max`) workers on measurable objectives (`SKILL.md`, `references/models/gpt-6.2-astra.md`, `references/models/gemini.md`, `references/PROMPTING_GPT.md`): validate the eval and define metrics on Neon first, translate Astra's dense specialized outputs and steer drift through Neon, and explicitly spawn a parallel moonshot Astra thread (*"be unreasonably ambitious and try unorthodox hypotheses"*) when unorthodox leaps are needed since Astra stays conservative by default.
+
+Also added an Opus 5.5 watch-item (`references/models/claude-opus-5-5.md`) noting §1.5 ML-accelerator kernel safeguard fallback to `claude-opus-5` and the Nov 2026 preliminary task-framing study (`xinyadu.github.io/blog/claude-code-sabotage.html`): "unreviewed model-training-data" framing consistently inflated turns/cost (`+19%` turns on nanoGPT, `+42–62%` cost and `5% → 39%` 1200s timeouts on KernelBench L3) while the held-out KernelBench quality gap (`n=36`, `-7%`, 95% CI `[-25%, +11%]`) remained inconclusive.
 
 ## 2026-11-28 - Local blind 3-way audit notes added for Gemini 4 Neon, GPT-6.2 Astra (max), and Claude Fable 5.2 (xhigh)
 
