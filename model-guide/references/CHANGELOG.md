@@ -1,5 +1,9 @@
 # Model Guide Changelog
 
+## 2026-11-29 - Neon-orchestrated Astra hillclimbing & explicit moonshot-thread pattern
+
+Added practitioner-validated and locally corroborated guidance for pairing Gemini 4 Neon as the high-coherence operator-facing orchestrator over `gpt-6.2-astra` (`xhigh`/`max`) workers on measurable objectives (`SKILL.md`, `references/models/gpt-6.2-astra.md`, `references/models/gemini.md`, `references/PROMPTING_GPT.md`): validate the eval and define metrics on Neon first, translate Astra's dense specialized outputs and steer drift through Neon, and explicitly spawn a parallel moonshot Astra thread (*"be unreasonably ambitious and try unorthodox hypotheses"*) when unorthodox leaps are needed since Astra stays conservative by default.
+
 ## 2026-11-28 - Local blind 3-way audit notes added for Gemini 4 Neon, GPT-6.2 Astra (max), and Claude Fable 5.2 (xhigh)
 
 Recorded empirical single-repo workload observations from a blind read-only head-to-head audit of `genomics` at `f71815f42b` (Neon vs Astra `max` on identical H1/H2 prompts, plus Fable 5.2 `xhigh` on holistic Waves 7–11 science/policy/governance). All three achieved 0% false positives across source-verified defects with strikingly low overlap (~10–25% between Neon and Astra `max`; 1 shared bug with Fable 5.2): Neon led on breadth, speed, execution/contract bug hunting, and performance/systems optimization; Astra `max` led on dense biological-model semantics, donor-export leak paths, and strict epistemic calibration ($0 on Codex subscription); Fable 5.2 `xhigh` led on operational/ledger/policy/verifier-integrity judgment above individual files. Routing unchanged (directional n=1 repo observation per Principle 8).

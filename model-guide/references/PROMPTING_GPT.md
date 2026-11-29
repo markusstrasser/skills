@@ -14,6 +14,14 @@ The shared global instructions own the general defaults. Apply them when writing
 
 These are vendor-recommended starting points, not local performance measurements. Validate a changed brief on representative tasks, including an authorized continuation, a genuinely gated action and a small edit that should stay small.
 
+## Orchestrating Astra on measurable objectives & moonshot threads
+
+When outcomes are cleanly measurable (benchmarks, performance targets, adversarial audits, quantitative hillclimbing), Astra performs markedly better orchestrated by a high-coherence coordinator (**Gemini 4 Neon**) than as a standalone interactive thread:
+
+- **Verify the eval before spawning Astra:** Have the orchestrator + operator define the exact objective, metrics, constraints, and sound verifier first. Hand Astra a locked measurement target rather than an open-ended conversation.
+- **Buffer readability and steer drift:** Keep operator communication and periodic check-ins on the orchestrator (Neon), which translates Astra's dense specialized output into readable summaries and redirects Astra threads when they drift off objective.
+- **Explicitly prompt out-of-the-box exploration via a moonshot thread:** Astra stays conservative by default unless explicitly told to think outside the box. Alongside the main hillclimbing Astra thread, spin up a parallel moonshot thread with an explicit prompt (*"be unreasonably ambitious and try unorthodox hypotheses; feed validated learnings back to improve the main Astra thread"*).
+
 ## When migrating an Astra or Sol caller
 
 1. Preserve the effective reasoning effort. Map `none`/`minimal` to `low`; both models support `low`, `medium`, `high`, `xhigh` and `max` in the documented API. Check the specific CLI/runtime's supported settings separately.
