@@ -187,6 +187,25 @@ def audit_rl_objective_split(cfg: dict) -> tuple[list[str], list[str]]:
             f"sil_coef={sil_coef} concentrates gradients on early-luck spikes and starves 0%-WR slices"
         )
 
+    mem_steps = cfg.get("memory_window_steps")
+    step_dt_s = cfg.get("median_step_dt_s")
+    domain_horizon_s = cfg.get("domain_key_horizon_s")
+    if (
+        mem_steps is not None
+        and step_dt_s is not None
+        and domain_horizon_s is not None
+        and not bool(cfg.get("has_persistent_state", False))
+    ):
+        eff_mem_s = float(mem_steps) * float(step_dt_s)
+        req_s = float(domain_horizon_s)
+        if eff_mem_s < req_s - 1e-6:
+            warnings.append(
+                f"RL_MEMORY_HORIZON_GAP: effective_memory_s={eff_mem_s:.1f}s "
+                f"({int(mem_steps)} steps × {float(step_dt_s):.3f}s) < "
+                f"domain_key_horizon_s={req_s:.1f}s without persistent state — "
+                "unpersisted events older than effective_memory_s have zero gradient"
+            )
+
     return errors, warnings
 
 

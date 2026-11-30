@@ -217,6 +217,34 @@ def test_rl_objective_clean_nonnegative_configs_pass(tmp_path, r_timeout, gamma)
     assert pc.main(["--check-objective", str(p)]) == 0
 
 
+def test_rl_objective_warns_on_memory_horizon_gap_without_blocking(tmp_path, capsys):
+    # Positive control: Arena 64-decision window (~6.7s) vs 24s-300s CD mechanics warns loudly.
+    cfg = {
+        "r_win": 1.0,
+        "r_loss": 0.0,
+        "r_timeout": 0.0,
+        "gamma": 0.9995,
+        "fast_steps": 350,
+        "horizon_steps": 1500,
+        "memory_window_steps": 64,
+        "median_step_dt_s": 0.105,
+        "domain_key_horizon_s": 120.0,
+        "has_persistent_state": False,
+    }
+    p = tmp_path / "obj_mem_gap.json"
+    p.write_text(json.dumps(cfg))
+    assert pc.main(["--check-objective", str(p)]) == 0
+    out = capsys.readouterr().out
+    assert "RL_MEMORY_HORIZON_GAP" in out
+    assert "6.7s" in out
+    assert pc.main(["--check-objective", str(p), "--strict"]) == 1
+
+    # With persistent state (e.g. log-spaced recurrent/SSM bank), gap warning clears.
+    cfg["has_persistent_state"] = True
+    p.write_text(json.dumps(cfg))
+    assert pc.main(["--check-objective", str(p), "--strict"]) == 0
+
+
 def test_preflight_block_runs_embedded_rl_objective(tmp_path, capsys):
     path = block(tmp_path)
     data = json.loads(path.read_text())
