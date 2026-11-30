@@ -148,7 +148,7 @@ def test_stateless_temporal_reachable_passes(tmp_path):
 
 
 def test_rl_objective_catches_arena_stall_tether_and_sil_traps(tmp_path, capsys):
-    # Positive control: exact 2026-11-30 Arena PPO defaults must fail loudly on all 3 traps.
+    # The signed payoff fails even when the two regularizer diagnostics are advisory.
     bad_cfg = {
         "r_win": 1.0,
         "r_loss": -1.0,
@@ -169,8 +169,8 @@ def test_rl_objective_catches_arena_stall_tether_and_sil_traps(tmp_path, capsys)
     assert pc.main(["--check-objective", str(cfg_path)]) == 1
     out = capsys.readouterr().out
     assert "RL_STALL_INVERSION" in out
-    assert "RL_BC_TETHER_ENTROPY_COLLAPSE" in out
-    assert "RL_TRUNCATED_SIL_STARVATION" in out
+    assert "! [DIAGNOSTIC-WARN] RL_BC_TETHER_ENTROPY_COLLAPSE" in out
+    assert "! [DIAGNOSTIC-WARN] RL_TRUNCATED_SIL_STARVATION" in out
 
 
 def test_rl_objective_catches_positive_timeout_and_uncalibrated_proxy(tmp_path, capsys):
@@ -194,7 +194,7 @@ def test_rl_objective_catches_positive_timeout_and_uncalibrated_proxy(tmp_path, 
 
 @pytest.mark.parametrize(
     ("r_timeout", "gamma"),
-    [(0.0, 1.0), (0.0, 0.9995), (-0.1, 0.9995)],
+    [(0.0, 1.0), (0.0, 0.9995), (-0.1, 0.9995), (0.0, 0.95)],
 )
 def test_rl_objective_clean_nonnegative_configs_pass(tmp_path, r_timeout, gamma):
     good = {
@@ -231,3 +231,25 @@ def test_preflight_block_runs_embedded_rl_objective(tmp_path, capsys):
     path.write_text(json.dumps(data))
     assert pc.main([str(path), "--arm-score", "500/640"]) == 1
     assert "RL_STALL_INVERSION" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("embedded", [False, True])
+def test_warning_only_requires_strict_to_fail(tmp_path, capsys, embedded):
+    cfg = {
+        "r_win": 1, "r_loss": 0, "r_timeout": 0, "gamma": 0.999,
+        "fast_steps": 350, "horizon_steps": 1500, "dense_proxy_active": True,
+    }
+    errors, warnings = pc.audit_rl_objective_split(cfg)
+    assert errors == pc.check_rl_objective(cfg) == []
+    assert warnings == pc.check_rl_objective(cfg, include_warnings=True)
+    if embedded:
+        path = block(tmp_path)
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"rl_objective": cfg}))
+        args = [str(path)]
+    else:
+        path = tmp_path / "objective.json"
+        path.write_text(json.dumps(cfg))
+        args = ["--check-objective", str(path)]
+    for flags, status in (([], 0), (["--strict"], 1)):
+        assert pc.main([*args, *flags]) == status
+        assert "! [DIAGNOSTIC-WARN] RL_PROXY_UNCALIBRATED" in capsys.readouterr().out

@@ -98,53 +98,51 @@ def empty(value: object) -> bool:
     return value is None or value == "" or value == "k/n"
 
 
-def check_rl_objective(cfg: dict) -> list[str]:
-    """Algebraically audit an RL reward/discount/regularizer config for known footguns.
-
-    Catches stall-vs-death discounting inversions (gamma < 1 with negative terminal loss
-    or r_timeout > r_loss), suicide-to-avoid-timeout inversions, uncalibrated dense/leaf
-    proxies, BC-tether + missing per-head entropy collapse, and truncated-advantage + SIL
-    starvation. Returns a list of machine-tagged failure strings (empty = clean).
-    """
-    problems: list[str] = []
+def audit_rl_objective_split(cfg: dict) -> tuple[list[str], list[str]]:
+    """Separate payoff errors from empirical warnings about the training regime."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not isinstance(cfg, dict):
+        return ["RL_OBJECTIVE_INVALID: expected an objective object"], []
     required = ("r_win", "r_loss", "r_timeout", "gamma", "fast_steps", "horizon_steps")
-    missing = [k for k in required if k not in cfg or cfg[k] is None]
+    missing = [k for k in required if cfg.get(k) is None]
     if missing:
-        return [f"RL_OBJECTIVE_INCOMPLETE: missing {', '.join(missing)}"]
+        return [f"RL_OBJECTIVE_INCOMPLETE: missing {', '.join(missing)}"], []
 
-    r_win = float(cfg["r_win"])
-    r_loss = float(cfg["r_loss"])
-    r_timeout = float(cfg["r_timeout"])
-    gamma = float(cfg["gamma"])
-    fast_steps = int(cfg["fast_steps"])
-    horizon_steps = int(cfg["horizon_steps"])
+    try:
+        r_win, r_loss, r_timeout, gamma = (float(cfg[key]) for key in required[:4])
+        fast_steps = int(cfg["fast_steps"])
+        horizon_steps = int(cfg["horizon_steps"])
+    except (TypeError, ValueError, OverflowError):
+        return ["RL_OBJECTIVE_INVALID: payoffs, discount and step counts must be numeric"], []
+    if not all(math.isfinite(value) for value in (r_win, r_loss, r_timeout)):
+        return ["RL_OBJECTIVE_INVALID: terminal payoffs must be finite"], []
     if not (0.0 < gamma <= 1.0):
-        problems.append(f"RL_OBJECTIVE_INVALID: gamma={gamma} must be in (0, 1]")
-        return problems
+        errors.append(f"RL_OBJECTIVE_INVALID: gamma={gamma} must be in (0, 1]")
+        return errors, warnings
     if fast_steps <= 0 or horizon_steps <= fast_steps:
-        problems.append(
+        errors.append(
             f"RL_OBJECTIVE_INVALID: require 0 < fast_steps ({fast_steps}) < horizon_steps ({horizon_steps})"
         )
-        return problems
+        return errors, warnings
 
     v_win_fast = (gamma**fast_steps) * r_win
     v_lose_fast = (gamma**fast_steps) * r_loss
     v_lose_late = (gamma**horizon_steps) * r_loss
     v_timeout = (gamma**horizon_steps) * r_timeout
 
-    if v_win_fast <= max(v_timeout, v_lose_fast) + 1e-6:
-        problems.append(
+    # Cancel the common positive fast discount before comparing. An absolute
+    # epsilon on discounted values can reject a strictly better win at small scales.
+    late_discount = gamma ** (horizon_steps - fast_steps)
+    if r_win <= max(late_discount * r_timeout, r_loss):
+        errors.append(
             f"RL_ORDER_INVERSION: V_win_fast({v_win_fast:+.4f}) does not strictly beat "
             f"max(V_timeout={v_timeout:+.4f}, V_lose_fast={v_lose_fast:+.4f})"
         )
 
     allow_stall = bool(cfg.get("allow_stall_incentive", False))
-    if not allow_stall and (
-        v_timeout > v_lose_fast + 1e-6
-        or v_lose_late > v_lose_fast + 1e-6
-        or r_timeout > r_loss + 1e-6
-    ):
-        problems.append(
+    if not allow_stall and ((gamma < 1.0 and r_loss < 0.0) or r_timeout > r_loss):
+        errors.append(
             f"RL_STALL_INVERSION: V_timeout(T={horizon_steps})={v_timeout:+.4f}, "
             f"V_lose_late={v_lose_late:+.4f} vs V_lose_fast(t={fast_steps})={v_lose_fast:+.4f} "
             f"(gamma={gamma}, r_loss={r_loss}, r_timeout={r_timeout}) — losing policies are paid "
@@ -153,7 +151,7 @@ def check_rl_objective(cfg: dict) -> list[str]:
         )
 
     if r_timeout < r_loss - 0.15 and v_timeout < v_lose_fast - 0.15:
-        problems.append(
+        errors.append(
             f"RL_SUICIDE_INVERSION: r_timeout={r_timeout} is far below r_loss={r_loss} "
             f"(V_timeout={v_timeout:+.4f} vs V_lose_fast={v_lose_fast:+.4f}) — incentivizes feeding "
             "to avoid long fights"
@@ -162,7 +160,7 @@ def check_rl_objective(cfg: dict) -> list[str]:
     if bool(cfg.get("dense_proxy_active", False)):
         cal = cfg.get("proxy_sign_cal")
         if cal is None or float(cal) < 0.65:
-            problems.append(
+            warnings.append(
                 f"RL_PROXY_UNCALIBRATED: dense/short-horizon proxy active with "
                 f"proxy_sign_cal={cal!r} (< 0.65 terminal sign agreement)"
             )
@@ -176,7 +174,7 @@ def check_rl_objective(cfg: dict) -> list[str]:
         and bool(cfg.get("multi_head_actions", False))
         and not bool(cfg.get("per_head_entropy_floor", False))
     ):
-        problems.append(
+        warnings.append(
             f"RL_BC_TETHER_ENTROPY_COLLAPSE: anchor_kl+ema_kl={kl_sum:.3f} with ent_end={ent_end} "
             "on multi-head actions without per_head_entropy_floor risks dead-action collapse & BC pinning"
         )
@@ -184,18 +182,23 @@ def check_rl_objective(cfg: dict) -> list[str]:
     top_adv_frac = float(cfg.get("top_adv_frac", 1.0))
     sil_coef = float(cfg.get("sil_coef", 0.0))
     if top_adv_frac < 0.6 and sil_coef > 0.0:
-        problems.append(
+        warnings.append(
             f"RL_TRUNCATED_SIL_STARVATION: top_adv_frac={top_adv_frac} combined with "
             f"sil_coef={sil_coef} concentrates gradients on early-luck spikes and starves 0%-WR slices"
         )
 
-    return problems
+    return errors, warnings
+
+
+def check_rl_objective(cfg: dict, *, include_warnings: bool = False) -> list[str]:
+    errors, warnings = audit_rl_objective_split(cfg)
+    return errors + warnings if include_warnings else errors
 
 
 def check(
     block: dict, base: Path, arm_score: str | None
-) -> tuple[list[str], list[str], int]:
-    """Return (problems, trivial_matches, number of scores the trivial policies were compared with)."""
+) -> tuple[list[str], list[str], int, list[str]]:
+    """Return problems, trivial matches, comparison count and objective warnings."""
     problems: list[str] = []
     for key in ("question", "panel"):
         if empty(block.get(key)) or block.get(key) == TEMPLATE[key]:
@@ -307,12 +310,12 @@ def check(
                     "panel or opponent"
                 )
     rl_obj = block.get("rl_objective")
-    if isinstance(rl_obj, dict):
-        problems.extend(f"rl_objective: {msg}" for msg in check_rl_objective(rl_obj))
-    elif rl_obj is not None:
-        problems.append("rl_objective: must be an object when present")
+    warnings = []
+    if rl_obj is not None:
+        errors, warnings = audit_rl_objective_split(rl_obj)
+        problems.extend(f"rl_objective: {msg}" for msg in errors)
 
-    return problems, matches, len(bars)
+    return problems, matches, len(bars), warnings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -325,30 +328,32 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="audit a standalone RL objective/config JSON file for reward/discount/collapse traps",
     )
+    parser.add_argument("--strict", action="store_true", help="Fail on empirical objective warnings too")
     args = parser.parse_args(argv)
     if args.template:
         print(json.dumps(TEMPLATE, indent=2))
         return 0
     if args.check_objective is not None:
         obj = json.loads(args.check_objective.read_text())
-        problems = check_rl_objective(obj)
-        for line in problems:
-            print(f"✗ {line}")
-        if problems:
-            return 1
-        print("✓ rl_objective clean")
-        return 0
-    if args.preflight is None:
-        parser.error("name the preflight file, or pass --template")
-    block = json.loads(args.preflight.read_text())
-    problems, matches, compared = check(
-        block, args.preflight.resolve().parent, args.arm_score
-    )
+        problems, warnings = audit_rl_objective_split(obj)
+    else:
+        if args.preflight is None:
+            parser.error("name the preflight file, or pass --template")
+        block = json.loads(args.preflight.read_text())
+        problems, matches, compared, warnings = check(
+            block, args.preflight.resolve().parent, args.arm_score
+        )
+    for line in warnings:
+        print(f"! [DIAGNOSTIC-WARN] {line}")
     for line in problems:
         print(f"✗ {line}")
+    if args.check_objective is not None:
+        if not problems and not warnings:
+            print("✓ rl_objective clean")
+        return int(bool(problems or (args.strict and warnings)))
     for line in matches:
         print(f"! {line}")
-    if problems:
+    if problems or (args.strict and warnings):
         return 1
     if matches:
         return 2
