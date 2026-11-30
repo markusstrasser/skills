@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # prepare-commit-msg hook: auto-append Session-ID trailer to every commit.
-# Prefers the committing process's own session id; the shared .claude/current-session-id
-# (project, then global) is the last resort.
-# Skips if trailer already present, merge commits, or no session ID found.
+# Stamps only the committing process's own session id. Without one it adds no trailer:
+# the shared .claude/current-session-id names whichever session started last, not the
+# committer (2026-11-30: an agy commit, f4d27cb909 in genomics, carried a peer Claude id).
+# Skips if trailer already present, merge commits, or no process session ID.
 
 COMMIT_MSG_FILE="$1"
 COMMIT_SOURCE="$2"  # message, template, merge, squash, commit (amend)
@@ -13,32 +14,23 @@ COMMIT_SOURCE="$2"  # message, template, merge, squash, commit (amend)
 # Skip if Session-ID already in message
 grep -q "^Session-ID:" "$COMMIT_MSG_FILE" && exit 0
 
-# Find session ID. PREFER a per-process agent identity, in this order:
-#   $CLAUDE_SESSION_ID       Claude's Bash tool shell (it also has the next one, same value)
-#   $CLAUDE_CODE_SESSION_ID  Claude hook processes, which lack the first (probed 2026-09-21),
-#                            e.g. a Stop-hook auto-checkpoint commit
-#   $CODEX_THREAD_ID         Codex
-# All are race-immune. .claude/current-session-id is a SINGLE file shared by every
-# concurrent agent in the project, so a peer overwriting it between this agent's
-# work and its commit would stamp the commit with the PEER's id (mis-attributed
-# provenance), and git-history-guard would then treat the commit as foreign. The env
-# vars belong to this committing process and no peer can change them. Fall back to
-# the project-level then global file only when all three are unset.
+# Find session ID from the committing process only, in this order:
+#   $CLAUDE_SESSION_ID             Claude's Bash tool shell (it also has the next one, same value)
+#   $CLAUDE_CODE_SESSION_ID        Claude hook processes, which lack the first (probed 2026-09-21),
+#                                  e.g. a Stop-hook auto-checkpoint commit
+#   $CODEX_THREAD_ID               Codex
+#   $ANTIGRAVITY_CONVERSATION_ID   agy (Gemini Antigravity CLI) child shells; equals the
+#                                  conversation id under ~/.gemini/antigravity-cli/conversations/
+# All are race-immune: they belong to this process and no peer can change them.
+# .claude/current-session-id is a SINGLE file shared by every concurrent agent, so reading
+# it stamps a peer's id whenever another session started after this one. No fallback.
 SID=""
-PROCESS_SID="${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}}}"
+PROCESS_SID="${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-${ANTIGRAVITY_CONVERSATION_ID:-}}}}"
 if [ -n "$PROCESS_SID" ]; then
     SID=$(printf '%s' "$PROCESS_SID" | tr -d '[:space:]')
 fi
-if [ -z "$SID" ]; then
-    for sid_path in ".claude/current-session-id" "$HOME/.claude/current-session-id"; do
-        if [ -f "$sid_path" ]; then
-            SID=$(cat "$sid_path" 2>/dev/null | tr -d '[:space:]')
-            [ -n "$SID" ] && break
-        fi
-    done
-fi
 
-# No session ID found — skip silently
+# No process session ID — add no trailer rather than a borrowed one
 [ -z "$SID" ] && exit 0
 
 # Append trailer. Git trailers need a blank line separator if body exists.
