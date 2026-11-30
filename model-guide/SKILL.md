@@ -55,7 +55,7 @@ Retired 2026-09-25 (operator: allowlists hold the Pareto frontier only): every m
 - Gemini is an ordinary metered provider (critique-only gate lifted 2026-10-14).
 - DeepSeek runs on LithosAI only (2026-10-26); DeepInfra is retired.
 - GLM-5.2 is an opt-in cosigner, not an extractor (2026-06-19).
-- The interactive model is the operator's call: Opus 5.5 since 2026-11-10 (`/model`), Fable 5.1 before. The operator runs it with `--advisor fable` (2026-11-30): Opus calls Fable to review its work, which raises quality and spends far fewer Fable tokens than running Fable as the model. For Claude work that wants Fable's judgment, prefer Opus with `--advisor fable` (`claude --advisor fable`, `llmx chat --advisor fable`) over Fable as the main model; each advisor call bills the whole conversation as Fable input. Flags and measured costs: llmx-guide.
+- The interactive model is the operator's call: Opus 5.5 since 2026-11-10 (`/model`), Fable 5.1 before. The operator runs it with `--advisor fable` and recommends it (2026-11-30) as a way to get higher quality from Opus while using far fewer Fable tokens than running Fable. The saving holds for multi-turn agent work, where Opus takes many turns and Fable reads the conversation only when called; on a one-shot chat Fable reads about as much as it would as the main model. Flags and measured costs: llmx-guide.
 - `opus-low` is licensed for briefed, gated execution only; research and synthesis run at `medium` or higher.
 
 ## References
