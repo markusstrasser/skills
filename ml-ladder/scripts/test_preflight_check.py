@@ -145,3 +145,89 @@ def test_stateless_temporal_reachable_passes(tmp_path):
     data["inputs"]["temporal_reachable"] = "stateless"
     path.write_text(json.dumps(data))
     assert pc.main([str(path), "--arm-score", "500/640"]) == 0
+
+
+def test_rl_objective_catches_arena_stall_tether_and_sil_traps(tmp_path, capsys):
+    # Positive control: exact 2026-11-30 Arena PPO defaults must fail loudly on all 3 traps.
+    bad_cfg = {
+        "r_win": 1.0,
+        "r_loss": -1.0,
+        "r_timeout": -0.65,
+        "gamma": 0.999,
+        "fast_steps": 350,
+        "horizon_steps": 1500,
+        "anchor_kl": 0.06,
+        "ema_kl": 0.05,
+        "ent_end": 0.0005,
+        "multi_head_actions": True,
+        "per_head_entropy_floor": False,
+        "top_adv_frac": 0.40,
+        "sil_coef": 0.04,
+    }
+    cfg_path = tmp_path / "obj_bad.json"
+    cfg_path.write_text(json.dumps(bad_cfg))
+    assert pc.main(["--check-objective", str(cfg_path)]) == 1
+    out = capsys.readouterr().out
+    assert "RL_STALL_INVERSION" in out
+    assert "RL_BC_TETHER_ENTROPY_COLLAPSE" in out
+    assert "RL_TRUNCATED_SIL_STARVATION" in out
+
+
+def test_rl_objective_catches_positive_timeout_and_uncalibrated_proxy(tmp_path, capsys):
+    cfg = {
+        "r_win": 1.0,
+        "r_loss": 0.0,
+        "r_timeout": 0.1,
+        "gamma": 0.9995,
+        "fast_steps": 350,
+        "horizon_steps": 1500,
+        "dense_proxy_active": True,
+        "proxy_sign_cal": 0.098,
+    }
+    p = tmp_path / "obj_proxy.json"
+    p.write_text(json.dumps(cfg))
+    assert pc.main(["--check-objective", str(p)]) == 1
+    out = capsys.readouterr().out
+    assert "RL_STALL_INVERSION" in out
+    assert "RL_PROXY_UNCALIBRATED" in out
+
+
+@pytest.mark.parametrize(
+    ("r_timeout", "gamma"),
+    [(0.0, 1.0), (0.0, 0.9995), (-0.1, 0.9995)],
+)
+def test_rl_objective_clean_nonnegative_configs_pass(tmp_path, r_timeout, gamma):
+    good = {
+        "r_win": 1.0,
+        "r_loss": 0.0,
+        "r_timeout": r_timeout,
+        "gamma": gamma,
+        "fast_steps": 350,
+        "horizon_steps": 1500,
+        "anchor_kl": 0.03,
+        "ema_kl": 0.02,
+        "ent_end": 0.002,
+        "multi_head_actions": True,
+        "per_head_entropy_floor": True,
+        "top_adv_frac": 1.0,
+        "sil_coef": 0.0,
+    }
+    p = tmp_path / "obj_good.json"
+    p.write_text(json.dumps(good))
+    assert pc.main(["--check-objective", str(p)]) == 0
+
+
+def test_preflight_block_runs_embedded_rl_objective(tmp_path, capsys):
+    path = block(tmp_path)
+    data = json.loads(path.read_text())
+    data["rl_objective"] = {
+        "r_win": 1.0,
+        "r_loss": -1.0,
+        "r_timeout": -0.65,
+        "gamma": 0.999,
+        "fast_steps": 350,
+        "horizon_steps": 1500,
+    }
+    path.write_text(json.dumps(data))
+    assert pc.main([str(path), "--arm-score", "500/640"]) == 1
+    assert "RL_STALL_INVERSION" in capsys.readouterr().out

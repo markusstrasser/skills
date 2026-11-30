@@ -98,6 +98,100 @@ def empty(value: object) -> bool:
     return value is None or value == "" or value == "k/n"
 
 
+def check_rl_objective(cfg: dict) -> list[str]:
+    """Algebraically audit an RL reward/discount/regularizer config for known footguns.
+
+    Catches stall-vs-death discounting inversions (gamma < 1 with negative terminal loss
+    or r_timeout > r_loss), suicide-to-avoid-timeout inversions, uncalibrated dense/leaf
+    proxies, BC-tether + missing per-head entropy collapse, and truncated-advantage + SIL
+    starvation. Returns a list of machine-tagged failure strings (empty = clean).
+    """
+    problems: list[str] = []
+    required = ("r_win", "r_loss", "r_timeout", "gamma", "fast_steps", "horizon_steps")
+    missing = [k for k in required if k not in cfg or cfg[k] is None]
+    if missing:
+        return [f"RL_OBJECTIVE_INCOMPLETE: missing {', '.join(missing)}"]
+
+    r_win = float(cfg["r_win"])
+    r_loss = float(cfg["r_loss"])
+    r_timeout = float(cfg["r_timeout"])
+    gamma = float(cfg["gamma"])
+    fast_steps = int(cfg["fast_steps"])
+    horizon_steps = int(cfg["horizon_steps"])
+    if not (0.0 < gamma <= 1.0):
+        problems.append(f"RL_OBJECTIVE_INVALID: gamma={gamma} must be in (0, 1]")
+        return problems
+    if fast_steps <= 0 or horizon_steps <= fast_steps:
+        problems.append(
+            f"RL_OBJECTIVE_INVALID: require 0 < fast_steps ({fast_steps}) < horizon_steps ({horizon_steps})"
+        )
+        return problems
+
+    v_win_fast = (gamma**fast_steps) * r_win
+    v_lose_fast = (gamma**fast_steps) * r_loss
+    v_lose_late = (gamma**horizon_steps) * r_loss
+    v_timeout = (gamma**horizon_steps) * r_timeout
+
+    if v_win_fast <= max(v_timeout, v_lose_fast) + 1e-6:
+        problems.append(
+            f"RL_ORDER_INVERSION: V_win_fast({v_win_fast:+.4f}) does not strictly beat "
+            f"max(V_timeout={v_timeout:+.4f}, V_lose_fast={v_lose_fast:+.4f})"
+        )
+
+    allow_stall = bool(cfg.get("allow_stall_incentive", False))
+    if not allow_stall and (
+        v_timeout > v_lose_fast + 1e-6
+        or v_lose_late > v_lose_fast + 1e-6
+        or r_timeout > r_loss + 1e-6
+    ):
+        problems.append(
+            f"RL_STALL_INVERSION: V_timeout(T={horizon_steps})={v_timeout:+.4f}, "
+            f"V_lose_late={v_lose_late:+.4f} vs V_lose_fast(t={fast_steps})={v_lose_fast:+.4f} "
+            f"(gamma={gamma}, r_loss={r_loss}, r_timeout={r_timeout}) — losing policies are paid "
+            "to stall or delay death; use non-negative [0, 1] payoffs (r_loss=0, r_timeout<=0) "
+            "or gamma=1.0 with r_timeout<=r_loss"
+        )
+
+    if r_timeout < r_loss - 0.15 and v_timeout < v_lose_fast - 0.15:
+        problems.append(
+            f"RL_SUICIDE_INVERSION: r_timeout={r_timeout} is far below r_loss={r_loss} "
+            f"(V_timeout={v_timeout:+.4f} vs V_lose_fast={v_lose_fast:+.4f}) — incentivizes feeding "
+            "to avoid long fights"
+        )
+
+    if bool(cfg.get("dense_proxy_active", False)):
+        cal = cfg.get("proxy_sign_cal")
+        if cal is None or float(cal) < 0.65:
+            problems.append(
+                f"RL_PROXY_UNCALIBRATED: dense/short-horizon proxy active with "
+                f"proxy_sign_cal={cal!r} (< 0.65 terminal sign agreement)"
+            )
+
+    kl_sum = float(cfg.get("anchor_kl", 0.0)) + float(cfg.get("ema_kl", 0.0))
+    ent_end = cfg.get("ent_end")
+    if (
+        kl_sum >= 0.08
+        and ent_end is not None
+        and float(ent_end) <= 0.001
+        and bool(cfg.get("multi_head_actions", False))
+        and not bool(cfg.get("per_head_entropy_floor", False))
+    ):
+        problems.append(
+            f"RL_BC_TETHER_ENTROPY_COLLAPSE: anchor_kl+ema_kl={kl_sum:.3f} with ent_end={ent_end} "
+            "on multi-head actions without per_head_entropy_floor risks dead-action collapse & BC pinning"
+        )
+
+    top_adv_frac = float(cfg.get("top_adv_frac", 1.0))
+    sil_coef = float(cfg.get("sil_coef", 0.0))
+    if top_adv_frac < 0.6 and sil_coef > 0.0:
+        problems.append(
+            f"RL_TRUNCATED_SIL_STARVATION: top_adv_frac={top_adv_frac} combined with "
+            f"sil_coef={sil_coef} concentrates gradients on early-luck spikes and starves 0%-WR slices"
+        )
+
+    return problems
+
+
 def check(
     block: dict, base: Path, arm_score: str | None
 ) -> tuple[list[str], list[str], int]:
@@ -212,6 +306,12 @@ def check(
                     f"at {bar[0]}/{bar[1]}: the panel cannot show skill; change the task, "
                     "panel or opponent"
                 )
+    rl_obj = block.get("rl_objective")
+    if isinstance(rl_obj, dict):
+        problems.extend(f"rl_objective: {msg}" for msg in check_rl_objective(rl_obj))
+    elif rl_obj is not None:
+        problems.append("rl_objective: must be an object when present")
+
     return problems, matches, len(bars)
 
 
@@ -220,9 +320,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("preflight", nargs="?", type=Path, help="preflight.json")
     parser.add_argument("--arm-score", help="the trained arm's k/n on the same panel")
     parser.add_argument("--template", action="store_true", help="print an empty block")
+    parser.add_argument(
+        "--check-objective",
+        type=Path,
+        help="audit a standalone RL objective/config JSON file for reward/discount/collapse traps",
+    )
     args = parser.parse_args(argv)
     if args.template:
         print(json.dumps(TEMPLATE, indent=2))
+        return 0
+    if args.check_objective is not None:
+        obj = json.loads(args.check_objective.read_text())
+        problems = check_rl_objective(obj)
+        for line in problems:
+            print(f"✗ {line}")
+        if problems:
+            return 1
+        print("✓ rl_objective clean")
         return 0
     if args.preflight is None:
         parser.error("name the preflight file, or pass --template")
