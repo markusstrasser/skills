@@ -638,15 +638,20 @@ assert_eq "0" "$(worker_setting "$LANE_HOME/claudeargs.json" claude_code_mode)" 
 echo "test: claude worker runs in Code Mode only when the lane asks, and a resume keeps it"
 codemode_output=$(LANE_CLAUDE_CODE_MODE=1 "$LANE" run claudecodemode --repo "$REPO" --brief "$BRIEF" --worker claude --no-worktree)
 wait_for_file "$LANE_HOME/claudecodemode.done"
-assert_eq "1" "$(<"$LANE_CAPTURE/claude.code_mode")" "LANE_CLAUDE_CODE_MODE=1 sets Code Mode for the worker"
+# claude -p reads Code Mode only from --settings env; the variable in its environment is ignored.
+code_mode_settings='{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}'
+expected_codemode=$(printf '%s\n' -p --model opus --effort high --settings "$code_mode_settings" --output-format stream-json --verbose "Do the fake task.")
+assert_eq "$expected_codemode" "$(<"$LANE_CAPTURE/claude.args")" "LANE_CLAUDE_CODE_MODE=1 passes Code Mode in --settings"
+assert_eq "unset" "$(<"$LANE_CAPTURE/claude.code_mode")" "Code Mode does not ride on the worker's environment"
 grep -Fxq 'lane: settings claude_model=opus claude_effort=high code_mode=1' <<<"$codemode_output" || fail "run omitted code_mode from the settings line: $codemode_output"
 unset CLAUDE_CODE_EXPERIMENTAL_CODE_MODE
 "$LANE" resume claudecodemode --no-note >/dev/null
 wait_for_file "$LANE_HOME/claudecodemode.done"
-assert_eq "1" "$(<"$LANE_CAPTURE/claude.code_mode")" "resume keeps the recorded Code Mode setting"
+grep -Fxq "$code_mode_settings" "$LANE_CAPTURE/claude.args" || fail "resume dropped the recorded Code Mode setting"
 "$LANE" resume claudeargs --no-note >/dev/null
 wait_for_file "$LANE_HOME/claudeargs.done"
 assert_eq "unset" "$(<"$LANE_CAPTURE/claude.code_mode")" "a lane recorded without Code Mode resumes without it"
+if grep -Fq -- --settings "$LANE_CAPTURE/claude.args"; then fail "a lane recorded without Code Mode resumed with --settings"; fi
 assert_eq "opus" "$(worker_setting "$LANE_HOME/claudeargs.json" claude_model)" "recorded default claude model"
 assert_eq "high" "$(worker_setting "$LANE_HOME/claudeargs.json" claude_effort)" "recorded default claude effort"
 
