@@ -21,7 +21,7 @@ repacking exceeds compute by >2× on a local $0 run, fix the loop before launchi
 ## 1. Preflight: scale rigor to the spend
 
 - **Local $0 dev iterations:** Do **not** generate `preflight.json`, `source.zip`, `registration.md`, `serial-witness.json`, or a new recount script. Run the repo's immutable referee and write 3 lines: hypothesis, referee score vs strongest control, keep/kill — plus one watched episode or cheap-agentic fight story (row 9).
-- **Paid runs (>$5), multi-hour runs, or promotion claims to the operator:** Fill the full block below, keep `preflight.json` beside the outputs, and run `scripts/preflight_check.py preflight.json --arm-score <k/n>` (checks rows 1, 2 and 4 to 9; row 3 is yours to write).
+- **Paid runs (>$5 single OR cumulative campaign spend, or >=3 chained remote runs), multi-hour runs, or promotion claims:** Do not split a campaign into ten $1 runs to bypass preflight. Fill the full block below, run the repo's automated checkpoint/boundary gate on the parent checkpoint before chaining the next run (if the repo lacks a launcher-enforced gate, wire one instead of relying on prose reminders), and run `scripts/preflight_check.py preflight.json --arm-score <k/n>`.
 - **Effectiveness > efficiency:** Never spend >20 minutes on <20% speed tweaks, bitwise trajectory parity across trainer refactors, or artifact repacking while the headline referee score is flat. Fix a 5–10× throughput wall or change the learning mechanism.
 
 1. **The thing ran.** A case known to be solvable scores above zero through this exact harness. Every
@@ -34,10 +34,10 @@ repacking exceeds compute by >2× on a local $0 run, fix the loop before launchi
    the same scorer, in the pipeline the model will run in (streamed state, full episode length, the
    deployed inputs). If one reaches the pass bar, the panel or metric cannot show skill: change it
    before training.
-3. **The objective is a choice.** Write the objective in one sentence and two alternatives (the
-   terminal result, a denser measure such as the health lead two seconds later, a comparison of two
-   actions from one forked state). For each, give the return of a stalling, an idle and a winning
-   episode: the win scores highest. Say which one the first run uses and what result would switch it.
+3. **The objective is a choice — ML/RL Trap Screen (Goodhart / Collapse / Overfit).** Write the objective in one sentence and two alternatives (the terminal result, a denser measure, a forked-state comparison), and check all three traps across the **top-level reward AND every search leaf, distillation teacher, and auxiliary shaping term** before spend:
+   - *Goodharting:* Evaluate `(genuine win) > (stalling/passive exploit) >= (idle)` on the actual formula AND verify any proxy/short-horizon leaf's sign calibration against terminal outcomes (`references/effect-ledger.md` — a 2.5–3s HP diff calibrated at 9.8% and distilled passive pillar-hiding even when PPO reward was terminal).
+   - *Collapse:* Aggregate reward or Train WR can rise while minority classes, legal actions (`DEAD_TOKEN`), or invariants silently die; check per-slice + support/metamorphic boundary gates before chaining runs.
+   - *Overfitting vs scale-reversible generalization (do NOT over-restrict):* High capacity or long runs can revert apparent overfitting at scale (grokking / double descent / `10^x` FLOPs). Distinguish **Regime A** (narrow/spurious distribution: static opponent stomp, leaked `t=0` cues, proxy gaming — scaling FLOPs worsens it; fix data/opponent/objective) from **Regime B** (rich distribution, transient capacity/optimization gap — do not reflexively kill; define a cheap falsifier on held-out trajectory + probe health). Say which objective the first run uses and what result switches it.
 4. **The pass is reachable, and so is the key event.** Name a measured policy that earns each verdict
    you could report. Compute the chance that the untrained policy completes the needed sequence once
    (ten still ticks at 10% each is 1e-10). If nothing can pass, or the event cannot happen by chance,

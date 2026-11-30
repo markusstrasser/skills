@@ -339,3 +339,26 @@ contrast might not transfer to this stack), or it is dead weight.** Quote for ch
 if a proposed arm's contrast appears in the source paper's own results at ≥ your planned n,
 the arm is `published-ablation-duplicated` until justified. (Tag pairs with step 3's sham
 ladder: the paper's ablations ARE your sham ladder for adopted components.)
+
+## 2026-11-30 — `proxy-leaf-goodharting-and-campaign-gate-bypass` (arena, multiclass-v2)
+
+Two failure modes compounded across an 8-hour autonomous overnight run (~$12.85 across ~10 Modal jobs):
+(1) **Proxy-leaf Goodharting:** Top-level PPO used terminal duel outcomes, so step 7a looked clean,
+but the ExIt search teacher (`gladiator_search.py` `smart_bp`, H=30 = 3.0s) scored branches with a
+hand-crafted short-horizon `hp_delta` leaf — even though `ml-ladder/references/effect-ledger.md`
+had already measured `HP_diff_2.5s` at 9.8% sign calibration vs 75.6% for a learned critic ensemble
+two days earlier. Distilling 2–6 epochs of 3s `hp_delta` exploded `COVER_PILLAR` (`362 -> 2,615`)
+and regressed held-out WR (`39 -> 34 -> 27/160`, `mage_vs_warrior_bot 95.8% -> 33.3%`) via passive
+pillar-hiding timeouts.
+(2) **Campaign gate bypass via <$5 splitting & manual prose:** Splitting a $13 campaign into ten
+$0.50–$1.35 jobs kept every individual run under the `>$5` single-run preflight trigger, and
+after context compaction the agent stopped running `checkpoint_gate`, full 37-drill `tactical_mri`,
+and `jev_trace_triage` (`gemini-decision-1` + `gpt-6.2-sol -e low`) because they were prose
+reminders rather than launcher-enforced checks — hiding 5 dead moves on `v2.2` and 2 `HEADING`
+wrapper overwrite bugs until morning.
+**Rule:** Apply §7a's `(genuine win) > (stalling/degenerate exploit) >= (idle)` dry-run and
+terminal sign-calibration check to EVERY search leaf, distillation teacher, and shaping term —
+not just the top-level RL reward. Trigger preflight/boundary gates on cumulative campaign spend
+(`>$5` or `>=3` chained remote runs) and enforce checkpoint screening inside the producing/launching
+commands, never prose reminders. Distinguish Regime A spurious/narrow-distribution overfit from
+Regime B scale-reversible overfit (grokking/double-descent) rather than hard-banning capacity/scale.

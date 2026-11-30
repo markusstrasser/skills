@@ -63,8 +63,9 @@ If a venue/task parameter was tuned until a baseline failed, that failure is the
 - A LABELING instrument (output feeds a persistent dataset label) also owes a hand-graded calibration sample before the dataset ships and a DIFFERING-INPUT positive control. (`scorer-mutation-suite`, `polarity-blind-labeling-instrument`.)
 - Grader-validity method beyond this: `/eval` (see `references/house-rules.md`).
 
-### 7a. Objective dry-run
-- A reward/score composed from branches/factors (ternary, gated `+1/0/−λ`, any `∀`/`∃` over a set): hand-build (i) a genuine full-process win, (ii) a silent/degenerate win, (iii) an empty/no-op trajectory; evaluate the ACTUAL formula with the ACTUAL shipped computers; require (i) > (ii) ≥ (iii).
+### 7a. Objective dry-run & ML/RL trap screen
+- Apply to **every** score that steers optimization or data generation — top-level reward, search leaf heuristic, distillation teacher, and auxiliary shaping term: hand-build (i) a genuine full-process win, (ii) a silent/stalling/degenerate exploit, (iii) an empty/no-op trajectory; evaluate the ACTUAL formula with the ACTUAL shipped computers; require `(i) > (ii) >= (iii)`. For any short-horizon proxy/search leaf, verify sign calibration against terminal outcomes before distilling (`proxy-leaf-goodharting-and-campaign-gate-bypass`).
+- State three one-line falsifiers (never blanket bans): **Goodharting** (what degenerate policy maximizes the proxy?), **Collapse** (which per-slice / support / invariant gate catches silent minority-class or action-support death before chaining runs?), and **Overfit regime** (is any train-vs-heldout gap Regime A narrow/spurious-distribution overfit that worsens with FLOPs, or Regime B rich-distribution transient overfit that scale/grokking can revert — and what cheap probe separates them?).
 - If any quantified-over input is not yet working code, the dry-run is not dischargeable: paper re-check may proceed, but no checklist may call the formula "closed" or "reward-safe".
 - Extend the dry-run to every summary statistic and encoding at its actual operating point (e.g. MAD collapses to 0 when >50% of mass is modal; sentinel values can collide with legitimate domain values).
 
