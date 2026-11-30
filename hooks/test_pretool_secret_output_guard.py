@@ -148,6 +148,64 @@ def test_standalone_allows_safe_process_shapes(command: str) -> None:
     assert result.stderr == ""
 
 
+# 2026-11-30: the sed mask expected KEY after the `=`, so GEMINI_API_KEY_METERED printed in full.
+ENVIRONMENT_INCIDENT_COMMAND = (
+    "env | grep -iE 'session|antigravity|agy|gemini' "
+    "| sed -E 's/=.{0,4}.*(KEY|TOKEN).*/=<redacted>/' | cut -c1-120"
+)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ENVIRONMENT_INCIDENT_COMMAND,
+        "env",
+        "env -0",
+        "/usr/bin/env | sort",
+        "printenv",
+        "printenv | grep KEY",
+        "printenv GEMINI_API_KEY_METERED",
+        "echo $(printenv OPENAI_API_KEY)",
+        "export",
+        "export -p | head",
+        "declare -x",
+        "typeset -x",
+        "set | grep KEY",
+        "sh -c 'env'",
+        'bash -lc "printenv | cut -c1-80"',
+    ],
+)
+def test_standalone_blocks_environment_dumps(command: str) -> None:
+    result = _run(HOOK, command)
+    assert result.returncode == 2
+    assert "environment variable values" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "env | redact-env | grep -i session",
+        "printenv | redact-env",
+        "env FOO=1 python3 script.py",
+        "env -u CLAUDE_SESSION_ID git commit -m msg",
+        "GIT_OPTIONAL_LOCKS=0 env git status",
+        "printenv HOME",
+        "printenv PATH | tr : '\\n'",
+        "export FOO=bar",
+        "set -euo pipefail",
+        "declare -a items",
+        "env >/dev/null",
+        "echo 'run env to see it'",
+        "grep -n 'printenv' notes.md",
+    ],
+)
+def test_standalone_allows_safe_environment_shapes(command: str) -> None:
+    result = _run(HOOK, command)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+
+
 def test_redact_env_masks_environment_and_key_shapes() -> None:
     helper = HOOKS_DIR.parent / "bin" / "redact-env"
     line = (

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Gov-ID: hook:secret-output-guard
-# goal: prevent credential-dump CLIs and environment-exposing process listings from placing live secrets in agent tool output
+# goal: prevent credential-dump CLIs, environment-exposing process listings and environment dumps from placing live secrets in agent tool output
 # verifier: skills/hooks/test_pretool_secret_output_guard.py
 # blast_radius: shared
 """Block commands whose output can carry live credentials, before they run.
 
-Two shapes are denied:
+Three shapes are denied:
 
 * ``b2 account get`` (and the legacy ``b2 get-account-info``) prints live key
   and authorization-token material.
@@ -17,6 +17,11 @@ Two shapes are denied:
   every full-argument listing is treated as able to expose environment.
   PID-only and ``comm`` forms stay allowed, and so does any command that pipes
   through ``redact-env`` (``~/Projects/skills/bin/redact-env``).
+* Dumps of the shell's own environment: bare ``env``/``printenv``, ``printenv``
+  of a credential-named variable, bare ``export``/``set``/``declare -x``.  On
+  2026-11-30 ``env | grep -iE 'session|gemini' | sed …`` printed a metered
+  Gemini key: the sed mask looked for KEY after the ``=``, where only the value
+  is.  Piping through ``redact-env`` (names kept, values masked) is allowed.
 
 A post-tool redactor is too late: the raw stdout may already have entered the
 transcript.  The matcher is shell-aware enough to distinguish a command from
@@ -46,6 +51,13 @@ PROCESS_LISTING_MESSAGE = (
     "`ps -o pid=,etime=,comm= -p PID`; when you need the arguments, pipe the listing "
     "through `redact-env`, e.g. `pgrep -fl PATTERN | redact-env`."
 )
+ENVIRONMENT_DUMP_MESSAGE = (
+    "BLOCKED: this command prints environment variable values, which put a metered API "
+    "key in agent output on 2026-11-30 (a hand-written sed mask missed it). For names, "
+    "pipe through `redact-env` first, e.g. `env | redact-env | grep -i session`; read "
+    "one non-secret value with `printenv NAME`."
+)
+_SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH|COOKIE", re.IGNORECASE)
 
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$", re.DOTALL)
 _SHELL_SEPARATORS = {";", "&", "&&", "|", "||", "(", ")", "\n"}
@@ -96,6 +108,7 @@ def _strip_command_prefixes(segment: list[str]) -> list[str]:
     while index < len(segment):
         executable = _basename(segment[index])
         if executable == "env":
+            env_start = index
             index += 1
             while index < len(segment):
                 token = segment[index]
@@ -106,6 +119,9 @@ def _strip_command_prefixes(segment: list[str]) -> list[str]:
                     index += 1
                     continue
                 break
+            if index >= len(segment):
+                # Bare `env` runs nothing: it prints the environment, so it is the command.
+                return segment[env_start:]
             continue
         if executable in _PREFIXES:
             index += 1
@@ -368,6 +384,29 @@ def contains_process_argument_listing(command: str) -> bool:
     )
 
 
+def _dumps_environment(command: list[str]) -> bool:
+    executable = _basename(command[0])
+    arguments = command[1:]
+    names = [token for token in arguments if not token.startswith("-")]
+    if executable == "env":
+        # `_strip_command_prefixes` keeps `env` only when no command follows it.
+        return True
+    if executable == "printenv":
+        return not names or any(_SECRET_NAME.search(name) for name in names)
+    if executable == "set":
+        return not arguments  # `set -euo pipefail` sets options; bare `set` lists variables
+    if executable in {"export", "declare", "typeset"}:
+        return not names  # `export`, `export -p`, `declare -x` list variables with values
+    return False
+
+
+def contains_environment_dump(command: str) -> bool:
+    commands = _simple_commands(command.replace("&>", " >"))
+    if any(_basename(simple[0]) == "redact-env" for simple in commands):
+        return False
+    return any(_dumps_environment(simple) and not _discards_stdout(simple) for simple in commands)
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
@@ -382,6 +421,9 @@ def main() -> int:
         return 2
     if contains_process_argument_listing(command):
         print(PROCESS_LISTING_MESSAGE, file=sys.stderr)
+        return 2
+    if contains_environment_dump(command):
+        print(ENVIRONMENT_DUMP_MESSAGE, file=sys.stderr)
         return 2
     return 0
 
