@@ -55,12 +55,12 @@ Falls back to API for:
 - Gemini CLI: `--schema`, `--search`, `--stream`, `--max-tokens`
 - Codex CLI: `--search`, `--stream`
 - Both CLIs ignore explicit `--reasoning-effort`; they use their own default thinking behavior
-- ⚠ Codex CLI `--schema` is UNRELIABLE: llmx translates it to `codex exec --output-schema`, but
-  codex-cli (v0.140.0) returns a generic "CLI returned error" and the call fails (reproduced
-  2026-06-18, GPT `--subscription --schema`). claude-cli rejects `--schema` outright
-  ("structured output not supported by CLI"). **On the `--subscription` lane do NOT use `--schema`
-  — use instruction-parsed JSON (ask for a JSON object in the prompt; llmx/`evalcore.judge.dispatch`
-  parse the `{...}`), or `--auth api` for true structured output.**
+- `--schema` works on the subscription for claude-cli, codex-cli and agy (llmx 9a0deb1,
+  2026-11-30) and returns the object as JSON text. llmx sends Claude Code `--json-schema`, Codex
+  `--output-schema` in OpenAI strict form (every property required, `additionalProperties: false`;
+  the unnormalized form failed with 400 invalid_json_schema, likely the 2026-06-18 break) and agy
+  `--json-schema` in the Gemini dialect. Other CLIs (cursor, grok, opencode) still refuse it on
+  `--subscription`.
 - `--max-tokens` forces API because Gemini CLI defaults to 8K with no override
 - `--output` works with both CLI and API transport (Python-level, not shell)
 
@@ -75,7 +75,7 @@ Current routing detail:
 | Use CLI when | Use API when |
 |-------------|-------------|
 | Simple Q&A, summaries, reviews | Need `--max-tokens` (Gemini CLI caps at 8K) |
-| Output fits in 8K tokens | Need structured output (`--schema`) |
+| Output fits in 8K tokens | Need `--schema` on a CLI other than claude, codex or agy |
 | Don't need streaming | Need `--stream` for progressive output |
 | Cost matters (subscription = free) | Need search grounding (`--search`) |
 
