@@ -24,6 +24,10 @@ STATE="/tmp/claude-harness-defect-${HOOK_OWNER:-$PPID}"
 printf '%s' "$INPUT" | STATE="$STATE" python3 -c '
 import hashlib, json, os, re, sys
 d = json.load(sys.stdin)
+cmd = (d.get("tool_input") or {}).get("command", "")
+# Reading source or docs that quote these lines is not a run: skip file views (Fable 12-01: it fired on its own source).
+if re.search(r"\b(cat|head|tail|sed|rg|grep|less|bat)\b[^|;&]*\.(sh|py|md|rs|toml|json)\b", cmd) and not re.search(r"\.log\b|bgrun|ratchet\.py|nextest|lane-cargo", cmd):
+    sys.exit(0)
 tr = d.get("tool_response")
 text = tr.get("stdout", "") if isinstance(tr, dict) else (tr if isinstance(tr, str) else "")
 pat = re.compile(r"did not reproduce|batch requeued|requeued after|^\s*FLAKY\b|^\s*TRY [2-9] (?:FAIL|PASS)\b|^\s*TIMEOUT \[", re.M)
