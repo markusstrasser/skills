@@ -37,5 +37,6 @@ def test_green_output_is_silent(tmp_path):
         "        PASS [   0.016s] (6768/6992) arena-trace hud_tree::tests::header_failures_refuse",
         "ratchet: outcome wheel-guard-fix3: /x/outcomes/wheel-guard-fix3.json",
         "the retry policy says FLAKY tests are logged",  # prose mention mid-line, not a nextest status
+        "- Use the principal check. Silent fallback is forbidden; report `[DEGRADED]`.",  # fired live on CLAUDE.md prose
     ])
     assert run(green, f"test-harness-defect-{tmp_path.name}") == ""

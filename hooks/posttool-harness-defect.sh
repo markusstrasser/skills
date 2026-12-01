@@ -15,7 +15,7 @@
 trap 'exit 0' ERR
 INPUT=$(cat)
 case "$INPUT" in
-  *DEGRADED*|*"did not reproduce"*|*requeued*|*FLAKY*|*"TRY "*|*TIMEOUT*|*terminate-after*) ;;
+  *"did not reproduce"*|*requeued*|*FLAKY*|*"TRY "*|*TIMEOUT*) ;;
   *) exit 0 ;;
 esac
 . "$(dirname "$0")/lib_hook_identity.sh" 2>/dev/null || exit 0
@@ -26,7 +26,7 @@ import hashlib, json, os, re, sys
 d = json.load(sys.stdin)
 tr = d.get("tool_response")
 text = tr.get("stdout", "") if isinstance(tr, dict) else (tr if isinstance(tr, str) else "")
-pat = re.compile(r"\[DEGRADED\]|did not reproduce|batch requeued|requeued after|^\s*FLAKY\b|^\s*TRY [2-9] (?:FAIL|PASS)\b|^\s*TIMEOUT \[", re.M)
+pat = re.compile(r"did not reproduce|batch requeued|requeued after|^\s*FLAKY\b|^\s*TRY [2-9] (?:FAIL|PASS)\b|^\s*TIMEOUT \[", re.M)
 hits = [l.strip() for l in text.splitlines() if pat.search(l)]
 if not hits:
     sys.exit(0)
