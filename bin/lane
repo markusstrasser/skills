@@ -39,6 +39,7 @@ usage:
        `<hook> --verify <dest> <base-oid>`, env LANE_NAME LANE_REPO LANE_BRIEF LANE_SEED_PATCH LANE_SEED_FILES; the
        seeds go only to a new checkout; <dest>/.git/lane-checkout.json may name {"env": {...}} for the worker and
        {"provided": {<path>: <sha256>}} for inputs the hook copied in, which a harvest skips while unchanged)
+      (run and resume refuse cited repo paths missing from the checkout unless LANE_BRIEF_PATHS=warn)
       (claude worker: LANE_CLAUDE_MODEL=<m> LANE_CLAUDE_EFFORT=<e> env override the defaults, opus at high effort)
       (claude worker: LANE_CLAUDE_ADD_DIRS=<a:b> passes each directory as --add-dir, for writes outside the checkout)
       (claude worker: LANE_CLAUDE_CONTINUE=1 makes lane resume continue the lane's conversation, not start a new session)
@@ -83,6 +84,25 @@ EOF
 die() {
   echo "lane: $*" >&2
   exit 2
+}
+
+check_brief_paths() {
+  local repo="$1" checkout="$2" report rc
+  shift 2
+  if report=$("$LANE_BIN_DIR/lane-brief-paths" --repo "$repo" --checkout "$checkout" "$@"); then
+    return 0
+  else
+    rc=$?
+  fi
+  [ "$rc" -eq 3 ] || die "could not scan cited repo paths (rc=$rc)"
+  if [ "${LANE_BRIEF_PATHS:-}" = warn ]; then
+    echo "lane: warning: cited repo paths are missing from $checkout" >&2
+    echo "$report" >&2
+  else
+    die "cited repo paths are missing from $checkout
+$report
+Include the missing paths using the checkout hook's options or seed files, or rewrite the brief or note."
+  fi
 }
 
 # check_api_budget <worker>: a codex worker with CODEX_API_KEY set bills the OpenAI API, not the ChatGPT plan. Markus,
@@ -1640,6 +1660,24 @@ cmd_run() {
       fi
       ;;
   esac
+  set -- "$brief"
+  while IFS= read -r seed; do
+    [ -z "$seed" ] || set -- "$@" "$seed"
+  done <<<"$seed_list"
+  if [ -n "$seed_patch" ]; then
+    local summary entry
+    summary=$(git -C "$worktree" apply --summary --allow-empty --include='*.md' "$seed_patch") ||
+      die "cannot list Markdown files added by $seed_patch"
+    while IFS= read -r entry; do
+      case "$entry" in
+        ' create mode '*)
+          entry=${entry# create mode }
+          set -- "$@" "$worktree/${entry#* }"
+          ;;
+      esac
+    done <<<"$summary"
+  fi
+  check_brief_paths "$repo_root" "$worktree" "$@"
   launch_worker "$name" "$repo_root" "$worktree" "$brief" "$worker" "$base_oid" "$branch" "$no_worktree" false "" \
     "$checkout_mode" "$checkout_base" "$keep_checkout"
 }
@@ -2293,6 +2331,7 @@ cmd_resume() {
     run_checkout_hook "$hook" "$name" "$repo" "$brief" "$note_path" "" "" --verify "$worktree" "$base" ||
       die "checkout hook $hook refused to resume in $worktree (rc=$?)"
   fi
+  [ -z "$note_path" ] || check_brief_paths "$repo" "$worktree" "$note_path"
   if [ "$no_note" = "false" ]; then
     while [ -e "$LANE_HOME/$name.resume-note.consumed-$consumed_number.md" ]; do
       consumed_number=$((consumed_number + 1))

@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Report repo-relative paths cited in text that a lane checkout lacks."""
+
+import argparse
+import os
+import re
+from pathlib import Path
+
+# Split on prose and Markdown delimiters, keeping URL, glob and placeholder
+# characters in each token so a partial match cannot turn into a citation.
+DELIMITERS = re.compile(r"[\s`|]+|\]\(")
+RELATIVE_PATH = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*/(?:[A-Za-z0-9_.-]+)?")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", required=True, type=Path)
+    parser.add_argument("--checkout", required=True, type=Path)
+    parser.add_argument("files", metavar="file", nargs="+", type=Path)
+    args = parser.parse_args()
+
+    seen = set()
+    missing = 0
+    for file in args.files:
+        try:
+            with file.open(encoding="utf-8", errors="surrogateescape") as lines:
+                for number, line in enumerate(lines, 1):
+                    for word in DELIMITERS.split(line):
+                        path = word.lstrip("[(\"'").rstrip("]).,;:!?\"'")
+                        if not RELATIVE_PATH.fullmatch(path) or ".." in path.split("/") or path in seen:
+                            continue
+                        seen.add(path)
+                        if os.path.exists(os.path.join(args.repo, path)) and not os.path.exists(
+                            os.path.join(args.checkout, path)
+                        ):
+                            print(f"MISSING {path}  (cited at {file}:{number})")
+                            missing += 1
+        except OSError as error:
+            parser.exit(2, f"lane-brief-paths: {error}\n")
+    print(f"lane-brief-paths: {len(seen)} candidate paths, {missing} missing, {len(args.files)} files scanned")
+    return 3 if missing else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
