@@ -35,6 +35,11 @@ DEFAULT_READ_DENIALS = (
     ".env", ".codex", ".claude", ".config/gh", ".git-credentials", ".docker", ".npmrc", ".pypirc",
 )
 PROBE_ATTEMPTS = 3
+DENIED = 87  # a headless permission denial ended the turn with no response
+DENIAL_CONTINUES = 3
+DENIAL_PROMPT = ("Your last command was denied: terminal commands run in a sandbox without network, and headless mode "
+                 "cannot approve anything outside it. Do not retry or work around that command; continue the task "
+                 "with local tools and files.\n\n")
 # agy matches command rules by prefix, so these stop the direct forms only; sh -c 'security ...'
 # still reaches the keychain (live check 2026-11-27). Only a separate macOS account closes that.
 KEYCHAIN_COMMANDS = ("security", "/usr/bin/security")
@@ -216,6 +221,11 @@ def run_turn(command, variant, prompt, conversation, session_file):
     if result.get("status") == "SUCCESS" and rc == 0:
         if not initialized or result.get("conversation_id") != conversation:
             raise ValueError("agy success lacks a matching conversation header")
+        # Headless mode cannot prompt, so a command the sandbox cannot run is auto-denied and agy
+        # ends the turn with an empty response while still reporting SUCCESS; the lane then looked
+        # done with no output (anakin-unify, 2026-12-01). Report it so main() continues the turn.
+        if result.get("denied_actions") and not str(result.get("response", "")).strip():
+            return DENIED, conversation
         return 0, conversation
     error = str(result.get("error", ""))
     if quota or QUOTA.search(error):
@@ -244,8 +254,17 @@ def main(resume, prompt):
     wait_limit = max(0, int(os.environ.get("LANE_AGY_CAPACITY_WAIT_S", "1200")))
     delay = 5
     attempt_prompt = "Continue the lane from where you stopped.\n\n" + prompt if conversation else prompt
+    denials = 0
     while True:
         rc, conversation = run_turn(command, variant, attempt_prompt, conversation, session_file)
+        if rc == DENIED:
+            if conversation and denials < DENIAL_CONTINUES:
+                denials += 1
+                print(f"lane-agy: headless mode denied a command and ended the turn; continuing ({denials}/{DENIAL_CONTINUES}).")
+                attempt_prompt = DENIAL_PROMPT + prompt
+                continue
+            print(f"lane-agy: headless denials ended the turn {denials + 1} times (exit {DENIED}). Run lane resume.")
+            return DENIED
         if rc == 86:
             print("lane-agy: Antigravity usage quota exhausted (exit 86). After it resets, run lane resume.")
         if rc != 85:
