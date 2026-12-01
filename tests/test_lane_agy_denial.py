@@ -19,6 +19,13 @@ count = pathlib.Path(os.environ["FAKE_COUNT"])
 n = int(count.read_text()) if count.exists() else 0
 count.write_text(str(n + 1))
 deny = n < int(os.environ["FAKE_DENIALS"])
+lost = n < int(os.environ.get("FAKE_LOST", "0"))
+if lost:
+    print(json.dumps({{"event": "init", "conversation_id": "{CONV}",
+                      "init": {{"model": "gemini-4-neon-xhigh", "permission_mode": "proceed-in-sandbox"}}}}))
+    print(json.dumps({{"event": "result", "result": {{"conversation_id": "{CONV}", "status": "ERROR", "response": "",
+                      "error": "NOT_FOUND (code 404): Requested entity was not found."}}}}))
+    raise SystemExit(1)
 print(json.dumps({{"event": "init", "conversation_id": "{CONV}",
                   "init": {{"model": "gemini-4-neon-xhigh", "permission_mode": "proceed-in-sandbox"}}}}))
 print(json.dumps({{"event": "result", "result": {{"conversation_id": "{CONV}", "status": "SUCCESS",
@@ -68,3 +75,10 @@ def test_main_stops_after_repeated_denials(monkeypatch, tmp_path):
     module, count = load(monkeypatch, tmp_path, denials=9)
     assert module.main("false", "task") == module.DENIED
     assert count.read_text() == str(module.DENIAL_CONTINUES + 1)
+
+
+def test_main_continues_after_backend_not_found(monkeypatch, tmp_path):
+    module, count = load(monkeypatch, tmp_path, denials=0)
+    monkeypatch.setenv("FAKE_LOST", "2")
+    assert module.main("false", "task") == 0
+    assert count.read_text() == "3"

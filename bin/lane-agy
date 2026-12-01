@@ -37,6 +37,7 @@ DEFAULT_READ_DENIALS = (
 PROBE_ATTEMPTS = 3
 DENIED = 87  # a headless permission denial ended the turn with no response
 DENIAL_CONTINUES = 3
+BACKEND_LOST = 88  # agy lost a long turn with NOT_FOUND; the conversation can continue
 DENIAL_PROMPT = ("Your last command was denied: terminal commands run in a sandbox without network, and headless mode "
                  "cannot approve anything outside it. Do not retry or work around that command; continue the task "
                  "with local tools and files.\n\n")
@@ -232,6 +233,11 @@ def run_turn(command, variant, prompt, conversation, session_file):
         return 86, conversation
     if capacity or CAPACITY.search(error):
         return 85, conversation
+    # Long turns have ended on "NOT_FOUND (code 404): Requested entity was not found." while the
+    # conversation itself stays resumable (anakin-speed after 34 min, neon-simplify after 18 min,
+    # 2026-12-01; both resumed). Continue the conversation instead of failing the lane.
+    if conversation and "NOT_FOUND" in error:
+        return BACKEND_LOST, conversation
     if rc == 0:
         raise ValueError("agy exited without a successful result")
     return rc if rc > 0 else 128 - rc, conversation
@@ -254,9 +260,17 @@ def main(resume, prompt):
     wait_limit = max(0, int(os.environ.get("LANE_AGY_CAPACITY_WAIT_S", "1200")))
     delay = 5
     attempt_prompt = "Continue the lane from where you stopped.\n\n" + prompt if conversation else prompt
-    denials = 0
+    denials = backend_losses = 0
     while True:
         rc, conversation = run_turn(command, variant, attempt_prompt, conversation, session_file)
+        if rc == BACKEND_LOST:
+            if backend_losses < DENIAL_CONTINUES:
+                backend_losses += 1
+                print(f"lane-agy: Antigravity lost the turn (NOT_FOUND); continuing the conversation ({backend_losses}/{DENIAL_CONTINUES}).")
+                attempt_prompt = "The previous turn ended on a backend error, not on your work. Continue the task where you stopped.\n\n" + prompt
+                continue
+            print(f"lane-agy: backend NOT_FOUND ended the turn {backend_losses + 1} times (exit 3). Run lane resume.")
+            return 3
         if rc == DENIED:
             if conversation and denials < DENIAL_CONTINUES:
                 denials += 1
