@@ -83,6 +83,12 @@ If a venue/task parameter was tuned until a baseline failed, that failure is the
 - A watchdog kill is runtime invalidity, never capability zero; resume from the last immutable checkpoint, never silently shrink the budget.
 - If fixed wall is part of the construct, label it a treatment variable and match it across arms; otherwise keep it out of capability bands. (`fixed-wall-as-cost-ceiling`.)
 
+### 8b. Model-tagged forecast preregistration (calibration & anti-perplexity)
+- Before launch (strictly before any run output or receipt exists on disk), append one immutable forecast row (in the prereg doc or append-only `prereg_predictions.jsonl`) tagged with:
+  - `sealed_utc`, exact `model_id` (model + effort, e.g. `gemini-4-neon-xhigh`), and `bucket` (`prior_guided | foil_control | anti_perplexity_wildcard`),
+  - exhaustive mutually exclusive outcome probabilities `probs` summing to `1.0` over the primary decision rule (e.g. `beats_ge_delta / null / hurts`), plus point estimate `e_delta` and `ci80`.
+- After results land, score strictly proper **Brier score** and **surprise `-log2 p(realized)` bits** grouped by `model_id` and `bucket` (never edit sealed probabilities post hoc). High-surprise failures identify pretraining-perplexity blind spots and justify reserving ~15–20% of cheap probe campaigns for mechanically RNG-sampled / unvetoed `anti_perplexity_wildcard` arms (still held to the same preflight, SHAM, and audit bar).
+
 ### 9. Effect-target transport
 If the target effect size comes from a different venue/instrument, justify why it transfers to THIS venue's units, or treat the transform as unknown and scope the result to this venue. (`untransported-effect-target`, the most consequential entry.)
 
@@ -104,7 +110,7 @@ Full weight at $18+ component designs (every step fired). At $0 screening probes
 - Steps 9 and 10 → usually N/A, UNLESS the probe sits next to a standing KILL: then step 10 is the most important step (state how the probe's object differs, name the observable that would show it becoming the killed thing).
 - Step 11 → **skip** for $0 local screening probes against an existing referee; keep a single cheap-lane sanity pass only when introducing a new scorer or grading against unverified bands.
 
-Steps 1, 4/4a and 7/7a are load-bearing at EVERY tier: never skip them.
+Steps 1, 4/4a, 7/7a and 8b are load-bearing at EVERY tier: never skip them.
 
 ## Where the depth lives
 
