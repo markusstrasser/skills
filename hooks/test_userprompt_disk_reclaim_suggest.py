@@ -222,3 +222,51 @@ def test_other_repo_with_a_removed_tree_elsewhere_stays_summary_only(tmp_path):
     (tmp_path / "skills/.git").mkdir(parents=True)
     ctx = context(run(tmp_path, free_gb=12, cwd=str(tmp_path / "skills")))
     assert "no existing worktree candidates" not in ctx and "\n" not in ctx
+
+
+def write_flags(tmp_path: Path, age_seconds: float = 0) -> tuple[Path, Path]:
+    idle = tmp_path / "tmp/arena-compat-b1"
+    trash = tmp_path / ".Trash"
+    for p in (idle, trash):
+        p.mkdir(parents=True)
+    rows = [
+        f"trash\t{8 * 1048576}\t0\t{trash}\temptying Trash frees it",
+        f"temp\t{9 * 1048576}\t1\t{idle}\tstranded worktree copy (git registration gone): recover edits before deleting",
+        f"cache\t{1048576}\t14\t{tmp_path / 'gone-cache'}\t",
+    ]
+    path = tmp_path / "flags.tsv"
+    path.write_text("\n".join(rows) + "\n")
+    if age_seconds:
+        stamp = time.time() - age_seconds
+        os.utime(path, (stamp, stamp))
+    return idle, trash
+
+
+def test_flags_outside_worktrees_are_listed_largest_first(tmp_path):
+    # 2026-12-01: the hook showed 0.8 GB of worktrees while /private/tmp held 67 GB.
+    write_suggestions(tmp_path, tmp_path / "ran")
+    idle, trash = write_flags(tmp_path)
+    proc = run(tmp_path, free_gb=12)
+    ctx = context(proc)
+    assert "Outside worktrees" in ctx
+    assert ctx.index(str(idle)) < ctx.index(str(trash))
+    assert "9.0 GB, temp" in ctx and "untouched >= 1 d" in ctx
+    assert "recover edits before deleting" in ctx
+    assert "gone-cache" not in ctx  # removed since the scan
+    assert "2 flagged paths hold 17.0 GB" in json.loads(proc.stdout)["systemMessage"]
+
+
+def test_flag_total_stays_one_line_without_worktree_candidates(tmp_path):
+    write_flags(tmp_path)
+    (tmp_path / "worktree-suggestions.json").write_text(json.dumps({"candidates": []}))
+    ctx = context(run(tmp_path, free_gb=12))
+    assert "2 flagged paths hold 17.0 GB" in ctx and "reclaim flags" in ctx
+    assert "\n" not in ctx
+
+
+def test_stale_or_missing_flags_file_is_loud(tmp_path):
+    write_suggestions(tmp_path, tmp_path / "ran")
+    assert "No reclaim flags file yet" in context(run(tmp_path, free_gb=12))
+    write_flags(tmp_path, age_seconds=3 * 3600)
+    ctx = context(run(tmp_path, free_gb=7, session="s2"))
+    assert "flags file is 3.0 h old" in ctx

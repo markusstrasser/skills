@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """userprompt-disk-reclaim-suggest.py — when the data volume runs low, show the worktree
-reclaim candidates and the exact archive command for each. Advisory only: it runs nothing.
+reclaim candidates and the exact archive command for each, then the largest flagged paths
+outside worktrees (idle temp dirs, Trash, idle caches) from `reclaim flags`. Advisory only:
+it runs nothing.
 
 UserPromptSubmit and SessionStart hook. The low-disk guard
 (`~/dotfiles/scripts/worktree-reap-cron --disk-guard`, every 5 min) writes
 `~/.cache/reclaim/worktree-suggestions.json` from `worktree_gc.py suggest --json` while free
-space is under 20 GB; this hook only reads that file, so it stays fast.
+space is under 20 GB, and `reclaim flags` writes `flags.tsv` at most every 30 min; this hook
+only reads those files, so it stays fast.
 
 Scope and dedupe (2026-10-21): only candidates inside the repo holding the payload `cwd` are
 listed; elsewhere the hook emits the one-line DISK LOW summary. Per session (state under
@@ -173,6 +176,54 @@ def build(free: float, now: float, cwd: str = "") -> tuple[str, str, list[str]]:
     return summary, f"{summary} Largest {min(TOP_N, len(rows))}:\n{body}\n{note}", sig
 
 
+FLAGS = CACHE / "flags.tsv"
+FLAGS_STALE_SECONDS = 2 * 60 * 60
+FLAGS_CMD = "~/dotfiles/scripts/reclaim flags"
+
+
+def flags_block(now: float) -> tuple[str, str]:
+    """(summary suffix, context block) for space outside worktrees, from `reclaim flags`.
+
+    On 2026-12-01 this hook listed 0.8 GB of worktree candidates while /private/tmp held
+    67 GB, Trash 8.4 GB and ~/.cache dirs sat idle for weeks. The disk guard refreshes
+    flags.tsv (kind, KB, idle days, path, note) every 30 min below the threshold.
+    """
+    try:
+        age = now - FLAGS.stat().st_mtime
+        lines = FLAGS.read_text().splitlines()
+    except FileNotFoundError:
+        return "", f"No reclaim flags file yet for temp dirs, Trash and idle caches: run `{FLAGS_CMD}`."
+    except OSError as exc:
+        return "", f"The reclaim flags file is unreadable ({exc}); run `{FLAGS_CMD}`."
+    if age > FLAGS_STALE_SECONDS:
+        return "", (
+            f"The reclaim flags file is {age / 3600:.1f} h old, so the disk guard is not "
+            f"refreshing it; check ~/.cache/reclaim/disk-guard.log and run `{FLAGS_CMD}`."
+        )
+    rows = []
+    for line in lines:
+        parts = line.split("\t")
+        if len(parts) == 5 and parts[1].isdigit() and Path(parts[3]).exists():
+            rows.append(parts)
+    if not rows:
+        return "", ""
+    rows.sort(key=lambda row: int(row[1]), reverse=True)
+    total = sum(int(row[1]) for row in rows) / 1048576
+
+    def line_for(row: list[str]) -> str:
+        kind, kb, days, path, note = row
+        size = f"{int(kb) / 1048576:.1f} GB" if int(kb) else "size shared"
+        idle = f", untouched >= {days} d" if days not in ("", "0") else ""
+        return f"- {size}, {kind}, {_short(path)}{idle}" + (f": {note}" if note else "")
+
+    block = (
+        f"Outside worktrees (`{FLAGS_CMD}`, read-only scan {age / 60:.0f} min old; untouched is "
+        "not proof of disuse, so check the owner before deleting):\n"
+        + "\n".join(line_for(row) for row in rows[:TOP_N])
+    )
+    return f" Outside worktrees, {len(rows)} flagged paths hold {total:.1f} GB (`{FLAGS_CMD}`).", block
+
+
 def _is_harness_frame(prompt: str) -> bool:
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -195,6 +246,12 @@ def main() -> None:
     now = time.time()
     session = str(payload.get("session_id") or "")
     summary, context, sig = build(free, now, str(payload.get("cwd") or ""))
+    flag_summary, flag_context = flags_block(now)
+    summary += flag_summary
+    if sig:  # the full listing for this repo gets the flagged paths too
+        context = f"{context}\n{flag_context}" if flag_context else context
+    else:  # one line elsewhere (operator 2026-10-21): the flag total, not the list
+        context += flag_summary
     state = _load_state(session)
     band = _band(free)
     if sig:
