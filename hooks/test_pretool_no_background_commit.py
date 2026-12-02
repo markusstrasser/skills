@@ -2,14 +2,16 @@
 
 Covers the 2026-07-04 false-positive class: 'git commit' as heredoc/prose DATA
 (a codex brief saying "Do NOT git commit") must not block, while real background
-commits — including chained and after-heredoc — must. Run:
-  uv run --no-project python3 hooks/test_pretool_no_background_commit.py
+commits — including chained and after-heredoc — must. Also covers the 2026-12-02
+path-substring class: `commit` inside a path or argument is not the subcommand.
+Run: uv run python3 -m pytest hooks/test_pretool_no_background_commit.py
 """
 
 import json
 import os
 import subprocess
-import sys
+
+import pytest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pretool-no-background-commit.sh")
 
@@ -39,21 +41,29 @@ CASES = [
     # Command-position anchoring must not re-open the prose/data false positive.
     ("pipe pattern quoted in echo", "echo 'git commit -m x | tail' > n.txt", False, False),
     ("pipe pattern in heredoc", "cat > b.md <<'EOF'\ngit commit -m x | tail\nEOF\n", False, False),
+    # `commit` as a substring of a later word is not the subcommand (arena 2026-12-02:
+    # a lane worktree named codex-seatbot-commit blocked every `git -C <it> log | head`).
+    ("path holds -commit, piped", "git -C .claude/worktrees/codex-seatbot-commit log --oneline | head", False, False),
+    ("path holds -commit, bg", "git -C .claude/worktrees/codex-seatbot-commit status", True, False),
+    ("grep=commit arg", "git log --grep=commit | head", False, False),
+    ("commit.md pathspec", "git show HEAD -- docs/commit.md | head", False, False),
+    ("commit-graph subcommand", "git commit-graph verify | head", False, False),
+    ("commit on next line is not git's", "git status\ncommit -m x | head", False, False),
+    # The subcommand after globals must still block.
+    ("-C path then commit", "git -C /r commit -m x | head", False, True),
+    ("-C commit-named path then commit", "git -C x-commit commit -m y | head", False, True),
+    ("quoted -C path then commit", 'git -C "a b" commit -m y | tail', False, True),
+    ("-c config then commit", "git -c k=v commit -m y | tail", False, True),
+    ("--no-pager then commit", "git --no-pager commit -m y | tail", False, True),
+    ("redirect before commit", "git 2>/dev/null commit -m y | tail", False, True),
+    ("-C path then commit bg", "git -C /r commit -m y", True, True),
+    ("subshell commit bg", "out=$(git -C /r commit -m y)", True, True),
 ]
 
 
-def main() -> None:
-    fails = 0
-    for name, cmd, bg, expect in CASES:
-        payload = json.dumps({"tool_input": {"command": cmd, "run_in_background": bg}})
-        r = subprocess.run(["bash", HOOK], input=payload, capture_output=True, text=True)
-        blocked = r.returncode == 2
-        ok = blocked == expect
-        fails += not ok
-        print(("✓" if ok else "✗"), name, f"(blocked={blocked}, expected={expect})")
-    print("ALL PASS" if not fails else f"{fails} FAILURES")
-    sys.exit(1 if fails else 0)
 
-
-if __name__ == "__main__":
-    main()
+@pytest.mark.parametrize(("name", "cmd", "bg", "expect"), CASES, ids=[c[0] for c in CASES])
+def test_masked_commit_classification(name, cmd, bg, expect):
+    payload = json.dumps({"tool_input": {"command": cmd, "run_in_background": bg}})
+    r = subprocess.run(["bash", HOOK], input=payload, capture_output=True, text=True)
+    assert (r.returncode == 2) == expect, (name, r.returncode, r.stderr)

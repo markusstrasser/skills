@@ -370,6 +370,25 @@ def test_git_noext_skips_redirects_before_subcommand(sandbox, command, expected)
     ) == command
 
 
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        # arena 2026-12-02: a lane worktree named codex-seatbot-commit made the masked-
+        # commit gate block every `git -C <it> log | head`; commit must be the subcommand.
+        ("git -C .claude/worktrees/codex-seatbot-commit log --oneline | head", False),
+        ("git log --grep=commit | head", False),
+        ("git -C .claude/worktrees/codex-seatbot-commit commit -m x | head", True),
+        ("cd /r && git -c k=v commit -m x 2>&1 | tail -3", True),
+    ],
+)
+def test_masked_commit_gate_matches_subcommand_not_path(sandbox, command, blocked):
+    envelope = {"tool_name": "Bash", "tool_input": {"command": command}}
+    disp = run_dispatcher(envelope, sandbox["env"], sandbox["cwd"])
+    assert (disp["exit_code"] == 2) == blocked, disp
+    if blocked:
+        assert "git commit piped into" in disp["block_msg"]
+
+
 def test_git_noext_skips_c_and_generic_git_globals(sandbox):
     command = "git -c color.ui=always --literal-pathspecs diff HEAD"
     envelope = {"tool_name": "Bash", "tool_input": {"command": command}}

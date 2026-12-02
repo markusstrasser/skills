@@ -15,6 +15,18 @@ import sys
 
 from lib_bash_cmd_strip import strip_heredocs
 
+# `git [globals] commit` with commit as the SUBCOMMAND word, not a substring of any
+# later word. The old `git\b[^|;&]*\bcommit\b` matched `-commit` inside a path
+# (`git -C .claude/worktrees/codex-seatbot-commit log | head` was blocked, arena
+# 2026-12-02), as well as `--grep=commit`, `-- docs/commit.md` and `commit-graph`.
+# Globals follow the dispatcher's _git_noext_rewrite_segment rule: -C/-c take the next
+# word, any other dash word stands alone; redirects may sit before the subcommand.
+_WORD = r"""(?:"[^"]*"|'[^']*'|[^\s;|&"'])+"""
+GIT_COMMIT = (
+    rf"git(?:[ \t]+(?:-[Cc][ \t]+{_WORD}|-(?![Cc](?:\s|$)){_WORD}|\d*[<>]&?[ \t]*{_WORD}))*"
+    r"[ \t]+commit(?=\s|$|[;|&)])"
+)
+
 
 def classify(envelope: dict) -> str | None:
     ti = envelope.get("tool_input", {})
@@ -27,7 +39,7 @@ def classify(envelope: dict) -> str | None:
     # A real git commit INVOCATION: git at a command position (start, after ; && || | & or $( ),
     # not a mention of the words inside prose/echo arguments. Not --dry-run.
     if (
-        not re.search(r"(?:^|[;&|]\s*|\$\(\s*)git\b[^|;&\n]*\bcommit\b", cmd, flags=re.M)
+        not re.search(r"(?:^|[;&|]\s*|\$\(\s*)" + GIT_COMMIT, cmd, flags=re.M)
         or "--dry-run" in cmd
     ):
         return None
@@ -48,7 +60,7 @@ def classify(envelope: dict) -> str | None:
     # is caught) but breaks on ; or && (a later `... | tail` on a *chained*
     # command is not this commit's pipe).
     if re.search(
-        r"(?:^|[;\n]|&&|\|\|)\s*git\b[^|;&]*\bcommit\b(?:[^|;&]|&(?!&))*"
+        r"(?:^|[;\n]|&&|\|\|)\s*" + GIT_COMMIT + r"(?:[^|;&]|&(?!&))*"
         r"\|\s*(tail|head|grep|sed|awk|cat|tee|less|more|wc)\b",
         cmd,
     ):
