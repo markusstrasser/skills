@@ -5,7 +5,7 @@ Lessons from the genome-engine bake-off, round 4 (genomics, 2026-11-30 to 12-02)
 ## Casting
 
 - **Split by layer, matched to each model's measured edge.** Neon: deletion, the tool plane and cost (basin escape). Fable: the specification-heavy core, where integrity and question-asking matter most. Astra: evidence and invalidation, plus the red team. Three full designs over the same ground produced three overlapping systems; layer ownership makes the parts composable.
-- **Use Astra as red team before using it as designer.** Its red-team findings in the rivals' code became several shared battery cases. Its own engine ran slower than production.
+- **Use Astra as red team before using it as designer.** It reported reproduced defects in both rivals' code, of the same kinds as several shared battery cases. Its own engine ran slower than production.
 
 ## The judge
 

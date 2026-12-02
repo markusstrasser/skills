@@ -39,7 +39,7 @@ All of these are vendor-run numbers (principle 8). No local eval has compared Fa
     - It stayed on the mini-genome slice through checkpoint 2 and had not run a whole genome when the checkpoint closed.
     - Its checkpoint-2 run alone reported $281.7 subscription-equivalent at `max`.
     - Write the scale target into the brief.
-    - The card's coding curve favours `xhigh` over `max` (Role above). This run did not test `xhigh` on design work, so set `xhigh` for long designer lanes unless a paired run shows `max` earns its cost.
+    - `max` scored below `xhigh` on one vendor coding benchmark only (FrontierCode 2.0, Cognition-run: 45.7 against 49.1, at 3× the cost); most of the card's capability table reports `max` as the headline setting. Operator rule (2026-12-01): where the lane has a clear feedback loop (a battery, a verifier, a diff), faster turns and more experiments beat longer thinking, unless `max` measurably changes ambition or creativity, which is untested. So long designer lanes with a working judge run at `xhigh`.
 
 ## Watch-items (card digest has the sections)
 
