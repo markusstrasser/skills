@@ -39,7 +39,8 @@ Two families carry no PID and get their own rules:
    written by ~/.claude/hooks/session-phases) carry the session-start mtime, so age alone
    would delete a live multi-day session's baseline. They are reaped only when older than
    ``SESSION_MAX_AGE_S`` AND no Claude or Codex transcript for that session id changed in
-   that window. If the transcript scan fails, none are reaped (rule 3). Their readers
+   that window. If the transcript scan fails or finds no live transcript at all, none
+   are reaped (rule 3). Their readers
    (stop-uncommitted-warn.sh, stop-research-gate.sh, sessionend-log.sh) treat a missing file
    as "no baseline" and fall back safely.
 
@@ -88,13 +89,26 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _live_sessions(now: float, roots=TRANSCRIPT_ROOTS, window_s: int = SESSION_MAX_AGE_S):
-    """Session ids whose transcript changed within ``window_s``; None if undecidable."""
+    """Session ids whose transcript changed within ``window_s``; None if undecidable.
+
+    An unreadable tree, or no live transcript at all, is undecidable: the session running
+    this hook always has one, so an empty set means the scan saw nothing it should have.
+    Claude transcripts sit one level down (<project>/<session>.jsonl), so the walk does not
+    descend into session dirs (tool results, subagents).
+    """
     live: set[str] = set()
+
+    def fail(error: OSError) -> None:
+        raise error
+
     try:
         for root in roots:
             if not os.path.isdir(root):
                 continue
-            for dirpath, _dirs, files in os.walk(root):
+            shallow = root.rstrip("/").endswith("/.claude/projects")
+            for dirpath, dirs, files in os.walk(root, onerror=fail):
+                if shallow and dirpath != root:
+                    dirs[:] = []
                 for name in files:
                     match = TRANSCRIPT_ID.search(name)
                     if match is None:
@@ -106,7 +120,7 @@ def _live_sessions(now: float, roots=TRANSCRIPT_ROOTS, window_s: int = SESSION_M
                         continue
     except OSError:
         return None
-    return live
+    return live or None
 
 
 def _throttled(state_dir: str, now: float) -> bool:

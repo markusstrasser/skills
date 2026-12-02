@@ -139,6 +139,7 @@ def test_reaps_session_start_files_of_ended_sessions(tmp_path: Path) -> None:
     old = SESSION_MAX_AGE_S + 600
     # The transcript exists but went quiet more than 24 h ago: the session has ended.
     _transcript(claude, f"-Users-x-proj/{SESSION}.jsonl", age_s=old)
+    _transcript(claude, f"-Users-x-proj/{DIGIT_UUID}.jsonl", age_s=60)  # the running session
     names = [
         f"session-baseline-{SESSION}.txt",
         f"session-baseline-claudemd-{SESSION}.txt",
@@ -175,6 +176,17 @@ def test_keeps_session_start_files_when_liveness_is_undecidable(tmp_path: Path, 
     monkeypatch.setattr(reap_stale_trackers, "_live_sessions", lambda *a, **k: None)
     kept = _write(tmp_path, f"session-baseline-{SESSION}.txt", age_s=SESSION_MAX_AGE_S + 600)
     assert reap(str(tmp_path)) == 0
+    assert kept.exists()
+
+
+def test_keeps_session_start_files_when_no_transcript_is_live(tmp_path: Path) -> None:
+    """An empty or unreadable transcript tree proves nothing: the running session has one."""
+    state, claude = tmp_path / "tmp", tmp_path / "projects"
+    state.mkdir()
+    old = SESSION_MAX_AGE_S + 600
+    _transcript(claude, f"-Users-x-proj/{SESSION}.jsonl", age_s=old)
+    kept = _write(state, f"session-baseline-{SESSION}.txt", age_s=old)
+    assert reap(str(state), transcript_roots=(str(claude), str(tmp_path / "absent"))) == 0
     assert kept.exists()
 
 
