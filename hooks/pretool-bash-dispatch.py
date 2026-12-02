@@ -60,7 +60,7 @@ NATIVE  (zero-edit importable — already .py with a stdin-JSON `main()`):
   pretool-bash-background-ampersand.py, pretool-bg-dispatch-footgun.py,
   pretool-uv-python-guard.py, pretool-genomics-pythonpath-guard.py,
   pretool-arc-agi-agent-cwd-guard.py, pretool-emb-project-guard.py,
-  pretool-bare-modal-guard.py, pretool-cursor-model-guard.py      (8 gates)
+  pretool-bare-modal-guard.py                                     (7 gates)
 
 PORTED  (bash driver + embedded logic transcribed into Python; sidecar .py
   files are imported directly where they already exist):

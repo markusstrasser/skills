@@ -114,10 +114,6 @@
     {
       "type": "command",
       "command": "/Users/alien/Projects/skills/hooks/pretool-plan-protect.sh"
-    },
-    {
-      "type": "command",
-      "command": "python3 /Users/alien/Projects/skills/hooks/pretool-cursor-model-guard.py"
     }
   ]
 }

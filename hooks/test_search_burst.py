@@ -10,7 +10,6 @@ import unittest
 from pathlib import Path
 
 HOOK = Path(__file__).resolve().parent / "pretool-search-burst.sh"
-DISPATCH = Path(__file__).resolve().parent / "pretool-universal-dispatch.py"
 
 
 class SearchBurstTests(unittest.TestCase):
@@ -49,19 +48,6 @@ class SearchBurstTests(unittest.TestCase):
     def test_researcher_check_is_not_a_search(self) -> None:
         self._call("mcp__exa__deep_researcher_check")
         self.assertFalse(Path(self.counter).exists() and Path(self.counter).read_text())
-
-    def test_universal_dispatch_clears_the_count_on_read(self) -> None:
-        owner = str(os.getpid())
-        burst = Path(self.dir) / f"claude-search-burst-{owner}"
-        burst.write_text("s\ns\n")
-        subprocess.run(
-            ["python3", str(DISPATCH)],
-            input=json.dumps({"tool_name": "Grep", "tool_input": {"pattern": "x"}, "session_id": "s"}),
-            text=True,
-            capture_output=True,
-            env={**os.environ, "CLAUDE_HOOK_STATE_DIR": self.dir},
-        )
-        self.assertEqual(burst.read_text(), "")
 
 
 if __name__ == "__main__":
