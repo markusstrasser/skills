@@ -25,7 +25,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from reap_stale_trackers import MIN_AGE_S, maybe_reap, reap  # noqa: E402
+from reap_stale_trackers import (
+    MIN_AGE_S,
+    SESSION_MAX_AGE_S,
+    SNAPSHOT_MAX_AGE_S,
+    maybe_reap,
+    reap,
+)
 
 HOOK = Path(__file__).resolve().parent / "pretool-universal-dispatch.py"
 OLD = MIN_AGE_S + 600  # comfortably past the age floor
@@ -78,6 +84,98 @@ def test_ignores_non_claude_files(tmp_path: Path) -> None:
     bystander = _write(tmp_path, f"unrelated-{_dead_pid()}.txt", age_s=OLD)
     assert reap(str(tmp_path)) == 0
     assert bystander.exists()
+
+
+# A UUID whose last group is all digits. The old PID_SUFFIX read it as a PID and os.kill
+# raised OverflowError, which aborted every scan on this machine from 2026-11-25.
+DIGIT_UUID = "dfaeff2a-d237-4c1d-a428-077044418775"
+SESSION = "0308d907-c2a7-46c6-931b-174e453e7cd7"
+
+
+def test_digit_uuid_tail_neither_crashes_nor_ends_the_scan(tmp_path: Path) -> None:
+    """POSITIVE CONTROL for the 2026-11-25 crash: the old matcher raised OverflowError here."""
+    uuid_file = _write(tmp_path, f"claude-postcompact-{DIGIT_UUID}", age_s=OLD)
+    stale = _write(tmp_path, f"claude-toolcount-{_dead_pid()}", age_s=OLD)
+    assert reap(str(tmp_path), transcript_roots=()) == 1
+    assert uuid_file.exists(), "a UUID tail is not an owner PID; keep it"
+    assert not stale.exists()
+
+
+def test_reaps_old_tool_call_snapshots(tmp_path: Path) -> None:
+    """POSITIVE CONTROL: the PID-only matcher reaped none of these (no PID in the name)."""
+    old = SNAPSHOT_MAX_AGE_S + 60
+    names = [
+        f"claude-bash-snapshot-{SESSION}-toolu_01QeMzvmwS62hfKs3c7GLnrd.txt",
+        f"claude-bash-snapshot-{SESSION}-call_10202686618631372661.txt",
+        f"claude-bash-snapshot-{SESSION}-repl_a046770b-1436-4bd8-94ee-077044418775.txt",
+        f"claude-bash-snapshot-{SESSION}-exec-df9cb410-99c1-49bf-9dc6-186319023815.txt",
+    ]
+    paths = [_write(tmp_path, n, age_s=old) for n in names]
+    counts: dict[str, int] = {}
+    assert reap(str(tmp_path), counts=counts, transcript_roots=()) == 4
+    assert counts == {"tool-call-snapshot": 4}
+    assert not any(p.exists() for p in paths)
+
+
+def test_keeps_tool_call_snapshot_younger_than_two_hours(tmp_path: Path) -> None:
+    """A call can run up to 2 h; its PostToolUse still needs the snapshot."""
+    young = _write(tmp_path, f"claude-bash-snapshot-{SESSION}-toolu_01X.txt", age_s=SNAPSHOT_MAX_AGE_S - 600)
+    assert reap(str(tmp_path), transcript_roots=()) == 0
+    assert young.exists()
+
+
+def _transcript(root: Path, rel: str, *, age_s: float) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}\n", encoding="utf-8")
+    stamp = time.time() - age_s
+    os.utime(path, (stamp, stamp))
+
+
+def test_reaps_session_start_files_of_ended_sessions(tmp_path: Path) -> None:
+    """POSITIVE CONTROL: the claude- prefix filter skipped every session-* file."""
+    state, claude, codex = tmp_path / "tmp", tmp_path / "projects", tmp_path / "sessions"
+    state.mkdir()
+    old = SESSION_MAX_AGE_S + 600
+    # The transcript exists but went quiet more than 24 h ago: the session has ended.
+    _transcript(claude, f"-Users-x-proj/{SESSION}.jsonl", age_s=old)
+    names = [
+        f"session-baseline-{SESSION}.txt",
+        f"session-baseline-claudemd-{SESSION}.txt",
+        f"session-baseline-plans-{SESSION}.txt",
+        f"session-base-sha-{SESSION}.txt",
+        f"session-harness-{SESSION}.txt",
+        f"session-harness-files-{SESSION}.txt",
+    ]
+    paths = [_write(state, n, age_s=old) for n in names]
+    counts: dict[str, int] = {}
+    assert reap(str(state), counts=counts, transcript_roots=(str(claude), str(codex))) == 6
+    assert counts == {"session-start": 6}
+    assert not any(p.exists() for p in paths)
+
+
+def test_keeps_session_start_files_of_live_sessions(tmp_path: Path) -> None:
+    """A multi-day session's baseline is old by mtime; a fresh transcript keeps it."""
+    state, claude, codex = tmp_path / "tmp", tmp_path / "projects", tmp_path / "sessions"
+    state.mkdir()
+    old = SESSION_MAX_AGE_S + 600
+    _transcript(claude, f"-Users-x-proj/{SESSION}.jsonl", age_s=60)
+    _transcript(codex, f"2026/11/20/rollout-2026-11-20T01-02-03-{DIGIT_UUID}.jsonl", age_s=60)
+    live = [_write(state, f"session-baseline-{sid}.txt", age_s=old) for sid in (SESSION, DIGIT_UUID)]
+    young = _write(state, "session-baseline-11111111-2222-3333-4444-555555555555.txt", age_s=3 * 3600)
+    touched = _write(state, "session-touched-11111111-2222-3333-4444-555555555555.txt", age_s=old)
+    assert reap(str(state), transcript_roots=(str(claude), str(codex))) == 0
+    assert all(p.exists() for p in [*live, young, touched])
+
+
+def test_keeps_session_start_files_when_liveness_is_undecidable(tmp_path: Path, monkeypatch) -> None:
+    """Safety rule 3: a failed transcript scan reaps nothing."""
+    import reap_stale_trackers
+
+    monkeypatch.setattr(reap_stale_trackers, "_live_sessions", lambda *a, **k: None)
+    kept = _write(tmp_path, f"session-baseline-{SESSION}.txt", age_s=SESSION_MAX_AGE_S + 600)
+    assert reap(str(tmp_path)) == 0
+    assert kept.exists()
 
 
 def test_throttle_skips_second_scan(tmp_path: Path) -> None:
