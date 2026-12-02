@@ -1,5 +1,15 @@
 # Model Guide Changelog
 
+## 2026-12-02 - Multi-day designer lanes: Neon, Fable 5.2, Astra and Sol
+
+Added "Multi-day designer lane" notes from the genome-engine bake-off round 4 (genomics, 2026-11-30 to 12-02, n=1, directional):
+- `references/models/gemini.md`: Neon's basin-escape strength held over days; three watch-items: headline scope, correctness under ambitious scope, deleting the baseline.
+- `references/models/claude-fable-5-2.md`: integrity and question-asking strength; scale and cost watch-item, with `xhigh` as the default for long designer lanes until a paired run says otherwise.
+- `references/models/gpt-6.2-astra.md`: red team as its strongest role; the shared Codex quota with Sol.
+- `references/models/gpt-6.2-sol.md`: accounting from a recipe; feed it pre-redacted tables, never raw shell history.
+
+New `references/multi-designer-bakeoff.md` collects the process lessons, linked from SKILL.md References. No roster or principle change.
+
 ## 2026-11-29 - Neon-orchestrated Astra hillclimbing & Opus 5.5 task-framing watch-item
 
 Added practitioner-validated and locally corroborated guidance for pairing Gemini 4 Neon as the high-coherence operator-facing orchestrator over `gpt-6.2-astra` (`xhigh`/`max`) workers on measurable objectives (`SKILL.md`, `references/models/gpt-6.2-astra.md`, `references/models/gemini.md`, `references/PROMPTING_GPT.md`): validate the eval and define metrics on Neon first, translate Astra's dense specialized outputs and steer drift through Neon, and explicitly spawn a parallel moonshot Astra thread (*"be unreasonably ambitious and try unorthodox hypotheses"*) when unorthodox leaps are needed since Astra stays conservative by default.

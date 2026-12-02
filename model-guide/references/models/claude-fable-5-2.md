@@ -28,6 +28,19 @@ All of these are vendor-run numbers (principle 8). No local eval has compared Fa
   - Scored **`34.5/40`** (#2 behind GPT-6.2 Astra `max` `35.5`, ahead of Gemini 4 Neon `xhigh` `33.0`) in just 70 dense lines: delivered the sharpest system-level root-cause diagnosis of why the repo was stuck (1-stage micro-units + rare real runs driving proxy growth `21.9 → 71.1 MB` → 10 first-contact bugs across 7 drives while 49,160 tests passed) and showed strong editorial restraint ("a third change did not hold up"), proposing a remote single-container batcher preserving per-stage receipts (zero veto collision) plus continuous full-closure HG002 runs beside landings.
   - **Runtime/quota watch-item:** On a companion deep 6k-LOC subsystem benchmark (`bam_cache`) with local micro-benchmarking, `xhigh` hit the 30-min CLI timeout and then hit Anthropic's 5-hour subscription quota (`429`) on retry. Pass `--timeout 2700` for deep `xhigh` subsystem tasks and budget subscription headroom when launching multiple `xhigh` agents in parallel.
 
+- **Multi-day designer lane (genome-engine bake-off round 4, 2026-11-30 to 12-02; `claude-fable-5-2` at `max` via `lane --worker claude`; n=1 project, directional per Principle 8; process lessons in [multi-designer-bakeoff.md](../multi-designer-bakeoff.md)):**
+  - **Strength: integrity and question-asking over long unattended runs.**
+    - Each question names the evidence, the decision needed and a default action ("What I am doing unless you say otherwise"), so the parent answers in one line.
+    - It disclosed every read outside its fence and one accidental write without being asked, flagged its own suite scores as possibly contaminated, and stamped which code each measurement saw.
+    - It deleted 1,552 dead lines once approved and kept its shipping closure at 18 modules and 4,666 lines (self-reported).
+    - Two of its questions found flaws in the judge rather than its own design. The battery fed a stale stitched annotation file, which was then rebuilt for every designer. A rival's whole-genome timing left out annotation.
+    - After context compaction it re-read its own transcript to correct figures it could no longer see.
+  - **Watch-item: scale and cost.**
+    - It stayed on the mini-genome slice through checkpoint 2 and had not run a whole genome when the checkpoint closed.
+    - Its checkpoint-2 run alone reported $281.7 subscription-equivalent at `max`.
+    - Write the scale target into the brief.
+    - The card's coding curve favours `xhigh` over `max` (Role above). This run did not test `xhigh` on design work, so set `xhigh` for long designer lanes unless a paired run shows `max` earns its cost.
+
 ## Watch-items (card digest has the sections)
 
 - **Long context regressed.** ProgramBench 85.6 vs Opus 5.5 91.2, because it ran out of its 1M context on 68% of tasks; a visible remaining-token counter lifted it to 91.6. Give long single-agent runs compaction or a budget, or use Opus 5.5.

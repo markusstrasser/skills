@@ -64,6 +64,7 @@ Retired 2026-09-25 (operator: allowlists hold the Pareto frontier only): every m
 - Choosing an executor tier (the "Dispatch Economics" section other skills cite): [dispatch-economics.md](references/dispatch-economics.md). Cosigner defaults: [cosigner-defaults.md](references/cosigner-defaults.md).
 - Verified lanes and llmx facts: [transport.md](references/transport.md).
 - Scores: [BENCHMARKS.md](references/BENCHMARKS.md). System-card digests: [Fable 5.2](references/fable-5-2-system-card.md), [Opus 5.5](references/opus-5-5-system-card.md), [Opus 5](references/opus-5-system-card.md), [Sonnet 5](references/sonnet-5-system-card.md).
+- Several models as rival designers over days (casting by layer, a boundary judge, fair timing, quotas): [multi-designer-bakeoff.md](references/multi-designer-bakeoff.md).
 - Checks after output: [validation-checklists.md](references/validation-checklists.md). Sources: [source-notes.md](references/source-notes.md). History: [CHANGELOG](references/CHANGELOG.md).
 
 ## When to Update This Skill
