@@ -21,10 +21,13 @@ from lib_bash_cmd_strip import strip_heredocs
 # 2026-12-02), as well as `--grep=commit`, `-- docs/commit.md` and `commit-graph`.
 # Globals follow the dispatcher's _git_noext_rewrite_segment rule: -C/-c take the next
 # word, any other dash word stands alone; redirects may sit before the subcommand.
-_WORD = r"""(?:"[^"]*"|'[^']*'|[^\s;|&"'])+"""
+# Words may hold quotes, `$( )`, and backslash escapes; `\\<newline>` continues a line.
+_WORD = r"""(?:"[^"]*"|'[^']*'|\$\([^()]*\)|\\.|[^\s;|&"'\\])+"""
+_SEP = r"(?:[ \t]|\\\n)+"
+_VALUED = r"-[Cc]|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env)"
 GIT_COMMIT = (
-    rf"git(?:[ \t]+(?:-[Cc][ \t]+{_WORD}|-(?![Cc](?:\s|$)){_WORD}|\d*[<>]&?[ \t]*{_WORD}))*"
-    r"[ \t]+commit(?=\s|$|[;|&)])"
+    rf"git(?:{_SEP}(?:(?:{_VALUED}){_SEP}{_WORD}|-(?![Cc](?:\s|$)){_WORD}"
+    rf"|\d*[<>]&?[ \t]*{_WORD}))*{_SEP}commit(?=\s|$|[;|&)])"
 )
 
 

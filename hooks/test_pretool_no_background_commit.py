@@ -58,6 +58,11 @@ CASES = [
     ("redirect before commit", "git 2>/dev/null commit -m y | tail", False, True),
     ("-C path then commit bg", "git -C /r commit -m y", True, True),
     ("subshell commit bg", "out=$(git -C /r commit -m y)", True, True),
+    ("-C $( ) path with space then commit", "git -C $(git rev-parse --show-toplevel) commit -m x | tail", False, True),
+    ("--git-dir/--work-tree space values", "git --git-dir /r/.git --work-tree /r commit -m x | tail", False, True),
+    ("backslash-escaped space in -C path", "git -C a\\ b commit -m x | tail", False, True),
+    ("line continuation before commit", "git \\\ncommit -m x | tail", False, True),
+    ("--git-dir= path holding -commit, piped", "git --git-dir=/r/x-commit/.git log | head", False, False),
 ]
 
 
