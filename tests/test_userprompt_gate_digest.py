@@ -18,14 +18,25 @@ def fixture(tmp_path):
     repo = tmp_path / "arena"
     (repo / ".git/refs/heads").mkdir(parents=True)
     (repo / ".git/refs/heads/main").write_text("abc\n")
+    judge = repo / ".claude/worktrees/ratchet"
+    dev = repo / ".claude/worktrees/codex-dev"
     cache = tmp_path / "cache"
     (cache / "ratchet/land/outcomes").mkdir(parents=True)
     rows = [
         # queued, start, end, exit, cwd, cmd, host
-        (NOW - 9000, NOW - 9000, NOW - 9000 + 600, 0, str(repo), "nextest run --workspace --no-fail-fast --run-ignored all", ""),
-        (NOW - 8000, NOW - 8000, NOW - 8000 + 1800, 100, str(repo), "nextest run --workspace --no-fail-fast --run-ignored all", ""),
-        (NOW - 6100, NOW - 6100, NOW - 6100 + 40, 0, str(repo), "nextest run --workspace --no-fail-fast --run-ignored all -E (binary_id(=x::all) & test(=mod::flaky_one)) --no-tests=pass", ""),
-        (NOW - 5000, NOW - 5000, NOW - 5000 + 280, 0, str(repo), "nextest run --workspace --no-fail-fast --run-ignored all", "hetzner:arena-lane-1"),
+        (NOW - 9000, NOW - 9000, NOW - 9000 + 600, 0, str(judge), "nextest run -p arena-env --no-fail-fast --run-ignored all -E package(=arena-env)", ""),
+        (NOW - 8000, NOW - 8000, NOW - 8000 + 1800, 100, str(judge), "nextest run --workspace --no-fail-fast --run-ignored all", ""),
+        (NOW - 6100, NOW - 6100, NOW - 6100 + 40, 0, str(judge), "nextest run --workspace --no-fail-fast --run-ignored all -E (binary_id(=x::all) & test(=mod::flaky_one)) --no-tests=pass", ""),
+        (NOW - 5000, NOW - 5000, NOW - 5000 + 280, 0, str(judge), "nextest run --workspace --no-fail-fast --run-ignored all", "hetzner:arena-judge-1"),
+        # A dev tree's slow cold run and its fix-then-rerun are neither gate cost nor flakes.
+        (NOW - 30000, NOW - 30000, NOW - 30000 + 99999, 0, str(dev), "nextest run --workspace --no-fail-fast --run-ignored all", ""),
+        (NOW - 7000, NOW - 7000, NOW - 7000 + 600, 100, str(dev), "nextest run --workspace --no-fail-fast --run-ignored all", ""),
+        (NOW - 6000, NOW - 6000, NOW - 6000 + 30, 0, str(dev), "nextest run --workspace --no-fail-fast --run-ignored all -E (binary_id(=x::all) & test(=mod::fixed_in_dev))", ""),
+        # A witness the judge runs on every landing is routine, also when it follows a failure.
+        (NOW - 9500, NOW - 9500, NOW - 9500 + 20, 0, str(judge), "nextest run --workspace --no-fail-fast --run-ignored all -E (binary_id(=x::all) & test(=episode::routine_witness))", ""),
+        (NOW - 6050, NOW - 6050, NOW - 6050 + 20, 0, str(judge), "nextest run --workspace --no-fail-fast --run-ignored all -E (binary_id(=x::all) & test(=episode::routine_witness))", ""),
+        # The judge's bisecting module runs are diagnosis, not a gate leg.
+        (NOW - 7900, NOW - 7900, NOW - 7900 + 99999, 100, str(judge), "nextest run -p arena-seat --test all -E test(/^token_config::/) --run-ignored all --no-fail-fast", ""),
         (NOW - 20 * 86400, NOW - 20 * 86400, NOW - 20 * 86400 + 99999, 0, str(repo), "nextest run --workspace", ""),
     ]
     (cache / "cargo-timing.tsv").write_text("".join("\t".join(map(str, r)) + "\n" for r in rows))
@@ -44,7 +55,8 @@ def test_positive_control_three_lines_with_numbers(tmp_path):
     assert "Mac n=2 median 20.0 min (43x) max 30.0 min (64x)" in lines[0]
     assert "Hetzner n=1 median 4.7 min (10x)" in lines[0]
     assert "7000 Rust #[test]" in lines[1] and "+500 vs 7 d ago" in lines[1]
-    assert "1 landings requeued" in lines[2] and "flaky_one x1" in lines[2]
+    assert "1 landings requeued" in lines[2] and "flaky_one x1 (last " in lines[2]
+    assert "fixed_in_dev" not in lines[2] and "routine_witness" not in lines[2]
 
 
 def test_negative_controls_silent(tmp_path):

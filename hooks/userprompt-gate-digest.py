@@ -20,10 +20,15 @@ COUNTS = CACHE / "gate-digest-tests.json"
 BASELINE_S = 28.0  # test step, 337 tests, 2026-10-24 (arena ad7e6566)
 DAY = 86400
 TEST_RE = re.compile(r'test\(=([^)]+)\)')
+# Only the judge's checkout runs a fixed tree between a failure and its rerun; dev and lane
+# trees change code between runs, so their reruns are fixes, not flakes.
+JUDGE = "/.claude/worktrees/ratchet"
 
 
 def gate_rows(now):
-    """Full workspace nextest rows of the last 7 days, plus reruns, from cargo-timing.tsv."""
+    """The judge's planned nextest legs of the last 7 days, plus all nextest rows, from cargo-timing.tsv.
+
+    The Mac leg plans its own packages, so a --workspace filter would only see rare cold runs."""
     full, rows = [], []
     p = CACHE / "cargo-timing.tsv"
     with p.open(errors="replace") as fh:
@@ -41,7 +46,8 @@ def gate_rows(now):
             host = "hetzner" if len(f) > 6 and f[6].startswith("hetzner") else "mac"
             rows.append((start, end, code, f[4], f[5], host))
     for r in rows:
-        if "--workspace" in r[4] and " -E " not in r[4] and "--no-run" not in r[4]:
+        if (r[3].endswith(JUDGE) and "--no-fail-fast" in r[4] and "--no-run" not in r[4]
+                and not TEST_RE.search(r[4]) and "--test all" not in r[4]):
             full.append(r)
     return full, rows
 
@@ -55,7 +61,7 @@ def wall_line(full):
             parts.append(f"{host.capitalize()} n={len(w)} median {med/60:.1f} min ({med/BASELINE_S:.0f}x) max {mx/60:.1f} min ({mx/BASELINE_S:.0f}x)")
         else:
             parts.append(f"{host.capitalize()} n=0")
-    return "Gate (workspace nextest, cargo-timing.tsv, 7 d): " + "; ".join(parts) + f"; baseline {BASELINE_S:.0f} s on 2026-10-24."
+    return "Gate (judge nextest legs, cargo-timing.tsv, 7 d): " + "; ".join(parts) + f"; baseline {BASELINE_S:.0f} s on 2026-10-24."
 
 
 def _count_tests(rev):
@@ -114,13 +120,24 @@ def flake_line(now, rows):
         except (OSError, ValueError):
             continue
     reruns = {}
-    fails = [r for r in rows if r[2] != 0 and " -E " not in r[4]]
+    last = {}
+    fails = [r for r in rows if r[2] != 0 and not TEST_RE.search(r[4]) and r[3].endswith(JUDGE)]
+    def after_failure(s, cwd):
+        return any(f[3] == cwd and 0 <= s - f[1] <= 2 * 3600 for f in fails)
+    # The judge also runs some single tests on every landing (TRAJECTORY_WITNESS); a name seen
+    # without a preceding failure is routine, so its runs after failures are not reruns.
+    routine = {TEST_RE.search(r[4]).group(1).split("::")[-1] for r in rows
+               if TEST_RE.search(r[4]) and r[3].endswith(JUDGE) and not after_failure(r[0], r[3])}
     for s, e, code, cwd, cmd, h in rows:
         m = TEST_RE.search(cmd)
-        if code == 0 and m and any(f[3] == cwd and 0 <= s - f[1] <= 2 * 3600 for f in fails):
+        if m and m.group(1).split("::")[-1] in routine:
+            continue
+        if code == 0 and m and cwd.endswith(JUDGE) and any(f[3] == cwd and 0 <= s - f[1] <= 2 * 3600 for f in fails):
             name = m.group(1).split("::")[-1]
             reruns[name] = reruns.get(name, 0) + 1
-    top = ", ".join(f"{k} x{v}" for k, v in sorted(reruns.items(), key=lambda kv: -kv[1])[:4]) or "none"
+            last[name] = max(last.get(name, 0), s)
+    top = ", ".join(f"{k} x{v} (last {time.strftime('%m-%d', time.localtime(last[k]))})"
+                    for k, v in sorted(reruns.items(), key=lambda kv: -kv[1])[:4]) or "none"
     return f"Flaky (7 d): {requeues} landings requeued after a non-reproducing failure; single-test reruns passing after a failed run: {top}."
 
 
