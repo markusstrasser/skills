@@ -1,5 +1,9 @@
 # Model Guide Changelog
 
+## 2026-12-02 - Lean Fable 5.2 packet-review pattern indexed (`--lean -e high|xhigh`)
+
+Documented `llmx chat --subscription --lean -m claude-fable-5-2 -e high|xhigh -f packet.md` (with optional `--session KEY` for follow-ups) across `model-guide` (`SKILL.md`, `references/models/claude-fable-5-2.md`), `llmx-guide` (`SKILL.md`, `references/bare-lean-dispatch.md`), and `llmx/README.md` as the low-token path for one-shot assumption, seam-design, and verifier-integrity reviews over pre-grounded packets (zero CLI harness/tools prevents `xhigh` from spawning subagents or re-searching repos).
+
 ## 2026-12-02 - SubQ Savant 1.4 & Snap 1.2 wired
 
 Registered SubQ (`-p subq`, `SUBQ_API_KEY_METERED`, `https://api.subq.ai/v1`) in `llmx` (`subq-savant-1.4`, 4M context, $0.10/$0.01 cached/$0.50 per M) and documented `subq-snap-1.2` (384K, $0.04/free on `POST /v1/systemone`) in new `references/models/subq.md`, `SKILL.md`, `references/roster.md`, and `references/transport.md`. Live-probed 2026-12-02: `temperature` is fixed at `1.0`, `reasoning_effort` accepts `minimal`–`max` and rejects `none` (400), and `subq-snap-1.2` rejects `/v1/chat/completions` (400). Standard endpoints retain payloads up to 60 days — keep donor/PHI data off SubQ unless ZDR is enabled.
