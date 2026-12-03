@@ -51,6 +51,18 @@ PROBE_ATTEMPTS = 3
 DENIED = 87  # a headless permission denial ended the turn with no response
 DENIAL_CONTINUES = 3
 BACKEND_LOST = 88  # agy lost a long turn with NOT_FOUND; the conversation can continue
+WAITING = 89  # the turn ended while the worker said it was waiting on a background command
+WAITING_CONTINUES = 6
+# agy runs long commands as background tasks. In headless -p mode nothing wakes the worker when one finishes, so a reply
+# that ends "Waiting for the test run to complete" ends the lane with SUCCESS and no gates run (ge-spans-2b exit 0 and
+# ge-readers-2b, 2026-12-02). Matched on the reply's tail only, so a report that mentions waiting earlier still ends.
+WAITING_TAIL = re.compile(r"\b(?:waiting|wait) (?:for|on|until)\b", re.IGNORECASE)
+HEADLESS_NOTE = ("This run is headless: nothing wakes you after you reply. Wait for each command you start to finish "
+                 "before you reply, and reply only when the task is done or blocked.\n\n")
+WAITING_PROMPT = ("Your last reply ended while you were waiting on a background command, and nothing wakes you in this "
+                  "headless run. Commands started in an ended turn may have stopped with it: check each one now, rerun "
+                  "any that did not finish in the foreground, and wait for its output before you reply. Then continue "
+                  "the task.\n\n")
 DENIAL_PROMPT = ("Your last command was denied: terminal commands run in a sandbox without network, and headless mode "
                  "cannot approve anything outside it. Do not retry or work around that command; continue the task "
                  "with local tools and files.\n\n")
@@ -239,8 +251,11 @@ def run_turn(command, variant, prompt, conversation, session_file):
         # Headless mode cannot prompt, so a command the sandbox cannot run is auto-denied and agy
         # ends the turn with an empty response while still reporting SUCCESS; the lane then looked
         # done with no output (anakin-unify, 2026-12-01). Report it so main() continues the turn.
-        if result.get("denied_actions") and not str(result.get("response", "")).strip():
+        response = str(result.get("response", "")).strip()
+        if result.get("denied_actions") and not response:
             return DENIED, conversation
+        if WAITING_TAIL.search(response[-400:]):
+            return WAITING, conversation
         return 0, conversation
     error = str(result.get("error", ""))
     quota = quota or bool(QUOTA.search(error))
@@ -274,8 +289,9 @@ def main(resume, prompt):
     deadline = None
     wait_limit = max(0, int(os.environ.get("LANE_AGY_CAPACITY_WAIT_S", "1200")))
     delay = 5
+    prompt = HEADLESS_NOTE + prompt
     attempt_prompt = "Continue the lane from where you stopped.\n\n" + prompt if conversation else prompt
-    denials = backend_losses = 0
+    denials = backend_losses = waits = 0
     while True:
         rc, conversation = run_turn(command, variant, attempt_prompt, conversation, session_file)
         if rc == BACKEND_LOST:
@@ -286,6 +302,14 @@ def main(resume, prompt):
                 continue
             print(f"lane-agy: backend NOT_FOUND ended the turn {backend_losses + 1} times (exit 3). Run lane resume.")
             return 3
+        if rc == WAITING:
+            if conversation and waits < WAITING_CONTINUES:
+                waits += 1
+                print(f"lane-agy: the turn ended while the worker waited on a background command; continuing ({waits}/{WAITING_CONTINUES}).")
+                attempt_prompt = WAITING_PROMPT + prompt
+                continue
+            print(f"lane-agy: the worker ended {waits + 1} turns waiting on background commands (exit {WAITING}). Run lane resume.")
+            return WAITING
         if rc == DENIED:
             if conversation and denials < DENIAL_CONTINUES:
                 denials += 1
