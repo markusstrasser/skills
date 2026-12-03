@@ -1,5 +1,9 @@
 # Model Guide Changelog
 
+## 2026-12-02 - SubQ Savant 1.4 & Snap 1.2 wired
+
+Registered SubQ (`-p subq`, `SUBQ_API_KEY_METERED`, `https://api.subq.ai/v1`) in `llmx` (`subq-savant-1.4`, 4M context, $0.10/$0.01 cached/$0.50 per M) and documented `subq-snap-1.2` (384K, $0.04/free on `POST /v1/systemone`) in new `references/models/subq.md`, `SKILL.md`, `references/roster.md`, and `references/transport.md`. Live-probed 2026-12-02: `temperature` is fixed at `1.0`, `reasoning_effort` accepts `minimal`–`max` and rejects `none` (400), and `subq-snap-1.2` rejects `/v1/chat/completions` (400). Standard endpoints retain payloads up to 60 days — keep donor/PHI data off SubQ unless ZDR is enabled.
+
 ## 2026-12-02 - Multi-day designer lanes: Neon, Fable 5.2, Astra and Sol
 
 Added "Multi-day designer lane" notes from the genome-engine bake-off round 4 (genomics, 2026-11-30 to 12-02, n=1, directional):

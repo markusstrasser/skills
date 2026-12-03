@@ -1,6 +1,6 @@
 ---
 name: model-guide
-description: "Choose model and effort: cheapest frontier model that passes the verifier, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.5, GPT-6.2 Sol/Astra, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI). Flags: /llmx-guide."
+description: "Choose model and effort: cheapest frontier model that passes the verifier, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.5, GPT-6.2 Sol/Astra, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI, SubQ Savant/Snap). Flags: /llmx-guide."
 user-invocable: true
 argument-hint: '[task description or model name]'
 effort: low
@@ -42,6 +42,7 @@ Choose a model and effort from the principles below, then read the model's refer
 | DeepSeek V4.1 Flash on LithosAI | Metered bulk and opencode `lane` work where price or wall time beats quality; facts from tools (V4 Pro calibrated badly) | `llmx -p lithosai -m deepseek-flash` (base, $0.15/$0.60) / `deepseek-flash-fast` ($0.25/$1.00) / `deepseek-flash-ultra` ($0.35/$1.40, 429s under concurrency) |
 | [GLM-5.2](references/models/glm-5-2.md) | Opt-in review cosigner and epistemic guardrail; not an extractor | OpenRouter/zai metered, `--axes …,glm` |
 | [kimi-k3](references/models/kimi-k3.md) | Opt-in long-horizon coding probe | `llmx -p kimi` metered; Kimi Code CLI |
+| [SubQ Savant 1.4 / Snap 1.2](references/models/subq.md) | Ultra-long-context cached scout (`subq-savant-1.4`, 4M, $0.10/$0.01 cached/$0.50) & fast multimodal calibrated decision triage (`subq-snap-1.2`, 384K, $0.04/free); **no donor/PHI data without ZDR** (60d retention) | `llmx -p subq` (`subq-savant-1.4`); direct `POST /v1/systemone` (`subq-snap-1.2`); `SUBQ_API_KEY_METERED` |
 
 Older / pinned only: `gemini-3.8-flash` (still llmx's default for `-p google`, vision and batch: pass `-m gemini-4-carbon`), `gemini-4-argon` (superseded by Carbon), `gemini-4-hydrogen` (fast everyday model, registered 2026-11-20, not routed), `gemini-3.1-pro-preview`, `gemini-3.5/3.1-flash-lite` (priced, not routed). llmx refuses `-p deepinfra` (retired 2026-10-26).
 

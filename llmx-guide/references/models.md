@@ -31,6 +31,8 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 | Kimi K3 | `kimi-k3` | $3 / $15 | `-p kimi`, metered; max-thinking server-side; temperature 1.0 |
 | GLM-5.2 | `glm-5.2` | | `-p zai` (OpenRouter); effort `high`/`xhigh` only |
 | Qwen 3.8 27B | `cerebras/qwen-3.8-27b` | $0.99 / $1.49 | `-p cerebras`; `-e none` for minimum latency; 131K context |
+| SubQ Savant 1.4 | `subq-savant-1.4` | $0.10 / $0.50 ($0.01 cached) | `-p subq`, metered (`SUBQ_API_KEY_METERED`); 4M context; temp fixed `1.0`; effort `minimal`…`max` (default `high`, `none` → 400). 60d retention (no donor/PHI without ZDR) |
+| SubQ Snap 1.2 | `subq-snap-1.2` | $0.04 / free | Decisions-only on `POST https://api.subq.ai/v1/systemone` (400 on `/chat/completions`); 384K context; text + images |
 
 ## DeepSeek V4.1 Flash — LithosAI only
 
@@ -84,6 +86,8 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 | Gemini 4 Argon | 1,048,576 | | No prompt-length price tiers |
 | Gemini 3.x | 1,000,000 | 65,536 | Server default output is 8K: pass `--max-tokens 65536` for long outputs |
 | DeepSeek V4.1 Flash (LithosAI) | 1,048,576 | | |
+| SubQ Savant 1.4 | 4,000,000 | | Temp fixed `1.0`; reasoning always on (`minimal`–`max`); cached input 10% ($0.01/M) |
+| SubQ Snap 1.2 | 384,000 | — | `/v1/systemone` structured decisions only (`noul`/choice/score) |
 | Grok 4.7 | 500,000 | | |
 
 Google uses `thinking_config.thinking_level`, not `reasoning_effort`; llmx translates `-e` per provider. Temperature is pinned to 1.0 for Gemini thinking models, Kimi K3 and GLM-5.2.

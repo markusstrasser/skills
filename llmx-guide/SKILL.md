@@ -73,6 +73,7 @@ Metered lanes (no subscription CLI):
 ```bash
 llmx chat -m gemini-4-neon -e high --flex -f ctx.md -o out.md "query"      # effort low|medium|high only
 llmx chat -p lithosai -m deepseek-flash -e high -f ctx.md -o out.md "query"  # -e none turns thinking off
+llmx chat -p subq -e low -f big_ctx.md -o out.md "query"                     # 4M context ($0.10/$0.01 cached/$0.50); effort minimal..max (default high)
 ```
 
 Strips API-key env on Claude/Codex subscription paths. If you see "Credit balance is too low", you hit API-key billing, not local subscription auth.
@@ -121,6 +122,7 @@ Routing table: `critique/lenses/repo-audit-plan-review.md`. Preflight via `model
 13. `--mode agent` implies `--auth subscription` for GPT/Claude. The Antigravity packet transport requires chat mode.
 14. DeepSeek: short tier aliases (`deepseek-flash-fast`) need `-p lithosai` (bare `deepseek-flash` goes to the DeepSeek platform); `-ultra` 429s "at capacity" under concurrent calls, so fan out on base or `-fast`; never send `promptCacheKey` (400). `-p deepinfra` and `deepinfra/…` ids exit 2 (retired 2026-10-26).
 15. Gemini `--max-tokens` caps thinking and visible output together; llmx adds no headroom there. Neon at `xhigh` thinks about 57K tokens even on a 2K-token prompt: at 32000 it returns nothing (exit 5, still billed) and at 65536 the answer is cut at the ceiling. Pass `--max-tokens 65536` and use `-e high` for long answers; keep `xhigh` for short ones.
+16. SubQ (`-p subq`): `subq-savant-1.4` pins `temperature=1.0` and rejects `-e none` (400; llmx clamps temp and rejects `none`). `subq-snap-1.2` returns 400 on `/v1/chat/completions` — call `POST https://api.subq.ai/v1/systemone` directly (`questions` is a dict keyed by id, each with `type` + `instructions`). Standard endpoints retain 60d: no donor/PHI data without ZDR.
 
 `--lite bare` still works; `--subscription --mode chat` is canonical.
 
