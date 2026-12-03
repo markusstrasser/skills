@@ -30,6 +30,19 @@ QUOTA = re.compile(r"quota[_ ](?:has been |is )?(?:reached|exceeded|exhausted)|i
 CAPACITY = re.compile(r'\b(?:http|code|status)[\s":=]+(?:429|503)\b|resource_?exhausted|'
                       r"model_capacity_exhausted|at capacity|overloaded|rate limit", re.IGNORECASE)
 CONVERSATION_ID = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def retryable_error(line: str) -> bool:
+    """Whether agy's AGY_ERROR JSON marks the failure retryable. Antigravity has sent "RESOURCE_EXHAUSTED
+    (code 429): Individual quota reached ... Resets in 123h" marked retryable, and the same account
+    answered two minutes later (two genome-engine lanes, 2026-12-02), so such a 429 is capacity."""
+    _, marker, body = line.partition("AGY_ERROR:")
+    if not marker:
+        return False
+    try:
+        return json.loads(body).get("retryable") is True
+    except (ValueError, AttributeError):
+        return False
 DEFAULT_READ_DENIALS = (
     ".modal.toml", ".config/secrets", ".config/sops", ".ssh", ".aws", ".netrc",
     ".env", ".codex", ".claude", ".config/gh", ".git-credentials", ".docker", ".npmrc", ".pypirc",
@@ -187,7 +200,7 @@ def run_turn(command, variant, prompt, conversation, session_file):
     if conversation:
         args += ["--conversation", conversation]
     result = {}
-    quota = capacity = initialized = False
+    quota = capacity = initialized = retryable = False
     with subprocess.Popen(args, env=consumer_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, errors="replace") as process:
         for line in process.stdout:
@@ -198,6 +211,7 @@ def run_turn(command, variant, prompt, conversation, session_file):
                 # agy also reports API failures on stderr as AGY_ERROR: {...}.
                 quota |= bool(QUOTA.search(line))
                 capacity |= bool(CAPACITY.search(line))
+                retryable |= retryable_error(line)
                 continue
             if not isinstance(event, dict):
                 continue
@@ -229,9 +243,10 @@ def run_turn(command, variant, prompt, conversation, session_file):
             return DENIED, conversation
         return 0, conversation
     error = str(result.get("error", ""))
-    if quota or QUOTA.search(error):
+    quota = quota or bool(QUOTA.search(error))
+    if quota and not retryable:
         return 86, conversation
-    if capacity or CAPACITY.search(error):
+    if quota or capacity or CAPACITY.search(error):
         return 85, conversation
     # Long turns have ended on "NOT_FOUND (code 404): Requested entity was not found." while the
     # conversation itself stays resumable (anakin-speed after 34 min, neon-simplify after 18 min,
