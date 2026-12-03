@@ -29,7 +29,7 @@ if lost:
 print(json.dumps({{"event": "init", "conversation_id": "{CONV}",
                   "init": {{"model": "gemini-4-neon-xhigh", "permission_mode": "proceed-in-sandbox"}}}}))
 print(json.dumps({{"event": "result", "result": {{"conversation_id": "{CONV}", "status": "SUCCESS",
-                  "response": "" if deny else "report written",
+                  "response": os.environ.get("FAKE_DENY_TEXT", "") if deny else "report written",
                   "denied_actions": [{{"action": "command"}}] if deny else []}}}}))
 """
 
@@ -55,6 +55,15 @@ def load(monkeypatch, tmp_path, denials):
 
 def test_denied_turn_is_not_success(monkeypatch, tmp_path):
     module, _ = load(monkeypatch, tmp_path, denials=1)
+    rc, _ = module.run_turn([str(tmp_path / "fake-agy")], "gemini-4-neon-xhigh", "p", "", tmp_path / "s")
+    assert rc == module.DENIED
+
+
+def test_a_denial_cuts_the_turn_even_after_progress_text(monkeypatch, tmp_path):
+    # agy joins a turn's progress replies, so a turn cut by a denial can end on text such as
+    # "running all slow tests in test_scale.py now." (ge-delivery-speed2, 2026-12-02).
+    module, _ = load(monkeypatch, tmp_path, denials=1)
+    monkeypatch.setenv("FAKE_DENY_TEXT", "Updated the plant; running all slow tests in test_scale.py now.")
     rc, _ = module.run_turn([str(tmp_path / "fake-agy")], "gemini-4-neon-xhigh", "p", "", tmp_path / "s")
     assert rc == module.DENIED
 

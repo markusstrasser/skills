@@ -271,10 +271,12 @@ def run_turn(command, variant, prompt, conversation, session_file):
         if not initialized or result.get("conversation_id") != conversation:
             raise ValueError("agy success lacks a matching conversation header")
         # Headless mode cannot prompt, so a command the sandbox cannot run is auto-denied and agy
-        # ends the turn with an empty response while still reporting SUCCESS; the lane then looked
-        # done with no output (anakin-unify, 2026-12-01). Report it so main() continues the turn.
+        # ends the turn while still reporting SUCCESS; the lane then looked done (anakin-unify, empty
+        # response, 2026-12-01). The response is not always empty: agy joins the turn's progress
+        # replies, and ge-delivery-speed2 ended on "running all slow tests in test_scale.py now."
+        # with its gates unrun (2026-12-02). Any denial means the turn was cut; main() continues it.
         response = str(result.get("response", "")).strip()
-        if result.get("denied_actions") and not response:
+        if result.get("denied_actions"):
             return DENIED, conversation
         if WAITING_TAIL.search(response[-400:]):
             return WAITING, conversation
