@@ -84,6 +84,28 @@ def shell_dotdir():
     return _ZDOTDIR[0]
 
 
+UV_CACHE_NAME = ".lane-agy-uv-cache"
+
+
+def sandbox_uv_cache(checkout):
+    """A writable uv cache inside the checkout, hidden from git. bin/lane exports UV_CACHE_DIR=~/.cache/uv, which agy's
+    terminal sandbox cannot write, so every `uv run` in an agy lane failed with EPERM; the worker then asked to run it
+    unsandboxed, headless mode denied that, and the turn ended with the gates unrun (ge-delivery-speed2 and
+    ge-spans-2b, 2026-12-02). The sandbox has no network either, so main() also sets UV_OFFLINE: uv then uses only
+    what the project environment already holds."""
+    cache = checkout / UV_CACHE_NAME
+    cache.mkdir(exist_ok=True)
+    exclude = Path(subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
+                                           cwd=checkout, text=True).strip())
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    text = exclude.read_text() if exclude.exists() else ""
+    entry = f"/{UV_CACHE_NAME}/"
+    if entry not in text.splitlines():
+        with exclude.open("a") as handle:
+            handle.write(("" if not text or text.endswith("\n") else "\n") + entry + "\n")
+    return cache
+
+
 def consumer_env():
     # Same consumer-only gate as llmx/llmx/agy.py. A saved cloud project can bill
     # even when there is no API key in the environment.
@@ -285,6 +307,9 @@ def main(resume, prompt):
     variant, command = worker_command(os.environ["LANE_AGY_MODEL"], effort)
     check_selection(command, variant, effort)
     print(f"lane-agy: selected {variant}")
+    if os.environ.get("LANE_WORKER") == "1":  # bin/lane sets it for every real worker; the unit tests do not
+        os.environ["UV_CACHE_DIR"] = str(sandbox_uv_cache(Path.cwd()))
+        os.environ["UV_OFFLINE"] = "1"
 
     deadline = None
     wait_limit = max(0, int(os.environ.get("LANE_AGY_CAPACITY_WAIT_S", "1200")))
