@@ -190,3 +190,31 @@ These had one incident each:
 - Arms averaged over different sets of games (arc-agi #8); the same-seeds instruction in lever 6 covers part of it.
 
 Measuring a stale worktree (arc-agi #7) is counted with the harness class and has no example of its own. Arc-agi #20 records a check that worked.
+
+## 10. Small-to-large scaling, crossing curves, and proxy limits (2026-12)
+
+Abstract principles grounded in `arena` (`001–088` micro-lab + native `arena-roster/4`), `hutter` (`enwik6→enwik7`), and `evals/experiment_forecast` (`360` trials):
+
+### Capacity-coupled levers invert across scale (`1×` kill → `3×` win)
+- **Incident:** In `arena` memo `086A`, `FF-Proj-Only` trajectory-locked Post-LN actor dropout lost `-5.2 pp` at `1×` compute and flipped to `+4.81 pp (t=+3.37)` OOD at `3×` compute. In `hutter` (`2026-06-13`), adding a 2nd LSTM layer was flat at `enwik6` (`-329 B`) then delivered `-6,588 B` (`20×` super-linear) at `enwik7`.
+- **Principle:** Short runs measure early speed `B`, not asymptotic ceiling `A` (`ScaleRL 2510.13786`; `DataDecide 2504.11393` puts single-point small-scale ranking accuracy at ~80%, i.e., ~1 in 5 invert). Tag every kill `content-coupled` (stays permanently dead) vs `capacity-coupled` (auto-reopens at regime shifts: small→full kit, 1v1→2v2, or `3×` compute). Never kill a `capacity-coupled` arm at `1×` while `slope_log_elo > 0` and policy entropy is alive.
+
+### Toy-sim micro-labs validate mechanisms, never native transfer or throughput ceilings
+- **Incident:** 88 `arena` micro-lab memos (`$7.65` Modal GPU) cleanly proved algebraic traps (`Q^2` `[0,1]` win-prob contract, half-efference bearing inversion, `γ=1.0` anti-stall), yet 0/88 were native-confirmed, and real exact-1 ms AzerothCore on L40S peaked at `1,843 dec/s` (`34%` GPU util, CPU sim + `cat` bound) — not toy-sim `500k dec/s`. Similarly, `LeanRL`/CUDA-graph micro-opts were already on and irrelevant until GPU util binds.
+- **Principle:** Per `2608.11859` §6, environment/data shifts break loss-to-capability proxies. Replace toy sims with an easier slice of the **real engine** (`Hinted Scaling 2611.02270`: small-kit native sim) as Tier 1, tune the Tier-1 baseline harder (small models are more HP-sensitive), collapse past findings into **Bucket 0** (`$0` unit/invariance bugs) + **Bucket 1** (one frozen minimal baseline) + **Bucket 2** (trace-triggered pulls only), and profile the real stack before optimizing throughput.
+
+### Unbundle coupled packages and test realistic jitter before keeping bespoke heads
+- **Incident:** In `arena` memo `088B`, a `2×2` split proved `100.0%` of `079B`'s `-52.0 pp` anti-stall gain came from pure `γ=1.0` and `0.0%` from the bundled `-1.25` timeout penalty (`B4 - B3 = 0.000`). In `088D`, adding `0–200 ms` kick jitter + late fakes showed `Cisek UGM` (`+0.95 pp t=+0.70`) gave no gain over a standard flat GRU given the same explicit temporal cast features. In `088A`, simpler `Gate+Add` tied `4×4` Block Sheaf at `-12%` CPU.
+- **Principle:** Any bundled win or specialized head requires an exact `2×2` unbundling and a matched-feature flat baseline under realistic timing noise before porting to production.
+
+### Drop dead RL health indicators; keep the 4-scalar read-only dossier
+- **Incident:** Literature audit (`CROSSING_CURVES_RL_SCALING_DIGEST.md`: `2609.32819`, `2607.13432` ICML 2026, `2609.36802`, `2508.14818`) confirmed `sRank`, live `FAU` dormancy (`r ≈ 0`), weight norm `||θ||_2` (`r ≈ 0`), standalone `ValEV` (jumps to `1.0` *after* actor collapse), and automated GP/Successive-Halving early-kill switches all fail or hurt ceiling.
+- **Principle:** Emit only 4 read-only scalars post-20% transient (`slope_log_elo`, `critic_health`, `policy_headroom`, and `1×`-only BC→RL `local_redundancy_grad2`); make kill/double calls by human inspection, not curve extrapolators.
+
+### Frontier LLMs prioritize experiments (`Top15 59–76%`), never replace cheap probes
+- **Incident:** `evals/experiment_forecast` (`N=52` clean / `37` clusters, `360` trials across Fable 5.2, Opus 5.5, Astra 6.2, Gemini 4 Neon × `med/xhigh`): scaling reasoning `540×` (`7 → 3,806` tok/item) yielded `0` Brier gain (`0.619–0.643` vs `0.618` LOO climatology) and universal `ci80` under-coverage (`34.6%–48.1%` vs `80%`), while ranking positive winners cleanly (`Top15 59–76%`).
+- **Principle:** Use frontier LLMs to rank which experiments to run first and surface counter-hypotheses; never use LLM confidence or extra reasoning tokens to skip a cheap empirical probe.
+
+### One-shot packet reviews drift from live repo state
+- **Incident:** Running Fable 5.2 `-e high` one-shot (`--lean`, no repo tools) over a Nov 30 summary produced crisp cuts built on stale facts (`bots/` had already dropped `214k → 21k` lines, Dec 2 plays already stamped commits and cut hitches `<1/min`, and `v2.2` had been retired for `arena-roster/4`).
+- **Principle:** Keep strategic/architecture critiques tool-backed against live `HEAD`, or verify every premise directly in current code before acting on a reviewer's prescription.
