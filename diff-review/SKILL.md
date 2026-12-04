@@ -140,6 +140,10 @@ for downstream skills (`/observe audit`, `/critique close`).
 - **Deletion test** — if deleting the module breaks little, it is dead code / over-abstraction.
 - **Tests past the interface** — tests asserting internal state instead of observable behavior.
 
+## Lens discipline: bugs vs zoomed-out design
+
+Reasoning budget is zero-sum. Do not mix open-ended redesign brainstorming into bug-hunt reviews or coding-worker prompts — it pulls tokens away from low-level counterexamples and invites scope creep. When dispatching an ad-hoc reviewer (`gpt-6.2-astra`/`sol`) or closeout auditor that is already reading the code, capture free zoomed-out sightings only via a capped, subordinate read-only trailer: *"Optional (≤3 bullets, zero extra search budget): concrete structural friction, repeated boilerplate, or >3× optimization directly observed while reading."* When you actually want architectural redesign or falsification, run a dedicated `/critique` pass instead.
+
 ## Metric-claim diffs (agent-authored)
 
 When a diff claims a score, speedup or pass-rate gain, flag any same-diff edit to tests, scorers, tolerances, thresholds, fixtures or eval data, and check numeric checks are scale-invariant and cover the whole output (agents game graders unprompted; evidence in [background.md](references/background.md)).

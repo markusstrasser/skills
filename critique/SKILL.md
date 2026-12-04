@@ -43,6 +43,7 @@ Actual diff review always routes to diff-review. For other artifacts, explicit m
 - **Kill / pivot and deletion authority:** On plans and experiment designs, critics evaluate expected value vs alternatives — if expected payoff is near-zero (e.g. predicted 0/N or <1.5×), verdict is `KILL / PIVOT`, not "proceed with caveats." Reviews also flag ceremony, scripts, or indirection that should be deleted or compiled into code, not only controls to add.
 - **Verify before acting:** model agreement and self-reported confidence do not establish truth. Confirm code behavior or external facts at their sources. Fix all confirmed, decision-flipping findings within the authorized scope; give a reason per deferred item. On exploratory `$0` work, drop low-EV checklist polish rather than writing per-point rebuttals. Preserve genuine judgment disagreements for the user.
 - **Migration stance:** default to full caller migration and deletion of old paths. Any retained compatibility boundary needs a live consumer, reason, and removal condition.
+- **Keep bug hunts and architecture separate:** reasoning budget is zero-sum — do not dilute focused bug/diff audits (or coding briefs) with open-ended redesign asks. To harvest free zoomed-out sightings from a reviewer already reading code, append only a capped, subordinate read-only trailer (*≤3 bullets, zero extra search budget, concrete structural friction / boilerplate / >3× speedup directly observed*). Run a dedicated `/critique` pass whenever real design falsification is the goal.
 
 ## Supporting references
 
