@@ -21,7 +21,8 @@ repacking exceeds compute by >2× on a local $0 run, fix the loop before launchi
 ## 1. Preflight: scale rigor to the spend
 
 - **Local $0 dev iterations:** Do **not** generate `preflight.json`, `source.zip`, `registration.md`, `serial-witness.json`, or a new recount script. Run the repo's immutable referee and write 3 lines: hypothesis, referee score vs strongest control, keep/kill — plus one watched episode or cheap-agentic fight story (row 9).
-- **Paid runs (>$5 single OR cumulative campaign spend, or >=3 chained remote runs), multi-hour runs, or promotion claims:** Do not split a campaign into ten $1 runs to bypass preflight. Fill the full block below, run the repo's automated checkpoint/boundary gate on the parent checkpoint before chaining the next run (if the repo lacks a launcher-enforced gate, wire one instead of relying on prose reminders), and run `scripts/preflight_check.py preflight.json --arm-score <k/n>`.
+- **Paid runs (>$5 single OR cumulative campaign spend, or >=3 chained remote runs), multi-hour runs, or promotion claims:** Do not split a campaign into ten $1 runs to bypass preflight. Fill the full block below, run the repo's automated checkpoint/boundary gate on the parent checkpoint before chaining (wire a launcher gate if missing), and run `scripts/preflight_check.py preflight.json --arm-score <k/n>`. Live paid Modal training (`--max-dollars > 0.50`, no `--dry-run`/`--smoke`) is gated by `pretool-circuit-breaker.py` on a fresh (`<48h`) `diag-receipt-latest.json` (`ml-diag-receipt/1`; see `~/.claude/rules/ml-spend-and-playtest.md`).
+- **Lever order, post-run loop & literature hygiene:** Exhaust `$0` / `<$2` **low-level** (obs, action-repr, decoding, proprioception, PO) and **generalist** (anti-forgetting, multi-task, game-theory) levers before scaling spend. Before each campaign, pull from daily `frontier refresh`: `frontier brief --auto . --lenses <lenses>`, `frontier shepard . --project <project>`, and 1 cross-domain `frontier hot --days 7` / adjacent-lens pick. After any paid run finishes (bg wakeup or `schedule`/`Monitor`), run `$0` mech-interp + trace autopsy + dev eval and refresh `diag-receipt-latest.json` before launching the next paid run — never chain paid runs blindly.
 - **Effectiveness > efficiency:** Never spend >20 minutes on <20% speed tweaks, bitwise trajectory parity across trainer refactors, or artifact repacking while the headline referee score is flat. Fix a 5–10× throughput wall or change the learning mechanism.
 
 1. **The thing ran.** A case known to be solvable scores above zero through this exact harness. Every
@@ -125,8 +126,9 @@ the shipped product's metric.
   fresh warm-start whose control is a matched fresh warm-start — never label a weight-only restart
   "continuation".
 - Print per-suite rows beside any pooled number, on the items every arm shares.
+- **Before asking the operator to playtest a bot:** Require on that **exact artifact SHA**: (1) virgin canonical grader receipt (`>=1M` roots), (2) `$0` mech-interp + failure-trace autopsy under deployment decoding, and (3) exhausted `$0`/`<$2` low-level & generalist levers from a fresh `frontier` scan.
 - After any clean, controlled lever result (win or null) on an immutable referee, append one row to
-  `references/effect-ledger.md` so future RL projects inherit what actually worked and at what scale.
+  `references/effect-ledger.md` (check staleness before new campaigns; last updated 2026-12-01 as of 2026-12-06) so future RL projects inherit what worked and at what scale.
 
 ## Where the rest lives
 

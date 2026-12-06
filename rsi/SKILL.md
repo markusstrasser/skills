@@ -44,7 +44,7 @@ When a score is flat or two consecutive probes on one theory miss, **stop retryi
 4. **Stage 3 — Unprimed cross-lab challenger:** After two valid misses or before launching an expensive run that bundles multiple explanations, dispatch **one** independent reviewer with raw receipts, matched good/bad traces, and exact code paths (never feed your favorite hypothesis as a leading question). Ask for *the cheapest test that could change the next action*:
    - Formal math / IS bias / clipping / power / optimization cadence → math-strong model (e.g. Astra `max`).
    - Paradigm shift / representation / objective / search reframing → generalist frontier model (e.g. Opus `max`).
-5. **Stage 4 — Structural lever shift:** When local gradient tweaks are bounded by basin geometry, move up a structural lever: short-horizon counterfactual search (`fork` Q-values), founder/teacher diversity, multi-class/multi-task cross-pollination, credit-assignment horizon, or reward/opponent-pool geometry.
+5. **Stage 4 — Structural lever shift:** When local gradient tweaks are bounded by basin geometry, move up a structural lever: short-horizon counterfactual search (`fork` Q-values), founder/teacher diversity, multi-class/multi-task cross-pollination, credit-assignment horizon, or reward/opponent-pool geometry. Before committing to the pivot, pull fresh outside ideas (`frontier refresh` runs daily, but nothing pulls it into `/rsi` unless invoked): run `frontier brief --auto . --lenses <project-lenses>`, `frontier shepard . --project <project>` (for sleepers and reopened anchors), and 1 cross-domain wildcard (`frontier hot --days 7` or an adjacent non-home lens).
 
 ### 3. Self-Owning Harness Loop (stop needing the operator to rescue you)
 
