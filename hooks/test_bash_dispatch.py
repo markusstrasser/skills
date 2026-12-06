@@ -209,25 +209,118 @@ def test_masked_commit_gate_matches_subcommand_not_path(sandbox, command, blocke
 @pytest.mark.parametrize(
     ("command", "expected_segments"),
     [
+        # Expansions and command substitutions stay opaque even with embedded `;` / `)` / heredocs.
         (
             "printf '%s\\n' ${fallback:-plain;git diff HEAD}",
             ["printf '%s\\n' ${fallback:-plain;git diff HEAD}"],
+        ),
+        (
+            "${x:-a}; git diff",
+            ["${x:-a}", " git diff"],
         ),
         (
             "${outer:-${inner:-a;git diff HEAD}}; git log -1",
             ["${outer:-${inner:-a;git diff HEAD}}", " git log -1"],
         ),
         (
+            "printf %s $(git diff HEAD); git log -1",
+            ["printf %s $(git diff HEAD)", " git log -1"],
+        ),
+        (
+            "printf %s $(printf x # )\n); git diff HEAD",
+            ["printf %s $(printf x # )\n)", " git diff HEAD"],
+        ),
+        (
+            "printf %s $( (printf x)# comment )\n); git diff HEAD",
+            ["printf %s $( (printf x)# comment )\n)", " git diff HEAD"],
+        ),
+        (
             "printf %s $(cat <<'EOF'\n)\nEOF\n); git diff HEAD",
             ["printf %s $(cat <<'EOF'\n)\nEOF\n)", " git diff HEAD"],
         ),
+        (
+            'printf "%s\\n" "$((1 << 2))"; git diff HEAD',
+            ['printf "%s\\n" "$((1 << 2))"', " git diff HEAD"],
+        ),
+        (
+            "printf %s `git diff HEAD`; git log -1",
+            ["printf %s `git diff HEAD`", " git log -1"],
+        ),
+        # Compound operators `;`, `&&`, `||`, `|`, `|&`, standalone `&`, and `\n`.
+        (
+            "cd /repo; git -C /w diff --stat main -- f | grep '^[+-]'",
+            ["cd /repo", " git -C /w diff --stat main -- f ", " grep '^[+-]'"],
+        ),
+        (
+            "true && git diff \"$BASE\" -- \"$FILE\"",
+            ["true ", " git diff \"$BASE\" -- \"$FILE\""],
+        ),
+        (
+            "false || git log -1\ngit show HEAD",
+            ["false ", " git log -1", "git show HEAD"],
+        ),
+        (
+            "echo before; git diff --stat & wait",
+            ["echo before", " git diff --stat ", " wait"],
+        ),
+        (
+            "git diff HEAD & printf '%s\\n' --no-ext-diff",
+            ["git diff HEAD ", " printf '%s\\n' --no-ext-diff"],
+        ),
+        (
+            "sleep 1 & git log -1",
+            ["sleep 1 ", " git log -1"],
+        ),
+        # Redirection operators (`2>&1`, `&>`, `&>>`, `>&2`, `<&0`) stay in-segment; `|&` splits.
         (
             "git diff HEAD 2>&1 | head",
             ["git diff HEAD 2>&1 ", " head"],
         ),
         (
-            "sleep 1 & git log -1",
-            ["sleep 1 ", " git log -1"],
+            "git diff HEAD |& head",
+            ["git diff HEAD ", " head"],
+        ),
+        (
+            "git diff HEAD &>out",
+            ["git diff HEAD &>out"],
+        ),
+        (
+            "git diff HEAD &>>out",
+            ["git diff HEAD &>>out"],
+        ),
+        (
+            "git diff HEAD >&2",
+            ["git diff HEAD >&2"],
+        ),
+        (
+            "git diff HEAD <&0",
+            ["git diff HEAD <&0"],
+        ),
+        # Quoted separators/newlines and backslash continuations do NOT split segments.
+        (
+            'echo "git diff x; y"',
+            ['echo "git diff x; y"'],
+        ),
+        (
+            'git commit -m "a\nrg --no-ext-diff"',
+            ['git commit -m "a\nrg --no-ext-diff"'],
+        ),
+        (
+            "rg x \\\n  --flag",
+            ["rg x \\\n  --flag"],
+        ),
+        # Joined subshell/operator runs still split after `)` on `;` and `&&`.
+        (
+            "( cd /w && echo ok 2>&1 | tail -2 ); git -C /w diff --stat",
+            ["( cd /w ", " echo ok 2>&1 ", " tail -2 )", " git -C /w diff --stat"],
+        ),
+        (
+            "(tail -2)&& git diff",
+            ["(tail -2)", " git diff"],
+        ),
+        (
+            "tail -2 >/dev/null);git log -1",
+            ["tail -2 >/dev/null)", "git log -1"],
         ),
     ],
 )
@@ -237,17 +330,116 @@ def test_shared_shell_scanner_keeps_expansions_and_redirects_opaque(command, exp
 
 
 @pytest.mark.parametrize(
+    ("command", "expected_segments"),
+    [
+        # Quoted heredoc body is opaque; leading-space ` EOF` does NOT terminate `<<'EOF'`.
+        (
+            "git status; cat <<'EOF'\n EOF\ngit diff data;\nEOF\ngit log -1",
+            ["git status", " cat <<'EOF'", "git log -1"],
+        ),
+        # Unquoted heredoc body is opaque through EOF.
+        (
+            "cat > m.txt <<MSG\n( rg foo )\nMSG\nrg bar",
+            ["cat > m.txt <<MSG", "rg bar"],
+        ),
+        # `<<-'EOF'` strips leading tabs (terminates on `\tEOF`), keeping body opaque.
+        (
+            "git status; cat <<-'EOF'\n\tbody;\n\tEOF\ngit show HEAD",
+            ["git status", " cat <<-'EOF'", "git show HEAD"],
+        ),
+        # Non-word heredoc delimiter (`END-DATA`) works cleanly.
+        (
+            "git status; cat <<'END-DATA'\ngit diff data;\nEND-DATA\ngit log -1",
+            ["git status", " cat <<'END-DATA'", "git log -1"],
+        ),
+        # Comments stay opaque until newline; newline starts the next segment.
+        (
+            "tail f # note ; fake\ngit diff",
+            ["tail f # note ; fake", "git diff"],
+        ),
+        (
+            "git status; cat <<'EOF'\ngit diff data; git show data\nEOF\n# git diff comment; git show comment\ngit log -1",
+            ["git status", " cat <<'EOF'", "# git diff comment; git show comment", "git log -1"],
+        ),
+    ],
+)
+def test_shared_shell_scanner_heredoc_and_comment_opacity(command, expected_segments):
+    segments = [seg for seg, _s, _e in _ITER_SHELL_SEGMENTS(command)]
+    assert segments == expected_segments
+
+
+def test_shared_shell_scanner_heredoc_dash_does_not_strip_leading_spaces():
+    """`<<-` strips only leading TABs per POSIX, never spaces; an indented-by-space EOF stays in body."""
+    command = "cat <<-'EOF'\n  EOF\n\tEOF\ngit log -1"
+    segments = [seg for seg, _s, _e in _ITER_SHELL_SEGMENTS(command)]
+    assert segments == ["cat <<-'EOF'", "git log -1"]
+
+
+@pytest.mark.parametrize(
     "command",
     [
         "printf %s ${fallback:-plain;git diff HEAD",
         "printf %s $(git diff HEAD",
         "printf %s `git diff HEAD",
         'echo "$(printf x"; git diff HEAD',
+        'echo "${x:-y"; git diff HEAD',
+        'echo "`printf x"; git diff HEAD',
+        'git diff "unterminated',
+        "git diff >",
     ],
 )
 def test_shared_shell_scanner_raises_on_unbalanced_expansions(command):
     with pytest.raises(ValueError):
         list(_ITER_SHELL_SEGMENTS(command))
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_words"),
+    [
+        (">out git diff HEAD", ["git", "diff", "HEAD"]),
+        ("git 2>/dev/null diff HEAD", ["git", "diff", "HEAD"]),
+        ("git -C /w 2>err diff HEAD", ["git", "-C", "/w", "diff", "HEAD"]),
+        ("{fd}>out git diff HEAD", ["git", "diff", "HEAD"]),
+        ('time GIT_DIR="$PWD/.git" command git -C "/w d" diff 2> "$ERR"',
+         ["time", 'GIT_DIR="$PWD/.git"', "command", "git", "-C", '"/w d"', "diff"]),
+    ],
+)
+def test_shared_shell_syntax_separates_redirects_from_words(command, expected_words):
+    tokens = list(_ITER_SHELL_SYNTAX(command))
+    words = [raw for kind, raw, _s, _e in tokens if kind == "word"]
+    redirects = [raw for kind, raw, _s, _e in tokens if kind == "redirect"]
+    assert words == expected_words
+    assert redirects, f"expected redirect tokens in {command!r}"
+
+
+def test_shared_shell_syntax_tags_subshell_parens_as_structure():
+    tokens = [(kind, raw) for kind, raw, _s, _e in _ITER_SHELL_SYNTAX("( git diff HEAD )")]
+    assert ("structure", "(") in tokens
+    assert ("structure", ")") in tokens
+    assert [raw for kind, raw in tokens if kind == "word"] == ["git", "diff", "HEAD"]
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_cmd_word"),
+    [
+        ('! GIT_DIR="$PWD/.git" git diff "$BASE"', "git"),
+        ('time GIT_DIR="$PWD/.git" git diff "$BASE"', "git"),
+        ("time -p git diff HEAD", "git"),
+        ('command GIT_DIR="$PWD/.git" git diff "$BASE"', "git"),
+        ("command -p git show HEAD", "git"),
+        ('exec GIT_DIR="$PWD/.git" git diff "$BASE"', "git"),
+        ("exec -a git-alias git log -1", "git"),
+        ('time GIT_DIR="$PWD/.git" command git -C "/w d"\tdiff "$BASE"', "git"),
+        ('"git" diff HEAD', '"git"'),
+        (r"g\it d\iff HEAD", r"g\it"),
+        ('git "diff" HEAD', "git"),
+    ],
+)
+def test_shell_command_index_skips_assignments_and_prefix_words(command, expected_cmd_word):
+    words = [(raw, s, e) for kind, raw, s, e in _ITER_SHELL_SYNTAX(command) if kind == "word"]
+    idx = _SHELL_COMMAND_INDEX(words)
+    assert idx is not None and idx < len(words)
+    assert words[idx][0] == expected_cmd_word
 
 
 @pytest.mark.parametrize("option", ["-v", "-V"])
