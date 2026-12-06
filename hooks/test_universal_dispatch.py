@@ -198,8 +198,13 @@ def test_settings_json_is_valid_and_wires_dispatcher():
     settings_path = Path("/Users/alien/.claude/settings.json")
     data = json.loads(settings_path.read_text())
     catchall_blocks = [blk for blk in data.get("hooks", {}).get("PreToolUse", []) if "matcher" not in blk]
-    assert len(catchall_blocks) == 1, catchall_blocks
-    commands = [h["command"] for h in catchall_blocks[0]["hooks"]]
-    assert any("pretool-universal-dispatch.py" in c for c in commands)
-    assert not any("tool-tracker.sh" in c for c in commands)
-    assert not any("pretool-companion-remind.sh" in c for c in commands)
+    assert len(catchall_blocks) >= 1, catchall_blocks
+    commands = [h["command"] for blk in catchall_blocks for h in blk.get("hooks", [])]
+    assert any("pretool-universal-dispatch.py" in c for c in commands), commands
+    assert not any("tool-tracker.sh" in c for c in commands), commands
+    assert not any("pretool-companion-remind.sh" in c for c in commands), commands
+    # Keep catch-all PreToolUse lean: only universal-dispatch + circuit-breaker belong here.
+    assert all(
+        "pretool-universal-dispatch.py" in c or "pretool-circuit-breaker.py" in c
+        for c in commands
+    ), commands

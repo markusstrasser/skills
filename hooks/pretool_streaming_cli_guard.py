@@ -145,7 +145,7 @@ def _command_has_unbounded_stream(words: list[str], bounded: bool) -> bool:
             words = words[1:]
         # Reuse the existing assignment/command/exec/time prefix semantics, including
         # command -v/-V (query only). Quoting here is data for that classifier only.
-        index = _shell._git_noext_command_index(
+        index = _shell._shell_command_index(
             [(shlex.quote(word), 0, 0) for word in words]
         )
         if index is None:

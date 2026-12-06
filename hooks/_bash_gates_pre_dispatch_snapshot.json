@@ -5,15 +5,6 @@
   "hooks": [
     {
       "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-git-noext-inject.sh",
-      "if": "Bash(git*)"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-pyunbuffered-inject.sh"
-    },
-    {
-      "type": "command",
       "command": "/Users/alien/Projects/skills/hooks/pretool-git-add-all-guard.sh",
       "if": "Bash(git*)"
     },
@@ -24,10 +15,6 @@
     {
       "type": "command",
       "command": "/Users/alien/Projects/skills/hooks/pretool-bash-cat-guard.sh"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-noext-nongit-guard.sh"
     },
     {
       "type": "command",
@@ -57,10 +44,6 @@
     {
       "type": "command",
       "command": "python3 /Users/alien/Projects/skills/hooks/pretool-arc-agi-agent-cwd-guard.py"
-    },
-    {
-      "type": "command",
-      "command": "python3 /Users/alien/Projects/skills/hooks/pretool-bare-modal-guard.py"
     },
     {
       "type": "command",

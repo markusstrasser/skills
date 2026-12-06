@@ -29,10 +29,11 @@ below), in the EXACT settings.json order, preserving:
 
 Mutator chaining
 -----------------
-5 of the 28 gates rewrite tool_input.command via the PreToolUse `updatedInput`
-contract: pretool-git-noext-inject.sh, pretool-pyunbuffered-inject.sh,
-pretool-uv-python-guard.py, pretool-arc-agi-agent-cwd-guard.py,
-pretool-emb-project-guard.py, pretool-bare-modal-guard.py. Two of these are
+Several gates rewrite tool_input.command via the PreToolUse `updatedInput`
+contract: pretool-uv-python-guard.py, pretool-arc-agi-agent-cwd-guard.py,
+pretool-emb-project-guard.py (env-layer mutators git-noext-inject,
+pyunbuffered-inject, and bare-modal-guard were retired to agent-zsh-safe.sh
+and ~/.zshenv). Two of these are
 adjacent in settings.json order (uv-python-guard at position 11,
 arc-agi-agent-cwd-guard at position 13) and arc-agi-agent-cwd-guard's OWN
 selftest encodes an explicit assumption that it runs AFTER uv-python-guard's
@@ -59,15 +60,13 @@ Bash-vs-Python port classification (report this table on delivery)
 NATIVE  (zero-edit importable — already .py with a stdin-JSON `main()`):
   pretool-bash-background-ampersand.py, pretool-bg-dispatch-footgun.py,
   pretool-uv-python-guard.py, pretool-genomics-pythonpath-guard.py,
-  pretool-arc-agi-agent-cwd-guard.py, pretool-emb-project-guard.py,
-  pretool-bare-modal-guard.py                                     (7 gates)
+  pretool-arc-agi-agent-cwd-guard.py, pretool-emb-project-guard.py (6 gates)
 
 PORTED  (bash driver + embedded logic transcribed into Python; sidecar .py
   files are imported directly where they already exist):
-  pretool-git-noext-inject.sh, pretool-pyunbuffered-inject.sh,
   pretool-git-add-all-guard.sh, pretool-bash-loop-guard.sh (imports
   pretool_bash_loop_guard), pretool-bash-cat-guard.sh (imports
-  pretool_bash_cat_guard), pretool-noext-nongit-guard.sh,
+  pretool_bash_cat_guard),
   pretool-heavy-load-guard.sh, pretool-no-background-commit.sh (imports
   pretool_no_background_commit), pretool-duckdb-quote-guard.sh,
   ~/.claude/hooks/pretool-modal-cost-guard.sh,
@@ -75,7 +74,7 @@ PORTED  (bash driver + embedded logic transcribed into Python; sidecar .py
   pretool-cost-awareness.sh, pretool-ast-precommit.sh,
   pretool-commit-check.sh (imports commit-check-parse),
   pretool-modal-run-guard.sh, pretool-timeout-modal-guard.sh,
-  pretool-plan-protect.sh                                        (17 gates)
+  pretool-plan-protect.sh                                        (14 gates)
 
 SUBPROCESS-KEPT  (complex bash-native control flow, external sidecar-process
   dependencies, or git-mutating side effects — porting risked drift; kept as
@@ -296,7 +295,8 @@ def make_native_gate(rel_path: str, mod_name: str, base: Path = HOOKS_DIR):
 # stdout/stderr/exit-code shape the original bash script produced.
 # ─────────────────────────────────────────────────────────────────────────
 
-# --- 1. pretool-git-noext-inject.sh (MUTATOR, no if) -----------------------
+# --- Shared shell syntax scanner (used by remote-delete-guard, _simple_commands,
+# and pretool_streaming_cli_guard). -----------------------------------------
 
 
 def _after_heredoc_bodies(command: str, start: int, delimiters: list[tuple[str, bool]]) -> int:
@@ -653,46 +653,6 @@ def _iter_shell_segments(command: str):
     yield command[start:], start, len(command)
 
 
-_SHELL_COMPLEX_COMMAND_WORDS = {
-    "{",
-    "}",
-    "case",
-    "do",
-    "done",
-    "elif",
-    "else",
-    "esac",
-    "fi",
-    "for",
-    "function",
-    "if",
-    "in",
-    "select",
-    "then",
-    "until",
-    "while",
-}
-
-
-def _git_noext_has_complex_shell(command: str) -> bool:
-    """Reject grouped/compound grammar before separators expose nested git words."""
-    command_start = True
-    for kind, raw, _start, _end in _iter_shell_syntax(command):
-        if kind == "structure":
-            return True
-        if kind == "separator":
-            command_start = True
-            continue
-        if kind != "word" or not command_start:
-            continue
-        if raw in {"!", "time", "command", "exec"} or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", raw):
-            continue
-        if raw in _SHELL_COMPLEX_COMMAND_WORDS:
-            return True
-        command_start = False
-    return False
-
-
 def _shlex_unquote_word(raw: str) -> str | None:
     """Normalize one scanner word for classification, never for re-emission.
 
@@ -709,7 +669,7 @@ def _shlex_unquote_word(raw: str) -> str | None:
     return parts[0]
 
 
-def _git_noext_command_index(words: list[tuple[str, int, int]]) -> int | None:
+def _shell_command_index(words: list[tuple[str, int, int]]) -> int | None:
     """Skip assignments plus supported shell prefix words and their options."""
     i = 0
     while i < len(words):
@@ -750,134 +710,9 @@ def _git_noext_command_index(words: list[tuple[str, int, int]]) -> int | None:
     return i
 
 
-def _git_noext_rewrite_segment(segment: str) -> str | None:
-    """Insert safety flags at raw word offsets, preserving every existing byte."""
-    words = [
-        (raw, start, end) for kind, raw, start, end in _iter_shell_syntax(segment) if kind == "word"
-    ]
-    git_index = _git_noext_command_index(words)
-    if (
-        git_index is None
-        or git_index >= len(words)
-        or _shlex_unquote_word(words[git_index][0]) != "git"
-    ):
-        return None
-    i = git_index + 1
-    has_no_pager = False
-    while i < len(words):
-        value = _shlex_unquote_word(words[i][0])
-        if value is None:
-            return None
-        if not value.startswith("-"):
-            break
-        if value == "--":
-            return None
-        has_no_pager = has_no_pager or value == "--no-pager"
-        i += 2 if value in ("-C", "-c") else 1
-    if i >= len(words):
-        return None
-    subcmd = _shlex_unquote_word(words[i][0])
-    subcmd_end = words[i][2]
-    if subcmd not in ("diff", "show", "log"):
-        return None
-    has_no_ext_diff = False
-    for raw, _start, _end in words[i + 1 :]:
-        value = _shlex_unquote_word(raw)
-        if value == "--":
-            break
-        if value == "--no-ext-diff":
-            has_no_ext_diff = True
-            break
-    if has_no_pager and has_no_ext_diff:
-        return None
-
-    insertions: list[tuple[int, str]] = []
-    if not has_no_pager:
-        insertions.append((words[i - 1][2], " --no-pager"))
-    if not has_no_ext_diff:
-        insertions.append((subcmd_end, " --no-ext-diff"))
-    rewritten = segment
-    for offset, text in reversed(insertions):
-        rewritten = rewritten[:offset] + text + rewritten[offset:]
-    return rewritten
-
-
-def _git_noext_inject_verdict(ti: dict) -> tuple[str, str]:
-    cmd = ti.get("command", "") or ""
-    if not cmd:
-        return "pass", ""
-    replacements: list[tuple[int, int, str]] = []
-    try:
-        if _git_noext_has_complex_shell(cmd):
-            return "pass", ""
-        segments = list(_iter_shell_segments(cmd))
-        for segment, start, end in segments:
-            rewritten = _git_noext_rewrite_segment(segment)
-            if rewritten is not None:
-                replacements.append((start, end, rewritten))
-    except ValueError:
-        return "pass", ""
-    if not replacements:
-        return "pass", ""
-    pieces: list[str] = []
-    cursor = 0
-    for start, end, rewritten in replacements:
-        pieces.extend((cmd[cursor:start], rewritten))
-        cursor = end
-    pieces.append(cmd[cursor:])
-    return "mutate", "".join(pieces)
-
-
-def gate_git_noext_inject(raw_payload: str) -> GateResult:
-    try:
-        data = json.loads(raw_payload)
-    except Exception:
-        return GateResult(0, "", "")
-    ti = data.get("tool_input") or {}
-    kind, val = _git_noext_inject_verdict(ti)
-    if kind != "mutate":
-        return GateResult(0, "", "")
-    updated = dict(ti)
-    updated["command"] = val
-    _log_trigger("git-noext-inject", "rewrite", "git diff/show/log", ti.get("command", "") or "")
-    out = json.dumps(
-        {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": updated}}
-    )
-    return GateResult(0, "", out)
-
-
-# --- 2. pretool-pyunbuffered-inject.sh (MUTATOR, no if) --------------------
-
-
-def _pyunbuffered_verdict(ti: dict) -> tuple[str, str]:
-    cmd = ti.get("command", "") or ""
-    if not cmd:
-        return "pass", ""
-    if not ti.get("run_in_background"):
-        return "pass", ""
-    if "PYTHONUNBUFFERED" in cmd or re.search(r"\bpython3?\s+-u\b", cmd):
-        return "pass", ""
-    if not re.search(r"\bpython3?\b", cmd):
-        return "pass", ""
-    return "mutate", "export PYTHONUNBUFFERED=1; " + cmd
-
-
-def gate_pyunbuffered_inject(raw_payload: str) -> GateResult:
-    try:
-        data = json.loads(raw_payload)
-    except Exception:
-        return GateResult(0, "", "")
-    ti = data.get("tool_input") or {}
-    kind, val = _pyunbuffered_verdict(ti)
-    if kind != "mutate":
-        return GateResult(0, "", "")
-    updated = dict(ti)
-    updated["command"] = val
-    _log_trigger("pyunbuffered-inject", "rewrite", "bg python", ti.get("command", "") or "")
-    out = json.dumps(
-        {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": updated}}
-    )
-    return GateResult(0, "", out)
+# --- 1/2. git-noext-inject & pyunbuffered-inject retired 2026-12-06:
+# handled at the shell env layer by agent-zsh-safe.sh (GIT_CONFIG_GLOBAL ->
+# ~/.claude/agent-env.gitconfig without difft, and PYTHONUNBUFFERED=1). -----
 
 
 # --- 2b. bg-buffering-pipe guard (WARNER) ----------------------------------
@@ -972,84 +807,8 @@ def gate_approval_held_guard(raw_payload: str) -> GateResult:
 # --- 5. pretool-bash-cat-guard.sh (BLOCKER, no if) — imports sidecar -------
 
 
-# --- 6. pretool-noext-nongit-guard.sh (BLOCKER, no if) ---------------------
-
-_NONGIT_TOOLS = {
-    "rg",
-    "grep",
-    "egrep",
-    "fgrep",
-    "ag",
-    "ack",
-    "fd",
-    "find",
-    "sed",
-    "awk",
-    "zoekt",
-    "cat",
-    "head",
-    "tail",
-    "wc",
-    "cut",
-    "tr",
-    "sort",
-    "uniq",
-    "ast-grep",
-    "sg",
-}
-_SHELL_RESET = {"|", "||", "&&", ";", "&", "|&", "(", ")", "{", "}"}
-# shlex(punctuation_chars=True) returns a run of adjacent operator characters as ONE token,
-# so `( ... | tail -2 ); git diff --no-ext-diff` yields `);` — a run the set above misses,
-# which carried `tail` into the git segment and blocked git's own flag. A run resets the
-# segment when it holds a separator; a redirection run (`>&` in `2>&1`, `&>`, `>|`) does not.
-_REDIRECTION_RUN = re.compile(r"[<>]{1,3}[&|]?|&>{1,2}|<>")
-
-
-def _is_shell_reset(token: str) -> bool:
-    if token in _SHELL_RESET:
-        return True
-    if not token or any(char not in "();<>|&\n" for char in token):
-        return False
-    if _REDIRECTION_RUN.fullmatch(token):
-        return False
-    return any(char in ";|&()\n" for char in token)
-
-
-def _noext_nongit_hit(cmd: str) -> str | None:
-    try:
-        from lib_bash_cmd_strip import strip_heredocs
-
-        cmd = strip_heredocs(cmd)  # a heredoc body is stdin data, never a command's flags
-    except Exception:  # fallback-ok — a missing stripper must not disable the guard
-        pass
-    # An unquoted newline ends a command, but shlex reads it as whitespace: make it an
-    # operator character instead. A comment's reader consumes the newline that ends it, so
-    # each newline is doubled first; a backslash-newline continuation joins its lines.
-    cmd = cmd.replace("\\\n", " ").replace("\n", "\n\n")
-    try:
-        lex = shlex.shlex(cmd, posix=True, punctuation_chars="();<>|&\n")
-        lex.whitespace = " \t\r"
-        lex.whitespace_split = True
-        toks = list(lex)
-    except ValueError:
-        return None
-    expect_cmd = True
-    seg_nongit = False
-    cur = None
-    for t in toks:
-        if _is_shell_reset(t):
-            expect_cmd, seg_nongit = True, False
-            continue
-        if expect_cmd:
-            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t):
-                continue
-            cur = t.rsplit("/", 1)[-1]
-            seg_nongit = cur in _NONGIT_TOOLS
-            expect_cmd = False
-            continue
-        if t == "--no-ext-diff" and seg_nongit:
-            return cur
-    return None
+# --- 6. pretool-noext-nongit-guard.sh retired 2026-12-06 (paired with
+# git-noext-inject retirement to agent-zsh-safe.sh / agent-env.gitconfig). --
 
 
 # --- 7/8. pretool-bash-background-ampersand.py, pretool-bg-dispatch-footgun.py: NATIVE (below in MANIFEST) ---
@@ -3395,8 +3154,6 @@ MANIFEST: list[dict] = [
     # repos pay ~0.1ms instead of spawning bash.
     {"name": "git-stale-lock", "if": None, "run": gate_git_stale_lock},
     {"name": "secret-path-guard", "if": None, "run": gate_secret_path_guard},
-    {"name": "git-noext-inject", "if": None, "run": gate_git_noext_inject},
-    {"name": "pyunbuffered-inject", "if": None, "run": gate_pyunbuffered_inject},
     {"name": "git-add-all-guard", "if": "Bash(git*)", "run": gate_git_add_all_guard},
     {"name": "approval-held-guard", "if": None, "run": gate_approval_held_guard},
     {
@@ -3440,11 +3197,6 @@ MANIFEST: list[dict] = [
         "name": "emb-project-guard",
         "if": None,
         "run": make_native_gate("pretool-emb-project-guard.py", "pretool_emb_project_guard"),
-    },
-    {
-        "name": "bare-modal-guard",
-        "if": None,
-        "run": make_native_gate("pretool-bare-modal-guard.py", "pretool_bare_modal_guard"),
     },
     {"name": "modal-cost-guard", "if": None, "run": gate_modal_cost_guard},
     {"name": "modal-script-audit", "if": None, "run": gate_modal_script_audit},
@@ -3526,10 +3278,7 @@ def _classify(result: GateResult) -> tuple[str, str | dict]:
 
 _SELF_LOGGING_GATES = frozenset(
     {
-        "git-noext-inject",
-        "pyunbuffered-inject",
         "git-add-all-guard",
-        "noext-nongit-guard",
         "no-background-commit",
         "commit-check",
         "git-stash-guard",
