@@ -130,7 +130,12 @@ class ObserveGatesTest(unittest.TestCase):
         import scan_tool_failures as stf
 
         self.assertEqual(stf.invoker_kind('{"command":"launchctl list"}', "claude"), "harness")
+        self.assertEqual(stf.invoker_kind('{"command":"launchctl list"}', "agy"), "harness")
         self.assertEqual(stf.invoker_kind('{"command":"python3 foo.py"}', "claude"), "interactive_agent")
+        self.assertEqual(stf.invoker_kind('{"command":"python3 foo.py"}', "codex"), "interactive_agent")
+        self.assertEqual(stf.invoker_kind('{"command":"python3 foo.py"}', "agy"), "interactive_agent")
+        self.assertEqual(stf.invoker_kind('{"command":"python3 foo.py"}', "cursor"), "unknown")
+        self.assertEqual(stf.invoker_kind('{"command":"python3 foo.py"}', None), "unknown")
 
 
 if __name__ == "__main__":

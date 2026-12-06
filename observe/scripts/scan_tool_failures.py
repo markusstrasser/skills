@@ -88,7 +88,7 @@ def invoker_kind(args_json: str | None, vendor: str | None) -> str:
     blob = args_json or ""
     if _LAUNCHD_MARKERS.search(blob):
         return "harness"
-    if vendor in ("claude", "codex", "cursor"):
+    if vendor in ("claude", "codex", "agy"):
         return "interactive_agent"
     return "unknown"
 

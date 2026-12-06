@@ -44,6 +44,15 @@ PROJECT_MAP = {
 # Content patterns to strip
 BASE64_PATTERN = re.compile(r"[A-Za-z0-9+/]{100,}={0,2}")
 
+# Harness/CLI XML wrappers emitted as `type: "user"` entries — never human corrections.
+_SYSTEM_USER_PREFIXES = (
+    "<system-reminder>",
+    "<local-command-caveat>",
+    "<local-command-stdout>",
+    "<command-name>",
+    "<task-notification>",
+)
+
 # Module-level fidelity flag (set by --full)
 FULL_MODE = False
 
@@ -213,6 +222,44 @@ def extract_tool_result(obj: dict) -> str | None:
     return "\n".join(results) if results else None
 
 
+def _is_repl_mirror_assistant(content) -> bool:
+    """True for Claude Code Mode synthetic inner-call mirrors (`tool_use.id` starts with `repl_`)."""
+    if not isinstance(content, list):
+        return False
+    has_repl_tool = False
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        btype = block.get("type")
+        if btype == "thinking":
+            continue
+        if btype == "text" and block.get("text", "").strip():
+            return False
+        if btype == "tool_use":
+            if not str(block.get("id", "")).startswith("repl_"):
+                return False
+            has_repl_tool = True
+    return has_repl_tool
+
+
+def _is_repl_mirror_user(content) -> bool:
+    """True for Claude Code Mode synthetic inner-call tool_result mirrors (`tool_use_id` starts with `repl_`)."""
+    if not isinstance(content, list):
+        return False
+    has_repl_result = False
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        btype = block.get("type")
+        if btype == "text" and block.get("text", "").strip():
+            return False
+        if btype == "tool_result":
+            if not str(block.get("tool_use_id", "")).startswith("repl_"):
+                return False
+            has_repl_result = True
+    return has_repl_result
+
+
 def process_transcript(path: Path) -> dict:
     """Process a single JSONL transcript into structured data."""
     messages = []
@@ -223,6 +270,28 @@ def process_transcript(path: Path) -> dict:
     start_time = None
     end_time = None
     last_role = None  # Track for correction detection
+    repl_mirrors_collapsed = 0
+    pending_repl_calls = 0
+    pending_repl_errors = 0
+    pending_repl_tools: dict[str, int] = {}
+
+    def _flush_repl_mirrors() -> None:
+        nonlocal pending_repl_calls, pending_repl_errors, pending_repl_tools
+        if pending_repl_calls == 0 and pending_repl_errors == 0:
+            return
+        counts = ", ".join(
+            f"{name}×{cnt}"
+            for name, cnt in sorted(pending_repl_tools.items(), key=lambda kv: (-kv[1], kv[0]))
+        )
+        detail = counts or f"{pending_repl_calls} calls"
+        err_note = f", {pending_repl_errors} errors" if pending_repl_errors else ""
+        messages.append({
+            "role": "repl_mirror",
+            "text": f"[collapsed {pending_repl_calls} synthetic repl_* mirror call(s): {detail}{err_note}]",
+        })
+        pending_repl_calls = 0
+        pending_repl_errors = 0
+        pending_repl_tools = {}
 
     with open(path) as f:
         for line in f:
@@ -244,28 +313,45 @@ def process_transcript(path: Path) -> dict:
 
             if msg_type == "user":
                 content = obj.get("message", {}).get("content", "")
+                if _is_repl_mirror_user(content):
+                    for block in content:
+                        if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"):
+                            pending_repl_errors += 1
+                    continue
+
+                _flush_repl_mirrors()
                 ulimit = _user_limit()
+                human_text_parts: list[str] = []
                 if isinstance(content, str):
                     text = truncate_large_content(content, ulimit)
+                    human_text_parts.append(content)
                 elif isinstance(content, list):
                     parts = []
                     for block in content:
                         if isinstance(block, dict) and block.get("type") == "text":
-                            parts.append(truncate_large_content(block.get("text", ""), ulimit))
+                            raw_block_text = block.get("text", "")
+                            human_text_parts.append(raw_block_text)
+                            parts.append(truncate_large_content(raw_block_text, ulimit))
                         elif isinstance(block, dict) and block.get("type") == "tool_result":
                             parts.append("[tool_result]")
                     text = "\n".join(parts)
                 else:
-                    text = str(content)[:500]
+                    raw_str = str(content)
+                    text = raw_str[:500]
+                    human_text_parts.append(raw_str)
 
                 entry = {"role": "user", "text": text}
 
-                # In full mode, flag likely corrections (user message after assistant tool use)
-                if FULL_MODE and last_role == "assistant":
-                    # Check if this looks like a correction (short, directive)
-                    stripped = text.strip()
-                    if stripped and len(stripped) < 500 and not stripped.startswith("<system-reminder>"):
-                        entry["likely_correction"] = True
+                # Compute likely_correction ONLY from real human text blocks — never
+                # from `[tool_result]`-only turns or harness/CLI wrapper messages.
+                human_stripped = "\n".join(p.strip() for p in human_text_parts if p.strip()).strip()
+                is_human_turn = (
+                    bool(human_stripped)
+                    and not obj.get("isMeta")
+                    and not human_stripped.startswith(_SYSTEM_USER_PREFIXES)
+                )
+                if FULL_MODE and last_role == "assistant" and is_human_turn and len(human_stripped) < 500:
+                    entry["likely_correction"] = True
 
                 # In full mode, extract tool error results
                 tool_result = extract_tool_result(obj)
@@ -273,15 +359,28 @@ def process_transcript(path: Path) -> dict:
                     entry["tool_results"] = tool_result
 
                 messages.append(entry)
-                last_role = "user"
+                if is_human_turn:
+                    last_role = "user"
 
             elif msg_type == "assistant":
                 msg = obj.get("message", {})
                 content = msg.get("content", [])
                 usage = msg.get("usage", {})
 
+                if _is_repl_mirror_assistant(content):
+                    for block in content:
+                        if isinstance(block, dict) and block.get("type") == "tool_use":
+                            tname = block.get("name", "unknown")
+                            pending_repl_tools[tname] = pending_repl_tools.get(tname, 0) + 1
+                            pending_repl_calls += 1
+                            repl_mirrors_collapsed += 1
+                    continue
+
+                _flush_repl_mirrors()
                 if not model:
-                    model = msg.get("model")
+                    cand_model = msg.get("model")
+                    if cand_model and cand_model != "<synthetic>":
+                        model = cand_model
 
                 total_input_tokens += usage.get("input_tokens", 0)
                 total_input_tokens += usage.get("cache_read_input_tokens", 0)
@@ -309,6 +408,8 @@ def process_transcript(path: Path) -> dict:
                 messages.append(entry)
                 last_role = "assistant"
 
+    _flush_repl_mirrors()
+
     return {
         "session_id": session_id,
         "model": model,
@@ -317,6 +418,7 @@ def process_transcript(path: Path) -> dict:
         "total_input_tokens": total_input_tokens,
         "total_output_tokens": total_output_tokens,
         "message_count": len(messages),
+        "repl_mirrors_collapsed": repl_mirrors_collapsed,
         "messages": messages,
     }
 
@@ -348,6 +450,8 @@ def format_markdown(sessions: list[dict], project: str) -> str:
         lines.append(f"- Time: {sess.get('start_time', '?')} → {sess.get('end_time', '?')}")
         lines.append(f"- Tokens: {sess['total_input_tokens']:,} in / {sess['total_output_tokens']:,} out")
         lines.append(f"- Messages: {sess['message_count']}")
+        if sess.get("repl_mirrors_collapsed"):
+            lines.append(f"- REPL mirrors collapsed: {sess['repl_mirrors_collapsed']}")
         lines.append("")
 
         for msg in sess["messages"]:
