@@ -24,5 +24,6 @@
 - Mid-conversation `role:"system"` messages supported immediately after a user turn — use for permission/budget/environment updates without rebuilding the prompt.
 - No non-default `temperature`/`top_p`/`top_k` (400 on 4.7+); no assistant prefill; min cacheable prompt 1,024 tokens.
 - Put long documents first and the query/instructions last.
+- **Watch-item (`--lean` no-tools preamble, 2026-12-06):** Under `llmx chat --subscription --lean -m claude-opus-5 -e xhigh` (used when Opus 5.5's biology classifier false-positives on benign genetics), `claude-opus-5` printed a bare `ls -la` shell snippet as plain text and exited `rc=0` in 8s until given an explicit no-tools preamble (*"You have NO shell/filesystem tools; all files are attached inline below; do NOT emit bash commands"*), after which it produced full 47–71 KB audits cleanly. Always validate `--lean` outputs by content, never `rc` alone.
 
 Full guide: `references/PROMPTING_CLAUDE.md`.

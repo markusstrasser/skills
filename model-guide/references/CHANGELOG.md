@@ -1,5 +1,12 @@
 # Model Guide Changelog
 
+## 2026-12-06 - Cross-lab design falsification (`gpt-6.2-astra -e high`), Opus 5.5 bio-classifier false positives, and Opus 5 `--lean` preamble
+
+Added directional single-project workload notes from the `genome-engine` 34-audit sweep and greenfield design review (n=1 repo per Principle 8; no roster or principle changes):
+- `references/models/claude-opus-5-5.md`: Recorded `13/14` (`92.9%`) live-confirmed P0 audit precision (`1/14` refuted live, proving live repro remains mandatory), benign human-genetics false positives on the dual-use biology classifier (requiring exact-id reroute to `claude-opus-5`), and intra-lab groupthink / Second-System drift when all design/review passes stayed Anthropic-only.
+- `references/models/claude-opus-5.md`: Recorded the `--lean` watch-item — without an explicit no-tools preamble, `claude-opus-5 --lean` printed `ls -la` as text and exited `rc=0` in 8s; adding the preamble restored full 47–71 KB output cleanly.
+- `references/models/gpt-6.2-astra.md`: Recorded `-e high` (`codex-cli --subscription`, `1m37s–2m24s`/call) as an exceptionally fast cross-lab spec falsifier — catching 10+ mathematical, SQL, and biological errors inside Anthropic-authored design specs (3 immediately reproduced live in DuckDB) and cutting Second-System over-engineering.
+
 ## 2026-12-02 - Lean Fable 5.2 packet-review pattern indexed (`--lean -e high|xhigh`)
 
 Documented `llmx chat --subscription --lean -m claude-fable-5-2 -e high|xhigh -f packet.md` (with optional `--session KEY` for follow-ups) across `model-guide` (`SKILL.md`, `references/models/claude-fable-5-2.md`), `llmx-guide` (`SKILL.md`, `references/bare-lean-dispatch.md`), and `llmx/README.md` as the low-token path for one-shot assumption, seam-design, and verifier-integrity reviews over pre-grounded packets (zero CLI harness/tools prevents `xhigh` from spawning subagents or re-searching repos).
