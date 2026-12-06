@@ -21,8 +21,7 @@ priority order — every source capped by the model window when known:
    modelSettings.<model>.autoCompactWindow (what /autocompact writes since CC
    2.1.288) replaces the top-level key for that model; "auto" means unset.
 3. The binary's own default, derived from the model window teed by
-   statusline.sh to /tmp/claude-ctxpct-<sid> ("pct|tokens|window", the same
-   source posttool-context-checkpoint-advisory.sh reads): on a 1M window the
+   statusline.sh to /tmp/claude-ctxpct-<sid> ("pct|tokens|window"): on a 1M window the
    UNCONFIGURED binary auto-compacts at ~475K — i.e. an effective 500K
    window (measured: 12 native compactions at 462-530K, genomics be0657a9,
    CC 2.1.201, fable-5[1m], no env/settings lever set). So: min(window,
