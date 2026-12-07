@@ -281,3 +281,359 @@ def test_warning_only_requires_strict_to_fail(tmp_path, capsys, embedded):
     for flags, status in (([], 0), (["--strict"], 1)):
         assert pc.main([*args, *flags]) == status
         assert "! [DIAGNOSTIC-WARN] RL_PROXY_UNCALIBRATED" in capsys.readouterr().out
+
+
+# ── Data-vs-Compute Confounder Gate (`--check-data-confounders` & `data_audit`) ─
+
+
+def _clean_data_audit() -> dict:
+    return {
+        "teacher_ceilings": {"warrior_mri": "14/17", "mage_champion": "24/32"},
+        "target_eval_bars": {"warrior_mri": "10/17", "mage_champion": "16/32"},
+        "stream_stomp_frac": 0.12,
+        "stream_cells": [
+            {"name": "warrior", "win_rate": 0.52, "weight": 0.5},
+            {"name": "warrior_vs_rogue", "win_rate": 0.44, "weight": 0.4},
+            {"name": "warrior_vs_mage", "win_rate": 0.96, "weight": 0.1},
+        ],
+        "feature_support": {
+            "cast_spell_density": {"density": 0.18, "min_density": 0.01, "lever": "EntityTransformer"},
+        },
+        "action_support": {
+            "ground_target": {"offered_wakes": 240, "executed": 42, "reachable": True},
+            "pet_button": {"offered_wakes": 180, "executed": 35, "reachable": True},
+        },
+        "prior_anchor": {
+            "active": True,
+            "anchor_cell_wr": {"wvr": 0.46, "wvw": 0.50},
+            "online_cell_wr": {"wvr": 0.51, "wvw": 0.54},
+            "has_ema_or_self_distill_control": False,
+        },
+        "verdict_claim": "KILL",
+        "lever_class": "capacity_coupled",
+        "compute_audit": {
+            "matched_nondegenerate_samples": True,
+            "effective_samples_arm": 100000,
+            "effective_samples_ctrl": 95000,
+            "single_truncated_cutoff": False,
+            "learning_curve_slope": -0.002,
+        },
+        "regime_validity": "REGIME_BOUND",
+        "graveyard_entries": [
+            {"id": "hlgauss_v1", "regime_validity": "REGIME_BOUND"},
+            {"id": "signed_stall_reward", "regime_validity": "MECHANISTIC"},
+        ],
+    }
+
+
+def test_data_confounders_clean_negative_control_passes(tmp_path, capsys):
+    p = tmp_path / "data_clean.json"
+    p.write_text(json.dumps(_clean_data_audit()))
+    assert pc.main(["--check-data-confounders", str(p), "--strict"]) == 0
+    assert "✓ data_audit clean" in capsys.readouterr().out
+
+    # Also passes when embedded inside preflight.json
+    pf = block(tmp_path)
+    pf.write_text(json.dumps(json.loads(pf.read_text()) | {"data_audit": _clean_data_audit()}))
+    assert pc.main([str(pf), "--arm-score", "500/640", "--strict"]) == 0
+
+
+def test_data_confounders_catches_arena_dec7_full_suite(tmp_path, capsys):
+    # Positive control reproducing real verified Dec 7 Arena confounders (incl. 8,091 offered / 0 executed ground wakes).
+    confounded = {
+        "teacher_ceilings": {"warrior_teacher_v2_mri": "3/17", "mage_champion": "0/32"},
+        "target_eval_bars": {"warrior_teacher_v2_mri": "8/17", "mage_champion": "16/32"},
+        "stream_stomp_frac": 0.37,
+        "feature_support": {
+            "cast_spell_density": {"density": 0.0008, "lever": "EntityTransformer"},
+        },
+        "action_support": {
+            "ground_target": {"offered_wakes": 8091, "executed": 0, "reachable": True},
+            "withheld_pet": {"offered_wakes": 0, "reachable": False, "lever": "duel_withheld"},
+        },
+        "manipulation_check": {"name": "rare_event_split", "fired_count": 0, "reach_rate": 0.0},
+        "prior_anchor": {
+            "kl_coef": 0.02,
+            "anchor_cell_wr": {"wvr": 0.266},
+            "online_cell_wr": {"wvr": 0.50},
+            "has_ema_or_self_distill_control": False,
+        },
+        "verdict_claim": "KILL",
+        "lever_class": "capacity_coupled",
+        "compute_audit": {
+            "matched_nondegenerate_samples": False,
+            "effective_samples_arm": 12000,
+            "effective_samples_ctrl": 30000,
+            "single_truncated_cutoff": True,
+            "learning_curve_slope": 0.015,
+        },
+        "graveyard_entries": [
+            {"id": "3b-kl02"},
+            {"id": "3c-lam98", "regime_validity": "BOGUS_TAG"},
+        ],
+    }
+    p = tmp_path / "data_bad.json"
+    p.write_text(json.dumps(confounded))
+    assert pc.main(["--check-data-confounders", str(p)]) == 1
+    out = capsys.readouterr().out
+    for code in (
+        "DATA_TEACHER_CEILING_BELOW_BAR",
+        "DATA_STREAM_STOMP_EXCESS",
+        "DATA_FEATURE_SUPPORT_STARVED",
+        "DATA_ACTION_ZERO_EXECUTIONS",
+        "DATA_ACTION_SUPPORT_ZERO",
+        "DATA_AFFORDANCE_UNREACHABLE",
+        "DATA_MANIPULATION_CHECK_UNFIRED",
+        "DATA_PRIOR_ANCHOR_CONFOUNDER",
+        "DATA_EFFECTIVE_SAMPLE_MISMATCH",
+        "DATA_COMPUTE_TRUNCATED_KILL",
+        "DATA_KILL_ON_RISING_CURVE",
+        "DATA_MISSING_REGIME_VALIDITY",
+    ):
+        assert code in out, f"expected {code} in output:\n{out}"
+
+
+def test_data_confounders_zero_teacher_and_weighted_stomp_cells(tmp_path, capsys):
+    cfg = {
+        "teacher_ceiling": "0/32",
+        "stream_cells": [
+            {"name": "warrior", "win_rate": 0.45, "weight": 1.0},
+            {"name": "wvm", "win_rate": 1.0, "weight": 1.0},
+            {"name": "wvr", "win_rate": 0.40, "weight": 1.0},
+        ],
+    }
+    p = tmp_path / "stomp.json"
+    p.write_text(json.dumps(cfg))
+    assert pc.main(["--check-data-confounders", str(p)]) == 1
+    out = capsys.readouterr().out
+    assert "DATA_TEACHER_CEILING_ZERO" in out
+    assert "DATA_STREAM_STOMP_EXCESS" in out
+
+
+def test_data_confounders_ema_control_downgrades_prior_lag_to_warning(tmp_path, capsys):
+    cfg = {
+        "prior_anchor": {
+            "active": True,
+            "anchor_wr": 0.266,
+            "online_wr": 0.50,
+            "has_ema_or_self_distill_control": True,
+        }
+    }
+    p = tmp_path / "ema_ctrl.json"
+    p.write_text(json.dumps(cfg))
+    assert pc.main(["--check-data-confounders", str(p)]) == 0
+    out = capsys.readouterr().out
+    assert "! [DIAGNOSTIC-WARN] DATA_PRIOR_ANCHOR_LAG_CONTROLLED" in out
+    assert pc.main(["--check-data-confounders", str(p), "--strict"]) == 1
+
+
+def test_data_confounders_rejects_empty_stub_and_malformed_values(tmp_path, capsys):
+    for bad, expected in (
+        ({}, "DATA_AUDIT_EMPTY"),
+        ({"teacher_ceiling": None}, "DATA_AUDIT_EMPTY"),
+        ({"feature_support": {}}, "DATA_AUDIT_EMPTY"),
+        ({"regime_validity": "REGIME_BOUND"}, "DATA_AUDIT_EMPTY"),
+        ({"is_graveyard_kill": False}, "DATA_AUDIT_EMPTY"),
+        ({"teacher_ceiling": True, "target_eval_bar": 0.5}, "DATA_AUDIT_INVALID"),
+        ({"teacher_ceiling": "0/0"}, "DATA_AUDIT_INVALID"),
+        ({"teacher_ceiling": 10**400}, "DATA_AUDIT_INVALID"),
+        ({"target_eval_bar": "8/17"}, "DATA_TEACHER_CEILING_MISSING"),
+        (
+            {"teacher_ceilings": {"warrior": "14/17"}, "target_eval_bars": {"warrior": "10/17", "mage": "16/32"}},
+            "DATA_TEACHER_CEILING_MISSING",
+        ),
+        (
+            {"prior_anchor": {"kl_coef": 0.02, "anchor_cell_wr": {"wvr": 0.5}, "online_cell_wr": {"wvr": 0.5, "wvw": 0.5}}},
+            "DATA_PRIOR_ANCHOR_CELL_MISMATCH",
+        ),
+        (
+            {"prior_anchor": {"active": False, "kl_coef": 0.02, "anchor_wr": 0.266, "online_wr": 0.50}},
+            "DATA_PRIOR_ANCHOR_CONFOUNDER",
+        ),
+        (
+            {"prior_anchor": {"kl_coef": 0.02, "anchor_wr": 0.266, "online_wr": 0.50, "has_ema_or_self_distill_control": "false"}},
+            "DATA_PRIOR_ANCHOR_CONFOUNDER",
+        ),
+        ({"stream_stomp_frac": 0.37, "max_stomp_frac": 1.0}, "DATA_THRESHOLD_OVERRIDE_LOOSENED"),
+        ({"verdict_claim": "KILLED", "regime_validity": "REGIME_BOUND"}, "DATA_MISSING_LEVER_CLASS"),
+        ({"status": "killed", "lever_class": "capacity coupled", "regime_validity": "REGIME_BOUND"}, "DATA_COMPUTE_TRUNCATED_KILL"),
+        (
+            {
+                "verdict_claim": "KILL",
+                "lever_class": "high_variance",
+                "compute_audit": {"single_truncated_cutoff": False, "matched_nondegenerate_samples": True},
+                "regime_validity": "REGIME_BOUND",
+            },
+            "DATA_COMPUTE_TRUNCATED_KILL",
+        ),
+        (
+            {
+                "ledger_entries": [
+                    {
+                        "id": "trunc_ledger_kill",
+                        "status": "killed",
+                        "lever_class": "capacity_coupled",
+                        "compute_audit": {
+                            "single_truncated_cutoff": True,
+                            "matched_nondegenerate_samples": False,
+                            "effective_samples_arm": 100,
+                            "effective_samples_ctrl": 500,
+                            "learning_curve_slope": 0.5,
+                        },
+                        "regime_validity": "REGIME_BOUND",
+                    }
+                ]
+            },
+            "DATA_KILL_ON_RISING_CURVE",
+        ),
+        ({"verdict_claim": "VOID", "regime_validity": "REGIME_BOUND"}, "DATA_INVALID_REGIME_VALIDITY"),
+        # R2 Astra/Fable catches: scalar ceiling vs per-cell bar, slope_tol loosening, ledger missing lever_class,
+        # N/A sibling suppression, unweighted stream_cells, zero_variance override, SCREEN->KILL, CONFIRM <3 seeds
+        ({"teacher_ceiling": 0.70, "target_eval_bars": {"mage": 0.90}}, "DATA_TEACHER_CEILING_MISSING"),
+        (
+            {
+                "verdict_claim": "KILL",
+                "lever_class": "capacity_coupled",
+                "compute_audit": {
+                    "single_truncated_cutoff": False,
+                    "matched_nondegenerate_samples": True,
+                    "effective_samples_arm": 1000,
+                    "effective_samples_ctrl": 1000,
+                    "learning_curve_slope": 0.008,
+                    "slope_tol": 0.01,
+                },
+                "regime_validity": "REGIME_BOUND",
+            },
+            "DATA_THRESHOLD_OVERRIDE_LOOSENED",
+        ),
+        (
+            {"ledger_entries": [{"id": "k1", "status": "killed", "regime_validity": "REGIME_BOUND"}]},
+            "DATA_MISSING_LEVER_CLASS",
+        ),
+        ({"stream_stomp_frac": 0.90, "stream_cells": "N/A: unrelated text"}, "DATA_STREAM_STOMP_EXCESS"),
+        (
+            {"stream_cells": [{"name": "a", "win_rate": 1.0}, {"name": "b", "win_rate": 0.5}]},
+            "DATA_STREAM_CELL_WEIGHT_MISSING",
+        ),
+        (
+            {"stream_cells": [{"name": "a", "win_rate": 1.0, "weight": 1.0, "zero_variance": False}]},
+            "DATA_AUDIT_INVALID",
+        ),
+        (
+            {"tier": "SCREEN", "verdict_claim": "KILL", "lever_class": "mechanistic", "regime_validity": "REGIME_BOUND"},
+            "DATA_SCREEN_CANNOT_GRAVEYARD",
+        ),
+        (
+            {"tier": "CONFIRM", "verdict_claim": "ADOPT", "seeds": 1, "regime_validity": "REGIME_BOUND"},
+            "DATA_INSUFFICIENT_SEEDS_FOR_CONFIRM",
+        ),
+        (
+            {"tier": "CONFIRM", "verdict_claim": "ADOPT", "seeds": 3, "is_bundled": True, "regime_validity": "REGIME_BOUND"},
+            "DATA_BUNDLED_CONTRAST_NO_ATTRIBUTION",
+        ),
+    ):
+        p = tmp_path / "bad_shape.json"
+        p.write_text(json.dumps(bad))
+        assert pc.main(["--check-data-confounders", str(p)]) == 1, f"expected fail for {bad}"
+        out = capsys.readouterr().out
+        assert expected in out, f"expected {expected} for {bad}, got:\n{out}"
+
+
+def test_screen_tier_soft_warnings_and_positional_require_complete(tmp_path, capsys):
+    # SCREEN tier downgrades stomp/below-bar to advisory warnings (non-paralytic dev probes)
+    screen_cfg = {
+        "tier": "SCREEN",
+        "teacher_ceilings": {"warrior_mri": "3/17"},
+        "target_eval_bars": {"warrior_mri": "8/17"},
+        "stream_stomp_frac": 0.37,
+        "feature_support": {"cast_spell_density": 0.005},
+        "prior_anchor": "N/A: pure PPO without KL anchor",
+    }
+    p = tmp_path / "screen.json"
+    p.write_text(json.dumps(screen_cfg))
+    assert pc.main(["--check-data-confounders", str(p), "--require-complete"]) == 0
+    out = capsys.readouterr().out
+    assert "SCREEN_ADVISORY" in out
+
+    # require_complete rejects ceiling without target_eval_bar
+    p_nobar = tmp_path / "nobar.json"
+    p_nobar.write_text(
+        json.dumps(
+            {
+                "teacher_ceilings": {"x": "3/17"},
+                "stream_stomp_frac": 0.1,
+                "feature_support": {"f": 0.2},
+                "prior_anchor": "N/A: pure BC without KL anchor",
+            }
+        )
+    )
+    assert pc.main(["--check-data-confounders", str(p_nobar), "--require-complete"]) == 1
+    assert "DATA_TARGET_BAR_MISSING" in capsys.readouterr().out
+
+    # Positional preflight.json --require-complete MUST enforce require_complete identically!
+    pf = block(tmp_path)
+    pf.write_text(json.dumps(json.loads(pf.read_text()) | {"data_audit": {"stream_stomp_frac": 0.10}}))
+    assert pc.main([str(pf), "--require-complete"]) == 1
+    assert "DATA_AUDIT_INCOMPLETE" in capsys.readouterr().out
+
+
+def test_data_confounders_void_verdict_substrate_fix_and_receipt_unwrap(tmp_path, capsys):
+    # 1. Voiding a truncated experiment with VOID_CONFOUNDED succeeds (does not block revoking bad kills!)
+    void_cfg = {
+        "verdict_claim": "VOID",
+        "regime_validity": "VOID_CONFOUNDED",
+    }
+    p_void = tmp_path / "void.json"
+    p_void.write_text(json.dumps(void_cfg))
+    assert pc.main(["--check-data-confounders", str(p_void)]) == 0
+
+    # 2. run_purpose='substrate_fix' with valid fix_target downgrades substrate blockers to warnings
+    fix_cfg = {
+        "run_purpose": "substrate_fix",
+        "fix_target": "Retrain warrior_teacher_v3 and rebalance WvM pool",
+        "teacher_ceilings": {"warrior_mri": "3/17"},
+        "target_eval_bars": {"warrior_mri": "8/17"},
+        "stream_stomp_frac": 0.37,
+        "feature_support": "N/A: teacher retrain does not change features",
+        "prior_anchor": "N/A: pure BC teacher retrain without KL anchor",
+    }
+    p_fix = tmp_path / "fix.json"
+    p_fix.write_text(json.dumps(fix_cfg))
+    assert pc.main(["--check-data-confounders", str(p_fix), "--require-complete"]) == 0
+    assert "SUBSTRATE_FIX_EXEMPT" in capsys.readouterr().out
+
+    # 3. Auto-unwrap receipt/preflight wrapper JSON cleanly
+    wrapped = {"schema_version": "ml-diag-receipt/2", "data_audit": _clean_data_audit()}
+    p_wrap = tmp_path / "receipt_wrap.json"
+    p_wrap.write_text(json.dumps(wrapped))
+    assert pc.main(["--check-data-confounders", str(p_wrap), "--require-complete", "--strict"]) == 0
+
+    # 4. --require-complete rejects partial 1-field audits
+    p_part = tmp_path / "partial.json"
+    p_part.write_text(json.dumps({"stream_stomp_frac": 0.10}))
+    assert pc.main(["--check-data-confounders", str(p_part), "--require-complete"]) == 1
+    assert "DATA_AUDIT_INCOMPLETE" in capsys.readouterr().out
+
+    # 5. stream_cells uses k/n denominator as implicit weight when weight omitted (1/1 vs 50/100 = 1/101 < 0.25)
+    p_cells = tmp_path / "cells_weighted.json"
+    p_cells.write_text(
+        json.dumps(
+            {
+                "stream_cells": [
+                    {"name": "tiny", "win_rate": "1/1"},
+                    {"name": "main", "win_rate": "50/100"},
+                ]
+            }
+        )
+    )
+    assert pc.main(["--check-data-confounders", str(p_cells)]) == 0
+
+
+def test_preflight_block_runs_embedded_data_audit_failure(tmp_path, capsys):
+    pf = block(tmp_path)
+    data = json.loads(pf.read_text())
+    data["data_audit"] = {"stream_stomp_frac": 0.37}
+    pf.write_text(json.dumps(data))
+    assert pc.main([str(pf), "--arm-score", "500/640"]) == 1
+    assert "data_audit: DATA_STREAM_STOMP_EXCESS" in capsys.readouterr().out
+    assert pc.check_data_confounders({"stream_stomp_frac": 0.37}) != []

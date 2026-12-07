@@ -362,3 +362,47 @@ not just the top-level RL reward. Trigger preflight/boundary gates on cumulative
 (`>$5` or `>=3` chained remote runs) and enforce checkpoint screening inside the producing/launching
 commands, never prose reminders. Distinguish Regime A spurious/narrow-distribution overfit from
 Regime B scale-reversible overfit (grokking/double-descent) rather than hard-banning capacity/scale.
+
+## 2026-12-07 — `data-vs-compute-and-prior-confounder` (arena, wave-4c)
+
+**Source:** operator `#g` directive (2026-12-07) and Arena Wave 4C receipts (`bots/EXPERIMENTS.jsonl`,
+`~/.cache/arena/experiments/wave4c-stage3-ranking/shootout_3a_3b_3c.md`,
+`~/.cache/arena/experiments/wave4c-w-ppo-3c-lam98/history.json`,
+`diag-receipt-a6881b43-wave4c-w-ppo-*`).
+
+> "why is everytime I poke I stir up shit and bad epistemics ... not checking the data vs compute
+> confounders?"
+
+Algorithm, architecture, and regularizer contrasts (`kl_coef`, `gae_lambda`, `EntityTransformer`,
+`label_smoothing`, `gate_pos_weight`) were executed and promoted into the graveyard without first
+auditing whether the data substrate, prior anchor, affordance coverage, or compute budget could
+separate the arms:
+1. **Sub-bar teacher & starved execution support:** `warrior-teacher-v2` scored `3/17` on tactical
+   MRI and `mage_champion` / `mage_sol` went `0/32` in forward matchups; `EntityTransformer` was
+   benchmarked on `0.08%` cast-spell density; ground spells were offered on `8,091` wakes (`2,219`
+   Mage, `5,872` Rogue) yet scripted champions executed `0` (`eligible_n_ground == 0` across all
+   18 PPO iters in `3c/history.json`). Separately, an assumed missing-ABI `pet_button` blocker was
+   refuted by primary source inspection: `/6` already encoded `pet_actions` and Water Elemental
+   (`31687`) / Mirror Image (`55342`) were withheld via `duel_withheld.tsv` (dependency-claim check).
+2. **Zero-variance stomp stream dilution:** High `WvM` win-rate saturation (`98.4–100.0%` on 32p
+   eval; `16/16` in diag) combined with fixed-bot training defaults (`teacher_frac=0.70, pool_frac=0.0`)
+   diluted effective non-degenerate RL samples inside fixed `18`-iter cutoffs.
+3. **Uncontrolled prior-anchor confounder:** On the `128`-pair Stage 3 shootout, `3b-kl02`
+   (frozen KL to `2g-synth`, whose `WvR:ch` was `26.6%`) trailed `3a-sham0` by `13.28 ± 4.09pp` on
+   `warrior_vs_rogue:champion` (`51.2%` vs `64.5%`), `5.86 ± 3.91pp` on `warrior_vs_rogue:heldout`
+   (`73.4%` vs `79.3%`), and `3.71 ± 2.15pp` across the 4-arm `W+WvR` panel (`46.97%` vs `50.68%`).
+   Because no EMA/self-distillation or anchor-swap control ran, weak-anchor pull vs KL
+   regularization itself remained confounded rather than causally separated.
+4. **Truncated-compute kills & untagged graveyards:** Capacity-coupled and high-variance levers
+   (`gae_lambda`, `kl_coef`, `EntityTransformer`) were judged at single short cutoffs (`18` iters)
+   or unmatched epochs (`2a` 12 ep vs `2c` 30 ep) without convergence slopes, and historical
+   ledger/graveyard entries had no `regime_validity` axis (`MECHANISTIC | REGIME_BOUND | VOID_CONFOUNDED`)
+   separating universal mechanistic laws from regime-bound or substrate-confounded results.
+
+**Rule:** Run `ml-ladder/scripts/preflight_check.py --check-data-confounders <audit.json> --require-complete`
+(step 4c) before any algo/arch/regularizer contrast or graveyard kill — screening for sub-bar
+teacher ceilings, heavy zero-variance stomp streams, starved/unreachable feature or action support,
+uncontrolled weak-prior anchors, single-cutoff kills of capacity-coupled/high-variance levers, and
+missing `regime_validity` tags (default thresholds in `data_audit_lib.py` are initial operational
+screens calibrated from this incident, not universal laws). Mitigated by `doe/SKILL.md` §4c,
+`ml-ladder/SKILL.md` §1.0, `rsi/SKILL.md` §1.6, and `agent-infra/scripts/confounder_sweep.py`.

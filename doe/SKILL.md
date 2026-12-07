@@ -49,6 +49,10 @@ For every contrasted PAIR of arms: are they graded under the identical, FULL sou
 - **Witness-pair**, one row per gate/bound/threshold/falsifier: one concrete reachable PASS input and one FAIL input.
 - "N/A — no gates / no arm-dependent quantities" is a legal row, not an exemption. Run the project's refuse-to-launch gate (arc-agi: `just dispatch-lint`) before spend.
 
+### 4c. Data-vs-compute confounder & regime-tag discipline (algo/arch contrasts & graveyard verdicts)
+- Before running an algorithm, architecture, or regularizer contrast — or recording a kill/graveyard verdict — run `ml-ladder/scripts/preflight_check.py --check-data-confounders <audit.json> --require-complete` (or embed `"data_audit"` in `preflight.json` / `ml-diag-receipt/2`; `$0` local dev smokes skip `preflight.json`, and substrate-repair runs declare `run_purpose: "substrate_fix"` + `fix_target`). Operational screens in `ml-ladder/scripts/data_audit_lib.py` check: teacher/data ceiling ≥ target bar per cell, training-stream stomp share ≤ 0.25, reachable non-trivial feature/action support, EMA/self-distillation control whenever an active prior/KL anchor lags online RL >15pp, and matched numeric non-degenerate samples + learning-curve slope before killing capacity-coupled or high-variance levers.
+- Tag every new ledger and graveyard verdict with `regime_validity`: `MECHANISTIC` (holds across regimes) | `REGIME_BOUND` (valid only inside stated pool/data support) | `VOID_CONFOUNDED` (invalidated by data/prior/compute/affordance confound; re-test after substrate fix). (`data-vs-compute-and-prior-confounder`.)
+
 ### 5. Screen-entailment
 If a venue/task parameter was tuned until a baseline failed, that failure is the tuning criterion restated. State whether any band was calibrated on the data it will be cited from. (`screen-entailed-floor`.)
 
@@ -110,7 +114,7 @@ Full weight at $18+ component designs (every step fired). At $0 screening probes
 - Steps 9 and 10 → usually N/A, UNLESS the probe sits next to a standing KILL: then step 10 is the most important step (state how the probe's object differs, name the observable that would show it becoming the killed thing).
 - Step 11 → **skip** for $0 local screening probes against an existing referee; keep a single cheap-lane sanity pass only when introducing a new scorer or grading against unverified bands.
 
-Steps 1, 4/4a, 7/7a and 8b are load-bearing at EVERY tier: never skip them.
+Steps 1, 4/4a, 7/7a and 8b are load-bearing at EVERY tier: never skip them (add 4c for every algo/arch/regularizer contrast or graveyard verdict).
 
 ## Where the depth lives
 

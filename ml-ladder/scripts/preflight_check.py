@@ -21,6 +21,15 @@ import math
 import sys
 from pathlib import Path
 
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
+from data_audit_lib import (  # noqa: E402
+    VALID_REGIME_TAGS,
+    audit_data_confounders_split,
+)
+
 ROWS = {
     "positive_control": ("what", "score", "artifact"),
     "reachable": ("policy_that_passes", "key_event_chance", "artifact"),
@@ -73,6 +82,16 @@ TEMPLATE = {
         "artifact": "",
     },
     "watched": {"saw": "", "artifact": ""},
+    "data_audit": {
+        "run_purpose": "contrast",
+        "teacher_ceilings": {"slice": "k/n"},
+        "target_eval_bars": {"slice": "k/n"},
+        "stream_stomp_frac": None,
+        "feature_support": {"key_feature": {"density": None, "lever": ""}},
+        "action_support": {"key_action": {"offered_wakes": None, "reachable": None}},
+        "prior_anchor": "N/A: state why no prior/KL anchor applies, or pass anchor_cell_wr/online_cell_wr",
+        "regime_validity": "REGIME_BOUND",
+    },
 }
 
 
@@ -214,8 +233,15 @@ def check_rl_objective(cfg: dict, *, include_warnings: bool = False) -> list[str
     return errors + warnings if include_warnings else errors
 
 
+def check_data_confounders(
+    cfg: dict, *, include_warnings: bool = False, require_complete: bool = False
+) -> list[str]:
+    errors, warnings = audit_data_confounders_split(cfg, require_complete=require_complete)
+    return errors + warnings if include_warnings else errors
+
+
 def check(
-    block: dict, base: Path, arm_score: str | None
+    block: dict, base: Path, arm_score: str | None, *, require_complete: bool = False
 ) -> tuple[list[str], list[str], int, list[str]]:
     """Return problems, trivial matches, comparison count and objective warnings."""
     problems: list[str] = []
@@ -329,10 +355,19 @@ def check(
                     "panel or opponent"
                 )
     rl_obj = block.get("rl_objective")
-    warnings = []
+    warnings: list[str] = []
     if rl_obj is not None:
-        errors, warnings = audit_rl_objective_split(rl_obj)
+        errors, obj_warnings = audit_rl_objective_split(rl_obj)
         problems.extend(f"rl_objective: {msg}" for msg in errors)
+        warnings.extend(obj_warnings)
+
+    data_audit = block.get("data_audit")
+    if data_audit is not None:
+        d_errors, d_warnings = audit_data_confounders_split(
+            data_audit, require_complete=require_complete
+        )
+        problems.extend(f"data_audit: {msg}" for msg in d_errors)
+        warnings.extend(d_warnings)
 
     return problems, matches, len(bars), warnings
 
@@ -347,20 +382,40 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="audit a standalone RL objective/config JSON file for reward/discount/collapse traps",
     )
-    parser.add_argument("--strict", action="store_true", help="Fail on empirical objective warnings too")
+    parser.add_argument(
+        "--check-data-confounders",
+        type=Path,
+        help="audit a standalone data_audit JSON (or receipt/preflight containing data_audit) for confounders",
+    )
+    parser.add_argument(
+        "--require-complete",
+        action="store_true",
+        help="Require all 4 pre-launch data_audit pillars (or explicit 'N/A: <reason>')",
+    )
+    parser.add_argument("--strict", action="store_true", help="Fail on empirical diagnostic warnings too")
     args = parser.parse_args(argv)
     if args.template:
         print(json.dumps(TEMPLATE, indent=2))
         return 0
+    if args.check_objective is not None and args.check_data_confounders is not None:
+        parser.error("pass at most one of --check-objective or --check-data-confounders")
     if args.check_objective is not None:
         obj = json.loads(args.check_objective.read_text())
         problems, warnings = audit_rl_objective_split(obj)
+    elif args.check_data_confounders is not None:
+        obj = json.loads(args.check_data_confounders.read_text())
+        problems, warnings = audit_data_confounders_split(
+            obj, require_complete=args.require_complete
+        )
     else:
         if args.preflight is None:
             parser.error("name the preflight file, or pass --template")
         block = json.loads(args.preflight.read_text())
         problems, matches, compared, warnings = check(
-            block, args.preflight.resolve().parent, args.arm_score
+            block,
+            args.preflight.resolve().parent,
+            args.arm_score,
+            require_complete=args.require_complete,
         )
     for line in warnings:
         print(f"! [DIAGNOSTIC-WARN] {line}")
@@ -369,6 +424,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.check_objective is not None:
         if not problems and not warnings:
             print("✓ rl_objective clean")
+        return int(bool(problems or (args.strict and warnings)))
+    if args.check_data_confounders is not None:
+        if not problems and not warnings:
+            print("✓ data_audit clean")
         return int(bool(problems or (args.strict and warnings)))
     for line in matches:
         print(f"! {line}")
