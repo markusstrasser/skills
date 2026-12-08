@@ -9,7 +9,7 @@ description: "Use when: Modal launch/deploy/run/debug, `from modal import`, pre-
 
 PyPI's only stable release after 1.6.4 is **1.7.0** (Dec 1). It requires Python 3.11+ for the SDK and Function images, and retires Network File Systems in favor of Volumes. Its notes announce no change to Function retries, preemption, execution timeouts, client deadlines, or detach. [Modal 1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01) · [PyPI releases](https://pypi.org/pypi/modal/json)
 
-Genomics locks **1.6.4**. Read the consuming repo’s lockfile. Match `modal --version` to `uv run python3 -m modal --version` and, in genomics, run `uv run python3 scripts/modal_version_parity.py`. [Version history, CLI alignment and Volume versions](references/changelog.md)
+The shell CLI is **1.6.4**. Read the consuming repo’s lockfile for its pin, and match `modal --version` to `uv run python3 -m modal --version`. [Version history, CLI alignment and Volume versions](references/changelog.md)
 
 ## Pre-launch checklist
 
