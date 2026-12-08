@@ -65,23 +65,20 @@ def emergency_save(state):
 
 `@modal.enter()` runs once per container start, not per `.map()` input — containers reuse across inputs. Assignment `self.state = None` in a `finally`-style path at end of `run()` prevents the exit handler from acting on stale state during idle time between inputs.
 
-### Checkpoint durability: `.SUCCESS` sentinels
-Size-only checks on resume are unsafe for large artifacts — a SIGTERM mid-write can leave a truncated file that passes `min_bytes=1024`. Write a sidecar sentinel AFTER `vol.commit()` returns; resume trusts only artifacts with their sentinel:
+### Restartable publishes and content-keyed checkpoints
+
+Give each stage input its own output path and a single writer. On replay, reuse a completed generation only when its input identity, manifest and outputs validate. Replace the whole incomplete tree owned by that input. Merging with `dirs_exist_ok=True` can leave obsolete files. For concurrent generations use separate paths so an old marker cannot bless new bytes.
+
+Validate the produced files, copy them to the mount, and wait for `vol.commit()` to return. Then write the `.SUCCESS` sentinel with the generation key and output digests and commit again. After interruption, a tree without a matching committed marker is incomplete even if its byte count looks right. To test replay, plant a partial directory with a stale file, run the publisher again, and require exactly the new manifest and bytes. Plain `copytree` failed this control in genome-engine `faf343a`. [Dec 8 replay incident](known-issues.md)
 
 ```python
-# After work + commit:
+# Files in this generation are validated and closed. The marker shares their mount.
 vol.commit()
-write_json_atomic(f"{artifact_path}.SUCCESS", {"completed_at": time.time()})
-vol.commit()  # persist the sentinel itself
-
-# On resume:
-def verify_checkpoint(path, require_success_sentinel=True):
-    if not Path(path).exists(): return False
-    if require_success_sentinel and not Path(f"{path}.SUCCESS").exists(): return False
-    return True
+write_json_atomic(marker_path, {"key": generation_key, "files": output_digests})
+vol.commit()
 ```
 
-The sentinel is atomic relative to the artifact because `vol.commit()` completes before it's written — a partial write never has a sentinel, so resume falls through to rebuild.
+For expensive prep and annotation, key reusable output by the contents of all relevant inputs, release data, code, tool versions and configuration. Store the key with the validated result. A rerun with identical inputs should skip the step. Change one dependency and verify the step runs again. Genome-engine added reuse of earlier key, annotation and ingest outputs after a later build failed 55 min into the run (`fa8f7f8`).
 
 ### Mid-step checkpoint pattern
 For subprocess steps >30min, copy partial artifacts to volume during the heartbeat loop:

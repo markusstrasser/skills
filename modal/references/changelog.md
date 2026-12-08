@@ -1,22 +1,36 @@
 # Modal — version baselines and platform changelog
 
-> Moved verbatim from modal/SKILL.md (2026-10-21, context-cost reduction). SKILL.md keeps a short current-baseline summary; dated platform notes, the historical 1.5.2 baseline and the 1.5.1/1.5.2 feature tables live here. Append new dated entries at the top of the dated list.
+## Releases after 1.6.4 · verified 2026-12-08
 
-## Current genomics baseline: Modal 1.6.4, parity required (2026-11-28)
+**1.7.0 (2026-12-01)** is the only stable release after 1.6.4. PyPI also lists all 26 development builds in three consecutive ranges: `1.6.5.dev0`–`dev12`, `1.7.0.dev0`–`dev5`, and `1.7.1.dev0`–`dev6`. Modal publishes no individual changelog entries for those builds. [PyPI release inventory](https://pypi.org/pypi/modal/json) · [Modal SDK changelog](https://modal.com/docs/reference/changelog)
+
+| Batch concern | What the 1.7.0 release notes document |
+|---|---|
+| Retries, preemption, timeouts, client deadlines, detach | No announced change to Function replay, execution timeouts, client wait deadlines or detached runs. Keep the restart, deadline and remote-driver guards. [1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01) |
+| Storage | Network File Systems were retired. Migrate to Volumes before upgrading code that uses `modal.NetworkFileSystem`, `network_file_systems=` or `modal nfs`. The notes list no change to Volume commit, reload or download integrity. [1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01) |
+| Function payloads | `allow_pickle=False` on a Function/class restricts inputs and returns to CBOR-compatible values. Client-wide `MODAL_ALLOW_PICKLE=0` also wraps remote exceptions in `FunctionCallError` and rejects Dict/Queue reads. Check pollers, halt flags and exception handlers before opting in. [1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01) |
+| Runtime and builds | SDK and Function images require Python 3.11+. The SDK requires protobuf ≥4.21.3. New builds need a builder newer than 2024.10. Previously built images remain usable by ID or name. Adding large local files now uses less build memory. [1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01) |
+| CLI and architecture | Images still default to amd64. Use `platform="linux/arm64"` or `modal image build --platform=linux/arm64` for ARM. The CLI adds workspace audit-log retrieval, service-user token rotation and batch member-token deletion. [1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01) |
+
+**Volume versions (platform guidance, Dec 8).** Modal now recommends v2 for new Volumes. Creation still defaults to v1 unless you pass `version=2` or `--version=2`. Genomics’ existing v1 `genomics-data` has the v1 limit of 500,000 inodes and guidance of up to five concurrent writers. The SDK upgrade does not migrate stored data. [Volume guide](https://modal.com/docs/guide/volumes#volumes-v2) · [1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01)
+
+## Genomics baseline · lock verified 2026-12-08
 
 Genomics pins `modal[api-proxy-support]>=1.6.4,<1.7` (upgraded from `1.6.1` on 2026-11-28). Align the shell-global CLI with `uv tool install 'modal[api-proxy-support]==1.6.4' --force`, then run `uv run python3 scripts/modal_version_parity.py` and verify `scripts/modal_read_retry.py` fault-class parity against the installed SDK.
 
-### Modal 1.6.2 → 1.6.4 Releases (verified via `modal changelog --newer`, 2026-11-28)
+Compare `modal --version` with `uv run python3 -m modal --version` after aligning the CLI. For other repos use their own lockfile version in the install command.
+
+### Changes available on the genomics pin
 
 | Version | Date | Key additions relevant to genomics / ops |
 |---|---|---|
-| **1.6.4** | 2026-11-11 | `App.stats()` / `modal app stats`; `App.sandboxes.stats()` (tag-aggregated sandbox cost/metrics); `App.lookup(app_id)` for ephemeral/stopped apps; `Function.from_id(fu-...)` for Cls observability/autoscaling; `Image.build()` without explicit App; `Client.close()` / `Client.from_credentials()` context manager; **Secret values reload on memory snapshot restore**; `modal image build`/`pull`/`names delete` + `modal server deploy`; `modal token rotate` + `Workspace.member_tokens.disable()`; Sandboxes stop setting `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/`OPENBLAS_NUM_THREADS`/`BLIS_NUM_THREADS`/`ORT_*` by default; **Python 3.10 deprecated (removed in 1.7.0)**. |
-| **1.6.3** | 2026-10-27 | **Image Builder `2026.10`** (`modal environment update --set-image-builder-version`, updated Debian/Python/Modal base layers, Python added in a separate layer); **`App.stop()`** programmatic app stop; `Image.from_registry(..., secret=...)` replaces `from_aws_ecr`/`from_gcp_artifact_registry`; `Image.from_dockerfile(..., registry_secret=..., force_build=True)`; `Workspace.member_tokens`; `--shared` endpoints. |
-| **1.6.2** | 2026-10-15 | **`modal function metrics` / `Function.metrics`** & `Server.metrics` (time-resolved CPU/RAM/perf export to JSON/CSV); `Function.autoscaler.settings()` / `.update()` (replaces deprecated `.update_autoscaler()`); `modal function calls --since/--until`; `Sandbox.from_name(..., include_terminated=True)`; `modal run -` (read script from stdin); `Workspace.service_users`; Python 3.15 support; faster `Sandbox.filesystem` writes. |
+| [1.6.4 changelog](https://modal.com/docs/sdk/py/releases#164-2026-11-11) | 2026-11-11 | `App.stats()` / `modal app stats`; `App.sandboxes.stats()` (tag-aggregated sandbox cost/metrics); `App.lookup(app_id)` for ephemeral/stopped apps; `Function.from_id(fu-...)` for Cls observability/autoscaling; `Image.build()` without explicit App; `Client.close()` / `Client.from_credentials()` context manager; **Secret values reload on memory snapshot restore**; `modal image build`/`pull`/`names delete` + `modal server deploy`; `modal token rotate` + `Workspace.member_tokens.disable()`; Sandboxes stop setting `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/`OPENBLAS_NUM_THREADS`/`BLIS_NUM_THREADS`/`ORT_*` by default; **Python 3.10 deprecated (removed in 1.7.0)**. |
+| [1.6.3 changelog](https://modal.com/docs/sdk/py/releases#163-2026-10-27) | 2026-10-27 | **Image Builder `2026.10`** (`modal environment update --set-image-builder-version`, updated Debian/Python/Modal base layers, Python added in a separate layer); **`App.stop()`** programmatic app stop; `Image.from_registry(..., secret=...)` replaces `from_aws_ecr`/`from_gcp_artifact_registry`; `Image.from_dockerfile(..., registry_secret=..., force_build=True)`; `Workspace.member_tokens`; `--shared` endpoints. |
+| [1.6.2 changelog](https://modal.com/docs/sdk/py/releases#162-2026-10-15) | 2026-10-15 | **`modal function metrics` / `Function.metrics`** & `Server.metrics` (time-resolved CPU/RAM/perf export to JSON/CSV); `Function.autoscaler.settings()` / `.update()` (replaces deprecated `.update_autoscaler()`); `modal function calls --since/--until`; `Sandbox.from_name(..., include_terminated=True)`; `modal run -` (read script from stdin); `Workspace.service_users`; Python 3.15 support; faster `Sandbox.filesystem` writes. |
 
 **Feature guidance (2026-11-28):**
 - **CPU Memory Snapshots (`enable_memory_snapshot=True`)**: production-ready for repeated cold-start Python workers (e.g., sharded test suites, generic runners) — pair with `@modal.enter(snap=True)` for static imports and keep volumes/sockets post-restore; `1.6.4` reloads Secrets automatically on restore. GPU snapshots remain alpha (and measured slower than cold load on 27B vLLM).
-- **Volumes v2 (`version=2` / `--version=2`)**: Open Beta, unlimited inodes, 100s of concurrent writers, 6–10× faster small-file reads. Use for rebuildable high-concurrency scratch/test-result volumes (`genomics-test-suite-results-v2`); keep canonical durable `genomics-data` on v1 until v2 exits beta with documented durability guarantees.
+- **Volumes v2** was evaluated during Open Beta for rebuildable scratch/test-result volumes (`genomics-test-suite-results-v2`), with unlimited inodes, hundreds of concurrent writers and 6–10× faster small-file reads. Genomics kept canonical `genomics-data` on v1. See the Dec 8 platform guidance above for new Volumes.
 
 ## Historical 1.5.5 → 1.6.1 genomics baseline (superseded above)
 
@@ -59,8 +73,8 @@ only if a v2 migration is ever proposed for small-file-heavy reads.
   Genomics' pending implementation is P3.9 in its post-ship plan; it is not shipped.
 - **Volume v2 scope:** the advertised grep gains concern mounted small-file reads.
   They do not establish faster SDK downloads or whole-suite execution. The
-  [current docs](https://modal.com/docs/guide/volumes#volumes-v2-overview) still label
-  v2 Beta and advise against mission-critical data; traversal can also be slower.
+  October guidance labeled v2 Beta and advised against mission-critical data.
+  Traversal can also be slower.
   Consider a measured rebuildable-workspace experiment separately from production.
 
 ## Platform changelog 2026-08-14 → 09-17 (reviewed 2026-09-29)

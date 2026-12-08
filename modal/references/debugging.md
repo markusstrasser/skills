@@ -2,6 +2,14 @@
 
 # Debugging & Development
 
+## Launch probes
+
+Use the [pre-launch checklist](../SKILL.md#pre-launch-checklist) to decide when to fan out. The following probes answer different questions.
+
+- **Can the shipped code run?** Parse the entry script locally with `python -c "import ast; ast.parse(open('script.py').read())"`. Build the image alone, then run a <5 min remote subset smoke that imports and invokes each worker from the shipped tree. Use `modal shell script.py` or the Sandbox REPL below to diagnose failures. After a fix, repeat the failed smoke. A local checkout hid missing imports until 76 minutes into genome-engine’s Dec 7 tracer (`08698bb`).
+- **Will the peak step fit?** Run it locally on the release’s actual inputs with both the worker’s hard memory ceiling and the engine’s production settings, including buffer limit and threads. Record wall time, peak RSS and completion. A tiny fixture and a machine with spare RAM both missed the Dec 8 DuckDB buffer failure. The [incident](known-issues.md) identifies the app and both limits.
+- **Does the estimate hold at scale?** Canary one full-input unit before fan-out. Within ~10 min inspect per-item timestamps or compare `/proc/<pid>/io`’s `rchar` with input bytes to spot repeated scans. Project unit hours × unit count × $/hour against the remaining cap. A full-size unit can expose read amplification or a heavy item that the subset missed. Start the batch only after the canary passes.
+
 ## CLI Commands
 
 ```bash
@@ -75,9 +83,9 @@ error, no GPU billed.
 - **Heavy layers (flash-attn compile, big apt trees) are cached** — only the
   changed layer re-runs. Put the volatile layer (model bake) LAST so an edit
   doesn't re-pay the whole build.
-- A hand-rolled `image.build(app)` needs
-  `app = modal.App.lookup(name, create_if_missing=True)` — building against a
-  bare imported `app` raises `InvalidError: App has not been initialized`.
+- If passing an App explicitly, use an initialized App. A bare imported App may raise
+  `InvalidError: App has not been initialized`. From 1.6.4, `image.build()` can
+  create its own ephemeral App. [Modal 1.6.4 changelog](https://modal.com/docs/sdk/py/releases#164-2026-11-11)
 - Only spend a GPU once the build probe proves the image good.
 
 ## Sandbox-as-REPL Workflow
@@ -188,6 +196,8 @@ with open(log_path, "w") as fh:
 ```
 
 ## Timeout Sizing
+
+For the 1.6.4 genome-engine launcher, a client deadline included time waiting for capacity. The Function execution timeout starts when the input runs and resets on each attempt. Check whether a worker started before changing shard size. Inspect workspace spend and bound total client wait when the queue consumes the deadline. After client expiry, reconcile the call before submitting it again. [Dec 7/8 VEP incident](known-issues.md) · [Modal timeouts](https://modal.com/docs/guide/timeouts) · [1.7.0 release notes](https://modal.com/docs/sdk/py/releases#170-2026-12-01)
 
 Set `timeout=` to **1.5× observed max**, never equal. A subprocess killed
 at the timeout boundary with its artifact built but not yet flushed to

@@ -4,16 +4,16 @@
 
 ## Preemption & Retry Resilience
 
-Modal can preempt containers at any time to reclaim capacity. Default detached behavior: auto-retry once. Not enough for long stages.
+Modal restarts preempted Functions with the same input. Application exceptions have configurable retries. Container crashes follow a separate policy: ephemeral apps stop after exceeding a failure rate, and deployed apps back off and keep retrying. Detaching an app does not set a one-retry ceiling. [Preemption](https://modal.com/docs/guide/preemption) · [Failures and retries](https://modal.com/docs/guide/retries) · [1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01)
 
-### `modal.Retries` (free, no cost multiplier)
+### `modal.Retries` and the cost of replay
 ```python
 @app.function(
     retries=modal.Retries(initial_delay=0.0, max_retries=5),
     single_use_containers=True,  # fresh container per retry, avoids stale state
 )
 ```
-Add to: any stage >30min, any stage that has been preempted before. Cost: zero — just re-queues. `single_use_containers=True` prevents state leaks between retries.
+Use for a stage over 30 min or previously preempted. The retry setting adds no rate multiplier. Budget for compute repeated on each attempt and verify the restarted input can replay its publishes. `single_use_containers=True` prevents state leaks between retries. [Timeout cost calculation](budget-and-spend.md#rule-budget-monitoring-before-launch)
 
 ### Chunk size IS your preemption-loss budget
 For any `.map()`/`.starmap()` fanout, chunk size bounds what a single preemption / budget-kill / timeout destroys — lose a chunk, redo a chunk. Aim ~30 min runtime per chunk (60×30min beats 6×5h: a Modal infra event costs you <$1 instead of ~$10). **Never put a per-step `timeout=` on a monolithic all-or-nothing step** — a single subprocess that buffers internally (`samtools sort`, a `bwa-mem2 mem | view` pipe) whose `.SUCCESS` only writes at the very end is worthless under interruption; split it into sub-checkpoints or fan it out over data partitions instead. For memory-floored algorithms (fixed 25-30GB index), shrink chunks AND cap `.map(max_concurrent=N)` rather than leaning on chunk size alone to ease scheduling. Full sizing + scale-extrapolation guidance: `references/scaling.md`.
@@ -52,7 +52,7 @@ SIGKILLs with no handler run).
 
 ## Preemption, Retries & Budget (rules; detail in references)
 
-- Default detached behavior auto-retries once, which is not enough for long stages. Any stage >30 min or ever preempted gets `retries=modal.Retries(initial_delay=0.0, max_retries=5)` + `single_use_containers=True` (free).
+- For stages over 30 min or previously preempted, choose an explicit retry allowance and fresh containers, with replayed compute priced into the budget.
 - Chunk size is the preemption-loss budget: aim ~30 min per `.map()` chunk; never put a per-step `timeout=` on a monolithic all-or-nothing step.
 - `nonpreemptible=True` costs 3x CPU+memory, is CPU-only, and is not death-proof (infra events, budget kill, OOM, `app stop` still kill it). Reserve it for short critical stages that cannot checkpoint mid-step.
 - "Waiting to be scheduled ... relaxing requirements" also fires when the account budget cap is hit. Check `modal billing report --for today` before concluding capacity. `modal app stop` on a stage a driver awaits deadlocks the driver.

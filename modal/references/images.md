@@ -204,7 +204,7 @@ co-installs in one. (This is also how nf-core-style pipelines isolate processes.
 
 Reserve `from_registry` for images explicitly built as Python app bases, and pair it
 with a build-time probe — `image.build(app)` catches the python-detection failure with
-no GPU cost (see "MANDATORY: Test Before Deploying").
+no GPU cost. See [launch probes](debugging.md#launch-probes).
 
 ### From Private Registry
 

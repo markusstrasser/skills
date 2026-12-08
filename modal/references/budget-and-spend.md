@@ -7,10 +7,14 @@ When account spend hits the limit, ALL running containers die instantly — no g
 
 Evidence: SBayesRC 80GB×200 parallel containers couldn't schedule. Pangenie 192GB preempted 3+ times across 3 days. Budget limit killed all 3 active apps simultaneously mid-run — 6h of SBayesRC compute, 4h of sven_sv annotation (21.8GB artifact on ephemeral disk), 5h of pangenie genotyping — all lost because ephemeral disk is wiped and the commit-at-step-boundary model saves nothing mid-step (2026-04-13).
 
-**The frozen-workspace TELL (spend-cap disable):** every endpoint returns 404 with a "workspace disabled" body, `modal app list` renders an EMPTY table, and deploys/API calls fail — indistinguishable from a slow cold boot to a naive HTTP poll, so poll loops burn their full timeout on it (2026-07-11 arc-agi: 2700s poll against a capped workspace read as "boot never ready"). Poll loops must check the 404 body for "disabled" and fail fast + distinctly (reference: arc-agi `modal_serve_lib.sh::msl_poll_ready` exit 2). Same-day `billing report` lag (gotcha 23) means the freeze usually arrives BEFORE the dashboard shows the spend that caused it.
+**Workspace disabled at the spend cap.** On Jul 11, arc-agi endpoints returned 404 with a “workspace disabled” body, the app list was empty and deploys failed. Its readiness poll waited 2700s. Fail fast on that response (`modal_serve_lib.sh::msl_poll_ready`, exit 2). On Aug 19, reads and deploys appeared to work, but endpoints returned 503 with zero boot logs. A later retry raised `ConflictError: workspace ... is disabled`. Check the workspace and Live Usage on either signature. Same-day billing can lag. [Workspace-disabled incident](gotchas.md)
 
 ### Rule: budget monitoring before launch
 Check Modal Live Usage before launching anything significant. >85% = don't launch long jobs. There's no graceful budget-aware degradation; you hit the limit and everything dies.
+
+Print two cost lines. For the expected line, use `containers × measured hours × $/container-hour`, summed across stages or waves at their requested CPU, memory and GPU rates. Anchor stage times in the last comparable measured run and disclose input-size or shard-count adjustments. For the timeout case, sum `shards × allowed attempts × timeout hours × $/container-hour` for each stage and include the driver, startup and billed idle allowances. Count every wave even when `max_containers` limits concurrency. Compare both totals with the available cap before fan-out. [Dec 8 projection incident](known-issues.md)
+
+A timeout starts over on a retry. If preemptions, restarts or submission loops can add attempts outside the priced envelope, a finite worst case needs an enforced aggregate stop or spend limit. A laptop poll expiring does not prove remote compute stopped. [Modal timeouts](https://modal.com/docs/guide/timeouts) · [Dec 7/8 client deadline](known-issues.md)
 
 ### Programmatic spend queries
 For current 1.5.1 work, prefer the new Workspace/Environment billing API or its

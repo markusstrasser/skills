@@ -14,7 +14,7 @@ Modal Volumes provide high-performance distributed file systems for Modal applic
 modal volume create my-volume
 ```
 
-For Volumes v2 (beta):
+Modal recommends v2 for new Volumes. Omit the version to create v1. [Volume guide](https://modal.com/docs/guide/volumes#volumes-v2) · [SDK 1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01)
 ```bash
 modal volume create --version=2 my-volume
 ```
@@ -56,7 +56,7 @@ def write_data():
     vol.commit()  # Make changes visible to other containers
 ```
 
-**Background commits**: Modal automatically commits Volume changes every few seconds and on *graceful* container shutdown (normal return or handled exception). They do NOT fire on a SIGKILL — workspace budget-kill, OOM, or hard preemption lose everything written since the last explicit `vol.commit()`. See SKILL.md → "Budget kills".
+**Background commits**: Modal automatically commits Volume changes every few seconds and on *graceful* container shutdown (normal return or handled exception). They do NOT fire on a SIGKILL — workspace budget-kill, OOM, or hard preemption lose everything written since the last commit. See [budget kills](budget-and-spend.md#budget-kills).
 
 ### Reloads
 
@@ -154,7 +154,7 @@ mid-sweep can return `None` and be misread as "file absent" → a silent false
 degrade**. (2) For control-plane *state* (run/stage status), prefer a
 rate-limit-immune DB (Postgres) over re-deriving it from volume file listings.
 
-### Volumes v2 (Beta)
+### Volumes v2
 
 Improved for:
 - Unlimited files
