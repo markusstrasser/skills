@@ -30,21 +30,17 @@ def project_with_overview(root: pathlib.Path) -> pathlib.Path:
     return proj
 
 
-def test_explore_gets_overview_context_as_hook_json():
+def test_explore_is_logged_and_gets_no_injected_context():
     with tempfile.TemporaryDirectory() as t:
         home = pathlib.Path(t) / "home"
         (home / ".claude").mkdir(parents=True)
         proj = project_with_overview(pathlib.Path(t))
         r = run({"agent_type": "Explore", "agent_id": "a1", "session_id": "s1", "cwd": str(proj)}, home)
         assert r.returncode == 0
-        assert "command not found" not in r.stderr
-        out = json.loads(r.stdout)
-        spec = out["hookSpecificOutput"]
-        assert spec["hookEventName"] == "SubagentStart"
-        assert spec["additionalContext"].startswith("CODEBASE STRUCTURE:\n## source\n")
-        assert "src/db.py — storage" in spec["additionalContext"]
+        assert r.stdout == "" and r.stderr == ""
         log = (home / ".claude" / "subagent-log.jsonl").read_text().splitlines()
         assert json.loads(log[-1])["agent_type"] == "Explore"
+        assert json.loads(log[-1])["project"] == "proj"
 
 
 def test_researcher_is_logged_without_the_stale_budget():
