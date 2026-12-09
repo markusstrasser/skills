@@ -3,7 +3,7 @@
 
 Antigravity's permission rules grant workspace and --add-dir writes, general
 reads and web access. They deny reads of credential paths and paths named by
-LANE_AGY_DENY_READ or lane.agyDenyRead, and writes to Git metadata. AGY uses
+LANE_DENY_READ, LANE_AGY_DENY_READ, lane.denyRead, or lane.agyDenyRead, and writes to Git metadata. AGY uses
 the file rules for native file tools and to configure its terminal sandbox
 where the host supports it. The CLI maintains its own state, and the terminal
 sandbox has its own scratch, cache, sensitive-path and network restrictions.
@@ -153,29 +153,79 @@ def consumer_env():
     return env
 
 
-def read_denials(repo):
-    env_paths = os.environ.get("LANE_AGY_DENY_READ", "").split(":")
+DATA_VOLUME_PREFIX = "/System/Volumes/Data"
+FALLBACK_DARWIN_FIRMLINKS = (
+    "/Applications", "/Library", "/Users", "/Volumes", "/cores", "/opt", "/private", "/usr/local",
+)
+
+
+def _apfs_firmlinks():
+    if sys.platform != "darwin" and not os.path.isdir(DATA_VOLUME_PREFIX):
+        return ()
+    firmlinks_file = Path("/usr/share/firmlinks")
+    if firmlinks_file.is_file():
+        roots = []
+        try:
+            for line in firmlinks_file.read_text(encoding="utf-8").splitlines():
+                parts = line.split()
+                if parts and parts[0].startswith("/"):
+                    roots.append(os.path.normpath(parts[0]))
+        except OSError:
+            roots = []
+        if roots:
+            return tuple(dict.fromkeys(roots))
+    return FALLBACK_DARWIN_FIRMLINKS
+
+
+def _apfs_firmlink_alias(path, firmlinks):
+    if not firmlinks:
+        return None
+    norm = os.path.normpath(str(path))
+    if norm == DATA_VOLUME_PREFIX:
+        return None
+    if norm.startswith(DATA_VOLUME_PREFIX + "/"):
+        stripped = norm[len(DATA_VOLUME_PREFIX):]
+        return Path(os.path.normpath(stripped)) if stripped.startswith("/") else None
+    for root in firmlinks:
+        if norm == root or norm.startswith(root + "/"):
+            return Path(DATA_VOLUME_PREFIX + norm)
+    return None
+
+
+def _git_config_all(repo, key):
     config = subprocess.run(
-        ["git", "-C", repo, "config", "--null", "--get-all", "lane.agyDenyRead"],
+        ["git", "-C", repo, "config", "--null", "--get-all", key],
         capture_output=True, check=False,
     )
     if config.returncode and (config.returncode != 1 or config.stderr or config.stdout):
-        raise ValueError(f"cannot read lane.agyDenyRead in {repo}: {os.fsdecode(config.stderr).strip()}")
-    repo_paths = os.fsdecode(config.stdout).removesuffix("\0").split("\0") if config.stdout else []
+        raise ValueError(f"cannot read {key} in {repo}: {os.fsdecode(config.stderr).strip()}")
+    return os.fsdecode(config.stdout).removesuffix("\0").split("\0") if config.stdout else []
+
+
+def read_denials(repo):
+    unified_env = os.environ.get("LANE_DENY_READ", "").split(":")
+    agy_env = os.environ.get("LANE_AGY_DENY_READ", "").split(":")
     sources = (
         ("default credential paths", [str(Path.home() / path) for path in DEFAULT_READ_DENIALS]),
-        ("LANE_AGY_DENY_READ", [path for path in env_paths if path]),
-        ("lane.agyDenyRead", repo_paths),
+        ("LANE_DENY_READ", [path for path in unified_env if path]),
+        ("LANE_AGY_DENY_READ", [path for path in agy_env if path]),
+        ("lane.denyRead", _git_config_all(repo, "lane.denyRead")),
+        ("lane.agyDenyRead", _git_config_all(repo, "lane.agyDenyRead")),
     )
+    firmlinks = _apfs_firmlinks()
     denials = set()
     for source, paths in sources:
         for raw_path in paths:
             path = Path(raw_path)
             if not path.is_absolute() or any(char in raw_path for char in "\r\n\t"):
                 raise ValueError(f"{source} must name absolute paths without tabs or newlines: {raw_path!r}")
-            # Retain the configured name for file tools and the resolved target
-            # for the OS sandbox, including aliases such as /tmp on macOS.
-            denials.update((Path(os.path.normpath(path)), path.resolve()))
+            # Retain the configured name for file tools, the resolved target
+            # for the OS sandbox (including /tmp on macOS), and APFS firmlink paths.
+            for candidate in (Path(os.path.normpath(path)), path.resolve()):
+                denials.add(candidate)
+                alias = _apfs_firmlink_alias(candidate, firmlinks)
+                if alias is not None:
+                    denials.add(alias)
     return denials
 
 

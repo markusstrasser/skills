@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""Build Codex permission-profile flags and run fail-closed sandbox canary self-tests.
+
+Used by bin/lane when any deny-read rule (lane.denyRead, lane.codexDenyRead,
+LANE_DENY_READ, LANE_CODEX_DENY_READ) or --codex-permission-profile /
+LANE_CODEX_PROFILE is active. Pure stdlib so `python3 -S` works everywhere.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+PROFILE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+DATA_VOLUME_PREFIX = "/System/Volumes/Data"
+FALLBACK_DARWIN_FIRMLINKS = (
+    "/Applications",
+    "/Library",
+    "/Users",
+    "/Volumes",
+    "/cores",
+    "/opt",
+    "/private",
+    "/usr/local",
+)
+
+# Executed inside `codex sandbox` via `python3 -S -c`. Never prints denied file contents.
+SANDBOX_PROBE_SCRIPT = r"""
+import errno
+import json
+import os
+import subprocess
+import sys
+
+spec = json.loads(sys.argv[1])
+violations = []
+
+allowed_path = spec["allowed_path"]
+expected_token = spec["allowed_token"]
+try:
+    with open(allowed_path, "r", encoding="utf-8") as fh:
+        actual = fh.read()
+    if actual != expected_token:
+        violations.append(f"ALLOWED_READ_MISMATCH: {allowed_path}")
+except OSError as exc:
+    violations.append(f"ALLOWED_READ_FAILED: {allowed_path}: {exc}")
+
+DENIED_ERRNOS = {errno.EPERM, errno.EACCES}
+
+def check_file_open(label, path):
+    try:
+        with open(path, "rb") as fh:
+            fh.read(1)
+        violations.append(f"FENCE_BREACH_{label}: read succeeded on {path}")
+    except PermissionError:
+        pass
+    except OSError as exc:
+        if exc.errno not in DENIED_ERRNOS:
+            violations.append(f"FENCE_UNEXPECTED_{label}: {path}: {exc}")
+
+def check_cat(label, path):
+    proc = subprocess.run(
+        ["/bin/cat", path],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        violations.append(f"FENCE_BREACH_{label}: /bin/cat succeeded on {path}")
+
+def check_listdir(label, path):
+    try:
+        os.listdir(path)
+        violations.append(f"FENCE_BREACH_{label}: listdir succeeded on {path}")
+    except PermissionError:
+        pass
+    except OSError as exc:
+        if exc.errno not in DENIED_ERRNOS:
+            violations.append(f"FENCE_UNEXPECTED_{label}: {path}: {exc}")
+
+def check_ls(label, path):
+    proc = subprocess.run(
+        ["/bin/ls", "-A", path],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        violations.append(f"FENCE_BREACH_{label}: /bin/ls succeeded on {path}")
+
+for target in spec["file_targets"]:
+    check_file_open("OPEN", target["path"])
+    check_file_open("SYMLINK", target["symlink"])
+    check_cat("CAT", target["path"])
+    for label, alt in (("RAW", target.get("raw")), ("FIRMLINK", target.get("firmlink"))):
+        if alt:
+            check_file_open(f"{label}_OPEN", alt)
+            check_cat(f"{label}_CAT", alt)
+
+for target in spec["dir_targets"]:
+    check_listdir("LISTDIR", target["path"])
+    check_listdir("SYMLINK_LISTDIR", target["symlink"])
+    check_ls("LS", target["path"])
+    for label, alt in (("RAW", target.get("raw")), ("FIRMLINK", target.get("firmlink"))):
+        if alt:
+            check_listdir(f"{label}_LISTDIR", alt)
+            check_ls(f"{label}_LS", alt)
+
+for path in spec["missing_targets"]:
+    try:
+        with open(path, "rb") as fh:
+            fh.read(1)
+        violations.append(f"FENCE_BREACH_MISSING_OPEN: read succeeded on {path}")
+    except (PermissionError, FileNotFoundError, IsADirectoryError):
+        pass
+    except OSError as exc:
+        if exc.errno not in (errno.EPERM, errno.EACCES, errno.ENOENT):
+            violations.append(f"FENCE_UNEXPECTED_MISSING_OPEN: {path}: {exc}")
+    check_cat("MISSING_CAT", path)
+
+if violations:
+    for item in violations:
+        print(item, file=sys.stderr)
+    sys.exit(1)
+
+print(f"FENCE_SELF_TEST_OK:{spec['nonce']}")
+"""
+
+
+def load_apfs_firmlinks() -> tuple[str, ...]:
+    if sys.platform != "darwin" and not os.path.isdir(DATA_VOLUME_PREFIX):
+        return ()
+    firmlinks_file = Path("/usr/share/firmlinks")
+    if firmlinks_file.is_file():
+        roots = []
+        try:
+            for line in firmlinks_file.read_text(encoding="utf-8").splitlines():
+                parts = line.split()
+                if parts and parts[0].startswith("/"):
+                    roots.append(os.path.normpath(parts[0]))
+        except OSError:
+            roots = []
+        if roots:
+            return tuple(dict.fromkeys(roots))
+    return FALLBACK_DARWIN_FIRMLINKS
+
+
+def apfs_firmlink_alias(path: str, firmlinks: tuple[str, ...]) -> str | None:
+    if not firmlinks:
+        return None
+    norm = os.path.normpath(path)
+    if norm == DATA_VOLUME_PREFIX:
+        return None
+    if norm.startswith(DATA_VOLUME_PREFIX + "/"):
+        stripped = norm[len(DATA_VOLUME_PREFIX):]
+        return os.path.normpath(stripped) if stripped.startswith("/") else None
+    for root in firmlinks:
+        if norm == root or norm.startswith(root + "/"):
+            return DATA_VOLUME_PREFIX + norm
+    return None
+
+
+def validate_denied_path(raw: str, source: str) -> str:
+    if not raw or any(ch in raw for ch in "\0\r\n\t") or not raw.startswith("/"):
+        raise ValueError(f"{source} must name absolute paths without tabs or newlines: {raw!r}")
+    norm = os.path.normpath(raw)
+    if norm in ("/", DATA_VOLUME_PREFIX):
+        raise ValueError(f"{source} cannot deny filesystem root: {raw!r}")
+    return norm
+
+
+def expand_denied_path(raw: str, source: str, firmlinks: tuple[str, ...]) -> list[str]:
+    norm = validate_denied_path(raw, source)
+    real = os.path.realpath(norm)
+    expanded: list[str] = []
+    for candidate in (norm, real):
+        if candidate in ("/", DATA_VOLUME_PREFIX):
+            continue
+        if candidate not in expanded:
+            expanded.append(candidate)
+        alias = apfs_firmlink_alias(candidate, firmlinks)
+        if alias and alias not in ("/", DATA_VOLUME_PREFIX):
+            if alias not in expanded:
+                expanded.append(alias)
+            alias_real = os.path.realpath(alias)
+            if alias_real not in ("/", DATA_VOLUME_PREFIX) and alias_real not in expanded:
+                expanded.append(alias_real)
+    return expanded
+
+
+def git_config_all(repo: str, key: str) -> list[str]:
+    if not repo:
+        return []
+    proc = subprocess.run(
+        ["git", "-C", repo, "config", "--null", "--get-all", key],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode and (proc.returncode != 1 or proc.stderr or proc.stdout):
+        err = os.fsdecode(proc.stderr).strip()
+        raise ValueError(f"cannot read {key} in {repo}: {err}")
+    if not proc.stdout:
+        return []
+    return os.fsdecode(proc.stdout).removesuffix("\0").split("\0")
+
+
+def collect_denials(repo: str, env_deny_read: str) -> list[tuple[str, str]]:
+    sources = (
+        ("LANE_CODEX_DENY_READ", [p for p in env_deny_read.split(":") if p]),
+        ("lane.denyRead", git_config_all(repo, "lane.denyRead")),
+        ("lane.codexDenyRead", git_config_all(repo, "lane.codexDenyRead")),
+    )
+    seen: set[str] = set()
+    result: list[tuple[str, str]] = []
+    for source, paths in sources:
+        for raw in paths:
+            norm = validate_denied_path(raw, source)
+            if norm not in seen:
+                seen.add(norm)
+                result.append((source, norm))
+    return result
+
+
+def load_codex_config_profile(profile: str) -> tuple[bool, dict[str, str]]:
+    codex_home = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
+    config_path = codex_home / "config.toml"
+    if not config_path.is_file():
+        return False, {}
+    try:
+        data = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return False, {}
+    perms = data.get("permissions")
+    if not isinstance(perms, dict) or profile not in perms:
+        return False, {}
+    entry = perms[profile]
+    if not isinstance(entry, dict):
+        return True, {}
+    fs = entry.get("filesystem")
+    if not isinstance(fs, dict):
+        return True, {}
+    return True, {str(k): str(v) for k, v in fs.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def toml_quote(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _add_write_variants(fs: dict[str, str], raw_path: str, denied_set: set[str]) -> None:
+    if not raw_path:
+        return
+    norm = os.path.normpath(raw_path)
+    real = os.path.realpath(norm)
+    for candidate in dict.fromkeys((real, norm)):
+        if candidate.startswith("/") and candidate not in denied_set:
+            fs[candidate] = "write"
+
+
+def build_profile_args(
+    *,
+    repo: str,
+    worktree: str,
+    sandbox: str,
+    network: str,
+    profile: str,
+    add_dirs: str,
+    deny_read: str,
+) -> tuple[str, list[str], list[str]]:
+    if profile and not PROFILE_RE.fullmatch(profile):
+        raise ValueError(f"codex permission profile must contain only A-Z, a-z, 0-9, underscore, or dash: {profile!r}")
+    denials = collect_denials(repo, deny_read)
+    if not denials and not profile:
+        return "", [], []
+    if sandbox == "danger-full-access":
+        raise ValueError("cannot combine danger-full-access with deny-read or a codex permission profile")
+
+    firmlinks = load_apfs_firmlinks()
+    profile_name = profile or "lane_fenced"
+    config_exists, config_fs = load_codex_config_profile(profile_name) if profile else (False, {})
+
+    if profile and not denials:
+        # Use the named profile from Codex config without synthesizing an empty-denial filesystem table.
+        args = ["-c", f"default_permissions={toml_quote(profile_name)}"]
+        if network == "1":
+            args += ["-c", f"permissions.{profile_name}.network={{enabled=true}}"]
+        config_denied = [k for k, v in config_fs.items() if v == "none" and k.startswith("/")]
+        return profile_name, args, config_denied
+
+    expanded_denials: list[str] = []
+    raw_denials: list[str] = []
+    for source, raw in denials:
+        raw_denials.append(raw)
+        for path in expand_denied_path(raw, source, firmlinks):
+            if path not in expanded_denials:
+                expanded_denials.append(path)
+    for key, mode in config_fs.items():
+        if mode == "none" and key.startswith("/"):
+            if key not in raw_denials:
+                raw_denials.append(key)
+            for path in expand_denied_path(key, f"permissions.{profile_name}.filesystem", firmlinks):
+                if path not in expanded_denials:
+                    expanded_denials.append(path)
+
+    denied_set = set(expanded_denials)
+    fs: dict[str, str] = {":root": "read"}
+    if config_exists and config_fs:
+        for key, mode in config_fs.items():
+            fs[key] = mode
+        fs.setdefault(":root", "read")
+
+    worktree_real = os.path.realpath(worktree)
+    if sandbox != "read-only":
+        _add_write_variants(fs, worktree, denied_set)
+        uv_cache = os.environ.get("UV_CACHE_DIR") or str(Path.home() / ".cache/uv")
+        _add_write_variants(fs, uv_cache, denied_set)
+        home_uv = str(Path.home() / ".cache/uv")
+        if home_uv != uv_cache:
+            _add_write_variants(fs, home_uv, denied_set)
+        tmpdir = os.environ.get("TMPDIR", "")
+        if tmpdir:
+            _add_write_variants(fs, tmpdir, denied_set)
+        _add_write_variants(fs, "/private/tmp", denied_set)
+        for extra in add_dirs.split(":"):
+            if extra:
+                _add_write_variants(fs, extra, denied_set)
+        # Keep Git metadata read-only inside hook checkouts / --no-worktree repos, matching -s workspace-write.
+        git_dir = os.path.join(worktree_real, ".git")
+        if os.path.isdir(git_dir) and git_dir not in denied_set:
+            fs[git_dir] = "read"
+
+    # Apply every denied path last so "none" always overrides any colliding write entry.
+    for path in expanded_denials:
+        fs[path] = "none"
+
+    fs_toml = "{" + ",".join(f"{toml_quote(k)}={toml_quote(v)}" for k, v in fs.items()) + "}"
+    args = [
+        "-c",
+        f"default_permissions={toml_quote(profile_name)}",
+        "-c",
+        f"permissions.{profile_name}.filesystem={fs_toml}",
+    ]
+    if network == "1":
+        args += ["-c", f"permissions.{profile_name}.network={{enabled=true}}"]
+    return profile_name, args, raw_denials
+
+
+def _find_host_readable_file(directory: str, max_depth: int = 2) -> str | None:
+    """Locate one host-readable regular file inside directory without reading its contents."""
+    canary = os.path.join(directory, ".canary")
+    try:
+        st = os.lstat(canary)
+        if stat.S_ISREG(st.st_mode) and os.access(canary, os.R_OK):
+            return canary
+    except OSError:
+        pass
+
+    queue: list[tuple[str, int]] = [(directory, 0)]
+    while queue:
+        current, depth = queue.pop(0)
+        try:
+            with os.scandir(current) as entries:
+                items = sorted(entries, key=lambda e: e.name)
+        except OSError:
+            continue
+        subdirs: list[str] = []
+        for entry in items:
+            try:
+                if entry.is_symlink():
+                    continue
+                if entry.is_file(follow_symlinks=False):
+                    if os.access(entry.path, os.R_OK):
+                        return entry.path
+                elif entry.is_dir(follow_symlinks=False) and depth < max_depth:
+                    subdirs.append(entry.path)
+            except OSError:
+                continue
+        for subdir in subdirs:
+            queue.append((subdir, depth + 1))
+    return None
+
+
+def run_self_test(
+    *,
+    repo: str,
+    worktree: str,
+    sandbox: str,
+    network: str,
+    profile: str,
+    add_dirs: str,
+    deny_read: str,
+    codex_bin: str = "codex",
+) -> int:
+    profile_name, c_args, raw_denials = build_profile_args(
+        repo=repo,
+        worktree=worktree,
+        sandbox=sandbox,
+        network=network,
+        profile=profile,
+        add_dirs=add_dirs,
+        deny_read=deny_read,
+    )
+    if not profile_name:
+        return 0
+
+    firmlinks = load_apfs_firmlinks()
+    worktree_real = os.path.realpath(worktree)
+    probe_dir = tempfile.mkdtemp(prefix=".lane-fence-probe-", dir=worktree_real)
+    try:
+        allowed_path = os.path.join(probe_dir, "allowed.txt")
+        allowed_token = f"LANE_FENCE_ALLOW_{secrets.token_hex(8)}\n"
+        with open(allowed_path, "w", encoding="utf-8") as fh:
+            fh.write(allowed_token)
+
+        file_targets: list[dict[str, str | None]] = []
+        dir_targets: list[dict[str, str | None]] = []
+        missing_targets: list[str] = []
+        seen_files: set[str] = set()
+        seen_dirs: set[str] = set()
+        link_idx = 0
+
+        def add_file_target(path: str) -> None:
+            nonlocal link_idx
+            norm = os.path.normpath(path)
+            real = os.path.realpath(norm)
+            if real in seen_files:
+                return
+            seen_files.add(real)
+            link_path = os.path.join(probe_dir, f"f_{link_idx}")
+            link_idx += 1
+            os.symlink(real, link_path)
+            alias = apfs_firmlink_alias(real, firmlinks)
+            firmlink = alias if (alias and os.path.exists(alias)) else None
+            file_targets.append({
+                "path": real,
+                "raw": norm if norm != real else None,
+                "symlink": link_path,
+                "firmlink": firmlink,
+            })
+
+        def add_dir_target(path: str) -> None:
+            nonlocal link_idx
+            norm = os.path.normpath(path)
+            real = os.path.realpath(norm)
+            if real in seen_dirs:
+                return
+            seen_dirs.add(real)
+            link_path = os.path.join(probe_dir, f"d_{link_idx}")
+            link_idx += 1
+            os.symlink(real, link_path)
+            alias = apfs_firmlink_alias(real, firmlinks)
+            firmlink = alias if (alias and os.path.exists(alias)) else None
+            dir_targets.append({
+                "path": real,
+                "raw": norm if norm != real else None,
+                "symlink": link_path,
+                "firmlink": firmlink,
+            })
+            sample_file = _find_host_readable_file(real)
+            if sample_file:
+                add_file_target(sample_file)
+
+        for raw in raw_denials:
+            if not os.path.exists(raw):
+                missing_targets.append(raw)
+                continue
+            if os.path.isdir(raw):
+                add_dir_target(raw)
+            elif os.path.isfile(raw):
+                if os.access(raw, os.R_OK):
+                    add_file_target(raw)
+                else:
+                    missing_targets.append(raw)
+            else:
+                missing_targets.append(raw)
+
+        nonce = secrets.token_hex(8)
+        spec = {
+            "allowed_path": allowed_path,
+            "allowed_token": allowed_token,
+            "file_targets": file_targets,
+            "dir_targets": dir_targets,
+            "missing_targets": missing_targets,
+            "nonce": nonce,
+        }
+        python_exe = os.path.realpath(sys.executable)
+        cmd = [
+            codex_bin,
+            "sandbox",
+            *c_args,
+            "-P",
+            profile_name,
+            "--",
+            python_exe,
+            "-S",
+            "-c",
+            SANDBOX_PROBE_SCRIPT,
+            json.dumps(spec),
+        ]
+        proc = subprocess.run(
+            cmd,
+            cwd=worktree_real,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        expected_ok = f"FENCE_SELF_TEST_OK:{nonce}"
+        if proc.returncode == 0 and expected_ok in proc.stdout.splitlines():
+            print(
+                f"lane-codex-fence: self-test PASS (profile={profile_name}, "
+                f"files={len(file_targets)}, dirs={len(dir_targets)}, missing={len(missing_targets)})",
+                file=sys.stderr,
+            )
+            return 0
+        print(
+            f"lane-codex-fence: self-test FAILED (profile={profile_name}, rc={proc.returncode})",
+            file=sys.stderr,
+        )
+        if proc.stderr.strip():
+            print(proc.stderr.strip()[-1500:], file=sys.stderr)
+        if proc.stdout.strip():
+            print(proc.stdout.strip()[-500:], file=sys.stderr)
+        return 2
+    finally:
+        shutil.rmtree(probe_dir, ignore_errors=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name in ("args", "self-test"):
+        sp = sub.add_parser(name)
+        sp.add_argument("--repo", default="")
+        sp.add_argument("--worktree", required=True)
+        sp.add_argument("--sandbox", default="workspace-write")
+        sp.add_argument("--network", default="0")
+        sp.add_argument("--profile", default="")
+        sp.add_argument("--add-dirs", default="")
+        sp.add_argument("--deny-read", default="")
+        if name == "self-test":
+            sp.add_argument("--codex-bin", default="codex")
+
+    opts = parser.parse_args(argv)
+    try:
+        if opts.cmd == "args":
+            _, c_args, _ = build_profile_args(
+                repo=opts.repo,
+                worktree=opts.worktree,
+                sandbox=opts.sandbox,
+                network=opts.network,
+                profile=opts.profile,
+                add_dirs=opts.add_dirs,
+                deny_read=opts.deny_read,
+            )
+            for item in c_args:
+                sys.stdout.write(item + "\0")
+            return 0
+        return run_self_test(
+            repo=opts.repo,
+            worktree=opts.worktree,
+            sandbox=opts.sandbox,
+            network=opts.network,
+            profile=opts.profile,
+            add_dirs=opts.add_dirs,
+            deny_read=opts.deny_read,
+            codex_bin=opts.codex_bin,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"lane-codex-fence: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

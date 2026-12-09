@@ -26,7 +26,7 @@ usage() {
   cat >&2 <<'EOF'
 usage:
   lane run <name> --repo <path> --brief <file> [--worker codex|claude|opencode|agy] [--no-worktree] [--base <ref>]
-           [--keep-checkout] [--seed-patch <patch>] [--seed-file <file>]...
+           [--keep-checkout] [--seed-patch <patch>] [--seed-file <file>]... [--codex-permission-profile <name>]
       (a finished lane's checkout is harvested to $LANE_HOME/<name>.harvest/<stamp>/ and removed when the worker
        exits 0, see bin/lane-retire; --keep-checkout keeps it, for a lane you will resume; a failed lane keeps it)
       (a repo that caps its lanes, `git config lane.maxRunning <n>`, makes run wait until fewer than n of its lanes
@@ -48,15 +48,19 @@ usage:
       (opencode worker: no sandbox; a scrubbed env and a deny-list guard it, see bin/lane-opencode; exit 86 = balance exhausted)
       (opencode worker: a provider at capacity (429) is retried in the lane's session for ~20 min, then exit 85; lane resume continues it)
       (agy worker: LANE_AGY_MODEL=<m> LANE_AGY_EFFORT=<e> override Gemini 4 Neon at xhigh; consumer Google Account only)
-      (agy worker: LANE_AGY_ADD_DIRS=<a:b> adds writable roots. LANE_AGY_DENY_READ=<a:b> and each
-       `git config --add lane.agyDenyRead <absolute path>` add read denials to the default credential paths.
-       Terminal commands use Antigravity's sandbox. See bin/lane-agy for sandbox limits.)
+      (agy worker: LANE_AGY_ADD_DIRS=<a:b> adds writable roots. LANE_DENY_READ=<a:b>, LANE_AGY_DENY_READ=<a:b>,
+       `git config --add lane.denyRead <absolute path>`, and `git config --add lane.agyDenyRead <absolute path>` add
+       read denials to the default credential paths. Terminal commands use Antigravity's sandbox. See bin/lane-agy.)
       (agy worker: exit 86 means usage quota exhausted; capacity retries use LANE_AGY_CAPACITY_WAIT_S, default 1200, then exit 85)
       (agy worker: lane resume continues the recorded conversation; use --keep-checkout to resume after a success)
       (codex worker: LANE_CODEX_MODEL=<m> LANE_CODEX_EFFORT=<e> env override the defaults, gpt-6.2-astra at high effort)
       (codex worker: LANE_CODEX_ADD_DIRS=<a:b> adds writable roots; LANE_CODEX_NETWORK=1 enables network; git metadata stays read-only, so the parent merges and commits)
       (codex worker: LANE_CODEX_SANDBOX=<mode>, else `git config lane.codexSandbox <mode>` in the repo, picks codex's sandbox: workspace-write (default), read-only or danger-full-access)
       (codex worker: each `git config --add lane.codexAddDir <absolute dir>` in the repo adds a writable root to every codex lane)
+      (codex worker: LANE_DENY_READ=<a:b>, LANE_CODEX_DENY_READ=<a:b>, `git config --add lane.denyRead <absolute path>`,
+       `git config --add lane.codexDenyRead <absolute path>`, and --codex-permission-profile <name> / LANE_CODEX_PROFILE
+       launch Codex with a permissions profile without -s/--add-dir and run a fail-closed codex sandbox self-test first;
+       lane resume only appends denials and cannot clear a recorded profile)
       (codex worker: a model at capacity is waited out and codex started again on the checkout for ~30 min, then exit 85; lane resume continues it)
   lane review <name> [--model <m>] [--effort <e>] [--focus <file>] [--report <file>] [--out <file>] [--bg]
   lane ls [--stall-min <minutes>]
@@ -66,7 +70,7 @@ usage:
   lane slots --repo <path>
       (`<live> <cap>`: the repo's live lanes and its lane.maxRunning, none without one; never waits)
   lane stop <name>
-  lane resume <name> [--note <file>|--no-note]
+  lane resume <name> [--note <file>|--no-note] [--codex-permission-profile <name>]
       (exported worker settings override recorded settings; all others are retained)
   lane reap <name> [--force]
       (without --force it shows the diff; --force harvests, then removes the checkout; a retired lane loses only its
@@ -214,13 +218,17 @@ review_lock_path() {
 
 resolve_worker_settings() {
   local metadata="${1:-}"
+  local repo="${2:-}"
+  local worker="${3:-}"
   local resolved
   local key
   local value
   require_python
-  resolved=$(python3 - "$metadata" <<'PY'
+  resolved=$(python3 - "$metadata" "$repo" "$worker" <<'PY'
 import json
 import os
+import re
+import subprocess
 import sys
 
 # Model and effort always reach the worker's command line. An empty effort used to mean "whatever the CLI has
@@ -232,6 +240,9 @@ defaults = {
     "codex_network": "0",
     # Empty: the repo's lane.codexSandbox, else workspace-write, resolved at launch (resolve_codex_sandbox).
     "codex_sandbox": "",
+    "deny_read": "",
+    "codex_deny_read": "",
+    "codex_profile": "",
     "claude_model": "opus",
     "claude_effort": "high",
     "claude_add_dirs": "",
@@ -244,9 +255,10 @@ defaults = {
     "agy_add_dirs": "",
     "agy_deny_read": "",
 }
+metadata_path, repo_path, worker_name = sys.argv[1:4]
 recorded = {}
-if sys.argv[1]:
-    with open(sys.argv[1], encoding="utf-8") as handle:
+if metadata_path:
+    with open(metadata_path, encoding="utf-8") as handle:
         metadata = json.load(handle)
     if "worker_settings" not in metadata:
         print("lane: warning: original worker settings are unknown; using caller environment", file=sys.stderr)
@@ -262,8 +274,8 @@ settings = {}
 for key, default in defaults.items():
     env_key = "LANE_" + key.upper()
     value = os.environ.get(env_key, recorded.get(key, default))
-    if key == "agy_deny_read":
-        # A resume can add denials to the lane's saved set.
+    if key in ("agy_deny_read", "codex_deny_read", "deny_read"):
+        # A resume can add denials to the lane's saved set, never drop them.
         paths = (recorded.get(key, "") + ":" + value).split(":")
         value = ":".join(dict.fromkeys(path for path in paths if path))
     if any(char in value for char in "\t\r\n"):
@@ -276,8 +288,37 @@ for key, default in defaults.items():
         value = "1" if value == "1" else "0"
     elif key == "codex_sandbox" and value not in ("", "read-only", "workspace-write", "danger-full-access"):
         sys.exit(f"lane: {env_key} must be read-only, workspace-write or danger-full-access: {value}")
+    elif key == "codex_profile":
+        if recorded.get(key) and not value:
+            sys.exit("lane: cannot clear recorded codex_profile on resume")
+        if value and not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+            sys.exit(f"lane: {env_key} must contain only A-Z, a-z, 0-9, underscore, or dash: {value}")
     settings[key] = value
-    print(f"{env_key}\t{value}")
+
+if worker_name == "codex" and repo_path:
+    # Persist repo deny-read entries into codex_deny_read so lane resume stays append-only even if git config changes.
+    repo_denials = []
+    for git_key in ("lane.denyRead", "lane.codexDenyRead"):
+        cfg = subprocess.run(
+            ["git", "-C", repo_path, "config", "--null", "--get-all", git_key],
+            capture_output=True, check=False,
+        )
+        if cfg.returncode and (cfg.returncode != 1 or cfg.stderr or cfg.stdout):
+            sys.exit(f"lane: cannot read {git_key} in {repo_path}: {os.fsdecode(cfg.stderr).strip()}")
+        if cfg.stdout:
+            for raw in os.fsdecode(cfg.stdout).removesuffix("\0").split("\0"):
+                if not raw or not raw.startswith("/") or any(c in raw for c in "\t\r\n\0"):
+                    sys.exit(f"lane: {git_key} in {repo_path} must name absolute paths without tabs or newlines: {raw!r}")
+                repo_denials.append(os.path.normpath(raw))
+    for env_key, setting_key in (("LANE_DENY_READ", "deny_read"), ("LANE_CODEX_DENY_READ", "codex_deny_read")):
+        for raw in [p for p in settings[setting_key].split(":") if p]:
+            if not raw.startswith("/"):
+                sys.exit(f"lane: {env_key} must name absolute paths without tabs or newlines: {raw!r}")
+    merged = [p for p in (settings["codex_deny_read"] + ":" + ":".join(repo_denials)).split(":") if p]
+    settings["codex_deny_read"] = ":".join(dict.fromkeys(os.path.normpath(p) for p in merged))
+
+for key, value in settings.items():
+    print(f"LANE_{key.upper()}\t{value}")
 print("WORKER_SETTINGS\t" + json.dumps(settings, sort_keys=True))
 PY
   ) || die "could not resolve worker settings"
@@ -304,7 +345,10 @@ print_worker_settings() {
       echo "lane: settings agy_model=$LANE_AGY_MODEL agy_effort=$LANE_AGY_EFFORT add_dirs=$LANE_AGY_ADD_DIRS"
       ;;
     *)
-      echo "lane: settings codex_model=$LANE_CODEX_MODEL codex_effort=$LANE_CODEX_EFFORT add_dirs=$LANE_CODEX_ADD_DIRS network=$LANE_CODEX_NETWORK sandbox=$LANE_CODEX_SANDBOX"
+      local codex_fence_note=""
+      if [ -n "${LANE_CODEX_PROFILE:-}" ]; then codex_fence_note="$codex_fence_note profile=$LANE_CODEX_PROFILE"; fi
+      if [ -n "${LANE_CODEX_DENY_READ:-}" ] || [ -n "${LANE_DENY_READ:-}" ]; then codex_fence_note="$codex_fence_note deny_read=on"; fi
+      echo "lane: settings codex_model=$LANE_CODEX_MODEL codex_effort=$LANE_CODEX_EFFORT add_dirs=$LANE_CODEX_ADD_DIRS network=$LANE_CODEX_NETWORK sandbox=$LANE_CODEX_SANDBOX$codex_fence_note"
       ;;
   esac
 }
@@ -1038,6 +1082,10 @@ launch_worker() {
     add_cpu_slot_writable_root "$worktree"
     add_repo_writable_roots "$repo"
     resolve_codex_sandbox "$repo"
+    if [ -n "${LANE_CODEX_DENY_READ:-}" ] || [ -n "${LANE_DENY_READ:-}" ] || [ -n "${LANE_CODEX_PROFILE:-}" ]; then
+      [ "$LANE_CODEX_SANDBOX" != danger-full-access ] ||
+        die "cannot combine danger-full-access with deny-read or a codex permission profile"
+    fi
     LANE_CODEX_GIT_HOOKS=""
     if [ "$LANE_CODEX_SANDBOX" = danger-full-access ]; then
       LANE_CODEX_GIT_HOOKS=$(codex_git_hooks)
@@ -1100,13 +1148,68 @@ launch_worker() {
         codex_args+=(-c "shell_environment_policy.set.LANE_WORKER=\"1\""
           -c "shell_environment_policy.set.LANE_NAME=\"$LANE_NAME\""
           -c "shell_environment_policy.set.LANE_HOME=\"$LANE_HOME\"")
-        # Extra writable roots, colon-separated (e.g. a host cpu-slot directory).
-        IFS=: read -r -a extra_dirs <<< "$LANE_CODEX_ADD_DIRS"
-        for extra_dir in "${extra_dirs[@]}"; do
-          if [ -n "$extra_dir" ]; then codex_args+=(--add-dir "$extra_dir"); fi
-        done
-        if [ "$LANE_CODEX_NETWORK" = 1 ]; then
-          codex_args+=(-c "sandbox_workspace_write.network_access=true")
+        codex_fenced=false
+        if [ -n "${LANE_CODEX_DENY_READ:-}" ] || [ -n "${LANE_DENY_READ:-}" ] || [ -n "${LANE_CODEX_PROFILE:-}" ]; then
+          codex_fenced=true
+        fi
+        if [ "$codex_fenced" = true ]; then
+          # When any deny-read path or profile is active, omit -s and --add-dir (which silently override Codex
+          # permission profiles) and emit the verified profile -c overrides instead.
+          fence_args_file="$LANE_HOME/$LANE_NAME.fence-args.$$"
+          fence_deny="${LANE_DENY_READ:-}:${LANE_CODEX_DENY_READ:-}"
+          if ! "$LANE_CODEX_FENCE" args --repo "$LANE_REPO" --worktree "$worktree" \
+            --sandbox "$LANE_CODEX_SANDBOX" --network "$LANE_CODEX_NETWORK" \
+            --profile "${LANE_CODEX_PROFILE:-}" --add-dirs "${LANE_CODEX_ADD_DIRS:-}" \
+            --deny-read "$fence_deny" > "$fence_args_file"; then
+            rm -f "$fence_args_file"
+            echo "lane: failed to build codex fence profile; aborting before codex exec" >&2
+            state_tmp="${checkout_state}.tmp.$$"
+            printf "CHECKOUT=kept fence self-test failed\n" > "$state_tmp"
+            mv "$state_tmp" "$checkout_state"
+            marker_tmp="${marker}.tmp.$$"
+            printf "EXIT=2\nFENCE_SELF_TEST_FAILED\n" > "$marker_tmp"
+            mv "$marker_tmp" "$marker"
+            exit 2
+          fi
+          fence_args=()
+          while IFS= read -r -d "" fence_arg; do
+            fence_args+=("$fence_arg")
+          done < "$fence_args_file"
+          rm -f "$fence_args_file"
+          if [ "${#fence_args[@]}" -eq 0 ]; then
+            echo "lane: empty codex fence profile; aborting before codex exec" >&2
+            state_tmp="${checkout_state}.tmp.$$"
+            printf "CHECKOUT=kept fence self-test failed\n" > "$state_tmp"
+            mv "$state_tmp" "$checkout_state"
+            marker_tmp="${marker}.tmp.$$"
+            printf "EXIT=2\nFENCE_SELF_TEST_FAILED\n" > "$marker_tmp"
+            mv "$marker_tmp" "$marker"
+            exit 2
+          fi
+          codex_args+=("${fence_args[@]}")
+          # Mandatory fail-closed pre-work canary self-test inside codex sandbox BEFORE launching codex exec.
+          if ! "$LANE_CODEX_FENCE" self-test --repo "$LANE_REPO" --worktree "$worktree" \
+            --sandbox "$LANE_CODEX_SANDBOX" --network "$LANE_CODEX_NETWORK" \
+            --profile "${LANE_CODEX_PROFILE:-}" --add-dirs "${LANE_CODEX_ADD_DIRS:-}" \
+            --deny-read "$fence_deny"; then
+            echo "lane: codex fence self-test failed; aborting before codex exec" >&2
+            state_tmp="${checkout_state}.tmp.$$"
+            printf "CHECKOUT=kept fence self-test failed\n" > "$state_tmp"
+            mv "$state_tmp" "$checkout_state"
+            marker_tmp="${marker}.tmp.$$"
+            printf "EXIT=2\nFENCE_SELF_TEST_FAILED\n" > "$marker_tmp"
+            mv "$marker_tmp" "$marker"
+            exit 2
+          fi
+        else
+          # Extra writable roots, colon-separated (e.g. a host cpu-slot directory).
+          IFS=: read -r -a extra_dirs <<< "$LANE_CODEX_ADD_DIRS"
+          for extra_dir in "${extra_dirs[@]}"; do
+            if [ -n "$extra_dir" ]; then codex_args+=(--add-dir "$extra_dir"); fi
+          done
+          if [ "$LANE_CODEX_NETWORK" = 1 ]; then
+            codex_args+=(-c "sandbox_workspace_write.network_access=true")
+          fi
         fi
         if [ -n "${LANE_CODEX_GIT_HOOKS:-}" ]; then
           codex_args+=(-c "shell_environment_policy.set.GIT_CONFIG_COUNT=\"1\""
@@ -1122,7 +1225,11 @@ launch_worker() {
         capacity_waited=0
         while :; do
           log_offset=$(wc -c < "$log")
-          caffeinate -i codex exec "${codex_args[@]}" -s "$LANE_CODEX_SANDBOX" --add-dir "$HOME/.cache/uv" --skip-git-repo-check "$attempt_prompt" < /dev/null
+          if [ "$codex_fenced" = true ]; then
+            caffeinate -i codex exec "${codex_args[@]}" --skip-git-repo-check "$attempt_prompt" < /dev/null
+          else
+            caffeinate -i codex exec "${codex_args[@]}" -s "$LANE_CODEX_SANDBOX" --add-dir "$HOME/.cache/uv" --skip-git-repo-check "$attempt_prompt" < /dev/null
+          fi
           codex_rc=$?
           if [ "$codex_rc" = 0 ] || ! tail -c +"$((log_offset + 1))" "$log" | grep -q "Selected model is at capacity"; then
             break
@@ -1254,6 +1361,7 @@ A provider capacity error stopped your previous attempt. The checkout keeps its 
   nohup /usr/bin/nice -n "$(lane_nice)" /usr/bin/perl -MPOSIX -e 'POSIX::setsid() or die "lane: setsid: $!\n"; exec { $ARGV[0] } @ARGV or die "lane: exec: $!\n"' \
     env PYTHONUNBUFFERED=1 LANE_WORKER=1 UV_CACHE_DIR="$HOME/.cache/uv" LANE_NAME="$name" LANE_REPO="$repo" LANE_LOG="$log" \
     LANE_OPENCODE_HELPER="$LANE_BIN_DIR/lane-opencode" LANE_AGY_HELPER="$LANE_BIN_DIR/lane-agy" \
+    LANE_CODEX_FENCE="$LANE_BIN_DIR/lane-codex-fence" \
     LANE_RETIRE="$LANE_BIN_DIR/lane-retire" LANE_HOME="$LANE_HOME" \
     LANE_ARCHIVE="$LANE_BIN_DIR/lane-archive" \
     LANE_CHECKOUT_MODE="$checkout_mode" LANE_CHECKOUT_BASE="$checkout_base" LANE_BRANCH="$branch" \
@@ -1541,6 +1649,8 @@ cmd_run() {
   local seed_patch=""
   local seed_list=""
   local seed
+  local codex_profile=""
+  local codex_profile_set="false"
 
   validate_name "$name"
   lane_nice >/dev/null
@@ -1589,12 +1699,24 @@ cmd_run() {
 }$seed"
         shift 2
         ;;
+      --codex-permission-profile)
+        [ "$#" -ge 2 ] || die "--codex-permission-profile requires a name"
+        codex_profile="$2"
+        codex_profile_set="true"
+        shift 2
+        ;;
       *) die "unknown run option: $1" ;;
     esac
   done
   [ -n "$repo" ] || die "run requires --repo"
   [ -n "$brief" ] || die "run requires --brief"
   case "$worker" in codex | claude | opencode | agy | fake | fake-hang) ;; *) die "worker must be codex, claude, opencode or agy" ;; esac
+  if [ "$codex_profile_set" = true ]; then
+    [ "$worker" = codex ] || die "--codex-permission-profile applies only to --worker codex"
+    [ -n "$codex_profile" ] || die "--codex-permission-profile requires a non-empty name"
+    validate_plain_value "codex permission profile" "$codex_profile"
+    export LANE_CODEX_PROFILE="$codex_profile"
+  fi
   validate_plain_value "repo" "$repo"
   validate_plain_value "brief" "$brief"
   validate_plain_value "base" "$base"
@@ -1644,7 +1766,7 @@ cmd_run() {
   check_api_budget "$worker"
   acquire_slot "$name" "$repo_root"
   base_oid=$(git -C "$repo_root" rev-parse --verify --quiet "$base^{commit}") || die "base is not a commit in $repo_root: $base"
-  resolve_worker_settings
+  resolve_worker_settings "" "$repo_root" "$worker"
   case "$checkout_mode" in
     hook)
       worktree=$(ensure_hook_checkout "$name" "$repo_root" "$base_oid" "$hook" "$brief" "$seed_patch" "$seed_list")
@@ -2271,6 +2393,8 @@ cmd_resume() {
   local keep_checkout
   local hook
   local harvest
+  local codex_profile=""
+  local codex_profile_set="false"
   validate_name "$name"
   lane_nice >/dev/null
   while [ "$#" -gt 0 ]; do
@@ -2285,6 +2409,12 @@ cmd_resume() {
         [ "$no_note" = "false" ] && [ -z "$note_source" ] || die "pass only one of --note or --no-note"
         no_note="true"
         shift
+        ;;
+      --codex-permission-profile)
+        [ "$#" -ge 2 ] || die "--codex-permission-profile requires a name"
+        codex_profile="$2"
+        codex_profile_set="true"
+        shift 2
         ;;
       *) die "unknown resume option: $1" ;;
     esac
@@ -2325,7 +2455,13 @@ cmd_resume() {
     die "$repo declares a checkout hook ($hook): a $worker lane resumes only in a checkout the hook built, and $name has a $checkout_mode checkout; start a new lane"
   fi
   [ "$checkout_mode" != hook ] || [ -n "$hook" ] || die "$repo no longer declares the checkout hook $name was built by"
-  resolve_worker_settings "$metadata"
+  if [ "$codex_profile_set" = true ]; then
+    [ "$worker" = codex ] || die "--codex-permission-profile applies only to a codex lane"
+    [ -n "$codex_profile" ] || die "--codex-permission-profile requires a non-empty name"
+    validate_plain_value "codex permission profile" "$codex_profile"
+    export LANE_CODEX_PROFILE="$codex_profile"
+  fi
+  resolve_worker_settings "$metadata" "$repo" "$worker"
   # The note is settled before the hook runs, so the hook checks the text the worker will read.
   if [ "$no_note" = "false" ]; then
     note_path="$LANE_HOME/$name.resume-note.md"

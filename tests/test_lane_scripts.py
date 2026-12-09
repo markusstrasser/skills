@@ -146,18 +146,39 @@ def agy_calls(tmp_path):
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
+def _with_firmlink(paths):
+    """Expand paths the same way bin/lane-agy does on macOS APFS."""
+    out = set()
+    has_data_vol = os.path.isdir("/System/Volumes/Data")
+    for path in paths:
+        norm = Path(os.path.normpath(path))
+        resolved = Path(path).resolve()
+        for candidate in (norm, resolved):
+            out.add(candidate)
+            if has_data_vol:
+                text = str(candidate)
+                if text.startswith("/System/Volumes/Data/"):
+                    out.add(Path(text.removeprefix("/System/Volumes/Data")))
+                elif text.startswith(("/Users/", "/private/", "/Applications/", "/Library/", "/Volumes/", "/opt/", "/usr/local/", "/cores/")):
+                    out.add(Path("/System/Volumes/Data" + text))
+    return out
+
+
 def test_agy_lane_captures_conversation_and_resumes_in_its_checkout(tmp_path, agy_lane):
     lane, home, repo, brief = agy_lane
     shared = tmp_path / "shared cache"
     shared.mkdir()
     env_deny, repo_deny = shared / "env denied", shared / "repo denied"
+    unified_env_deny, unified_repo_deny = shared / "unified env", shared / "unified repo"
     alias = tmp_path / "alias"
     alias.symlink_to(shared, target_is_directory=True)
     other_deny = tmp_path / "another repo denial"
     for path in (repo_deny, other_deny):
         subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.agyDenyRead", str(path)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.denyRead", str(unified_repo_deny)], check=True)
     launch = lane("run", "gem", "--repo", str(repo), "--brief", str(brief), "--worker", "agy", "--keep-checkout",
                   FAKE_AGY_MODE="hold", LANE_AGY_ADD_DIRS=str(shared),
+                  LANE_DENY_READ=str(unified_env_deny),
                   LANE_AGY_DENY_READ=f"{alias / env_deny.name}:{repo_deny}")
     assert "agy_model=gemini-4-neon agy_effort=xhigh" in launch
     assert wait_for_lane_file(home / "gem.agy-session") == "fake-conversation"
@@ -180,13 +201,14 @@ def test_agy_lane_captures_conversation_and_resumes_in_its_checkout(tmp_path, ag
     assert settings["useG1Credits"] is False and settings["allowNonWorkspaceAccess"] is False
     assert settings["permissions"]["allow"] == ["read_file(*)", "read_url(*)"]
     deny = settings["permissions"]["deny"]
+    expected_read_paths = _with_firmlink((
+        env_deny, repo_deny, alias / env_deny.name, other_deny, unified_env_deny, unified_repo_deny,
+        *(tmp_path / "account" / suffix for suffix in
+          (".modal.toml", ".config/secrets", ".config/sops", ".ssh", ".aws", ".netrc", ".env", ".codex",
+           ".claude", ".config/gh", ".git-credentials", ".docker", ".npmrc", ".pypirc")),
+    ))
     assert {rule for rule in deny if rule.startswith("read_file(")} == {
-        f"read_file({path})" for path in (
-            env_deny, repo_deny, alias / env_deny.name, other_deny,
-            *(tmp_path / "account" / suffix for suffix in
-              (".modal.toml", ".config/secrets", ".config/sops", ".ssh", ".aws", ".netrc", ".env", ".codex",
-               ".claude", ".config/gh", ".git-credentials", ".docker", ".npmrc", ".pypirc")),
-        )
+        f"read_file({path})" for path in expected_read_paths
     }
     assert {f"write_file({checkout}/.git)", f"write_file({repo}/.git)", f"write_file({repo}/.git/worktrees/codex-gem)"} <= set(deny)
     assert {"command(security)", "command(/usr/bin/security)"} <= set(deny)
@@ -206,7 +228,7 @@ def test_agy_lane_captures_conversation_and_resumes_in_its_checkout(tmp_path, ag
     assert resumed[resumed.index("--model") + 1] == "gemini-4-carbon-medium"
     assert resumed[resumed.index("--add-dir") + 1] == str(shared)
     resumed_deny = json.loads(resumed[resumed.index("--settings") + 1])["permissions"]["deny"]
-    assert set(resumed_deny) == {*deny, f"read_file({new_env_deny})", f"read_file({new_repo_deny})"}
+    assert set(resumed_deny) == {*deny, *(f"read_file({p})" for p in _with_firmlink((new_env_deny, new_repo_deny)))}
     assert "Continue the AGY task." in resumed[resumed.index("-p") + 1]
     assert "agy changed this" in (checkout / "tracked.txt").read_text()
     lane("reap", "gem", "--force")
