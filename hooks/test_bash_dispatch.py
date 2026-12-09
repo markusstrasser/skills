@@ -2082,3 +2082,50 @@ def test_git_readonly_fastpaths_skip_subprocesses(git_sandbox, monkeypatch):
     )
     assert called == ["stale", "commit", "destruct"]
 
+
+
+# --- log-only switch (hook_log_only.py) ------------------------------------
+
+def _log_only_env(sandbox, names):
+    from datetime import datetime, timedelta, timezone
+    p = os.path.join(sandbox["home"], ".claude", "hook-log-only.json")
+    exp = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0).isoformat()
+    with open(p, "w") as f:
+        json.dump({n: exp for n in names}, f)
+    env = dict(sandbox["env"])
+    env["HOOK_LOG_ONLY_FILE"] = p
+    env["HOOK_TRIGGER_LOG"] = os.path.join(sandbox["home"], "triggers.jsonl")
+    return env
+
+
+def _trigger_rows(env):
+    try:
+        with open(env["HOOK_TRIGGER_LOG"]) as f:
+            return [json.loads(line) for line in f if line.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def test_log_only_mutate_gate_leaves_command_and_logs(sandbox):
+    env = _log_only_env(sandbox, ["uv-python-guard"])
+    env_ = {"tool_name": "Bash", "tool_input": {"command": "python3 foo.py"}, "cwd": sandbox["cwd"]}
+    disp = run_dispatcher(env_, env, sandbox["cwd"])
+    assert disp["exit_code"] == 0
+    assert disp["final_command"] == "python3 foo.py"
+    rows = _trigger_rows(env)
+    assert any(r.get("hook") == "dispatch:uv-python-guard" and r.get("action") == "log-only" for r in rows), rows
+
+
+def test_without_log_only_entry_mutate_gate_rewrites(sandbox):
+    env = _log_only_env(sandbox, [])
+    env_ = {"tool_name": "Bash", "tool_input": {"command": "python3 foo.py"}, "cwd": sandbox["cwd"]}
+    disp = run_dispatcher(env_, env, sandbox["cwd"])
+    assert disp["final_command"] == "uv run python3 foo.py"
+    assert not any(r.get("action") == "log-only" for r in _trigger_rows(env))
+
+
+def test_log_only_never_disables_a_block(sandbox):
+    env = _log_only_env(sandbox, ["uv-python-guard"])
+    env_ = {"tool_name": "Bash", "tool_input": {"command": "uvx python3 -c 'import duckdb'"}, "cwd": sandbox["cwd"]}
+    disp = run_dispatcher(env_, env, sandbox["cwd"])
+    assert disp["exit_code"] == 2

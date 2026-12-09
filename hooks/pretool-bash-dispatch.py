@@ -3314,6 +3314,14 @@ def _log_gate(name: str, kind: str, noted: bool = False) -> None:
         pass
 
 
+def _log_only_names() -> dict:
+    """Active log-only switches; any failure reads as none (gates act normally)."""
+    try:
+        return _load_module(HOOKS_DIR / "hook_log_only.py", "hook_log_only").active()
+    except Exception:
+        return {}
+
+
 def main() -> None:
     raw_payload = sys.stdin.read()
     try:
@@ -3326,6 +3334,7 @@ def main() -> None:
     current_ti = dict(envelope.get("tool_input") or {})
     original_ti = dict(current_ti)
     advisories: list[str] = []
+    log_only = _log_only_names()
 
     for gate in MANIFEST:
         cmd_for_if = current_ti.get("command", "") or ""
@@ -3339,6 +3348,11 @@ def main() -> None:
         except Exception:
             continue  # fail-open: a dispatcher-level bug in one gate never blocks
         kind, val = _classify(result)
+        if kind in ("mutate", "advise") and gate["name"] in log_only:
+            # Operator-approved off-window (hook_log_only.py): discard the
+            # rewrite/advisory, record it. Blocks never honor log-only.
+            _log_trigger(f"dispatch:{gate['name']}", "log-only", kind, cmd_for_if)
+            continue
         _log_gate(gate["name"], kind, kind == "mutate" and bool(_mutate_note(result)))
         if kind == "block":
             msg = val if isinstance(val, str) else json.dumps(val)
