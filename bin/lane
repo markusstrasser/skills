@@ -39,7 +39,7 @@ usage:
        `<hook> --verify <dest> <base-oid>`, env LANE_NAME LANE_REPO LANE_BRIEF LANE_SEED_PATCH LANE_SEED_FILES; the
        seeds go only to a new checkout; <dest>/.git/lane-checkout.json may name {"env": {...}} for the worker and
        {"provided": {<path>: <sha256>}} for inputs the hook copied in, which a harvest skips while unchanged)
-      (run and resume refuse cited repo paths missing from the checkout unless LANE_BRIEF_PATHS=warn)
+      (run and resume refuse missing cited repo paths unless LANE_BRIEF_PATHS=warn. A claimed launch writes EXIT=2 and the reason to <name>.done.)
       (claude worker: LANE_CLAUDE_MODEL=<m> LANE_CLAUDE_EFFORT=<e> env override the defaults, opus at high effort)
       (claude worker: LANE_CLAUDE_ADD_DIRS=<a:b> passes each directory as --add-dir, for writes outside the checkout)
       (claude worker: LANE_CLAUDE_CONTINUE=1 makes lane resume continue the lane's conversation, not start a new session)
@@ -82,7 +82,16 @@ EOF
 }
 
 die() {
-  echo "lane: $*" >&2
+  local message="lane: $*"
+  echo "$message" >&2
+  # run and resume set this only while they own the name and no worker owns its completion marker. An existing
+  # marker belongs to the previous run: overwriting its EXIT=0 made the next --no-note resume re-send a finished note.
+  if [ -n "${refusal_marker:-}" ] && [ ! -e "$refusal_marker" ]; then
+    local tmp="${refusal_marker}.tmp.$$"
+    if ! { printf '%s\n' 'EXIT=2' "$message" >"$tmp" && mv -f "$tmp" "$refusal_marker"; }; then
+      echo "lane: could not write refusal marker: $refusal_marker" >&2
+    fi
+  fi
   exit 2
 }
 
@@ -305,7 +314,7 @@ json_write() {
   local tmp="${output}.tmp.$$"
   shift
   require_python
-  python3 - "$tmp" "$@" <<'PY'
+  python3 - "$tmp" "$@" <<'PY' || return
 import json
 import os
 import sys
@@ -486,7 +495,7 @@ ensure_hook_checkout() {
   else
     disk_floor "$repo" --path "$LANE_HOME" --what "lane checkout $dest" \
       --hint "lane ls, then lane reap <finished-lane> --force" || die "disk below the floor; reclaim first"
-    mkdir -p "$LANE_HOME/checkouts"
+    mkdir -p "$LANE_HOME/checkouts" || die "cannot create $LANE_HOME/checkouts"
     if run_checkout_hook "$hook" "$name" "$repo" "$brief" "" "$seed_patch" "$seed_list" "$dest" "$base"; then
       rc=0
     else
@@ -500,7 +509,7 @@ ensure_hook_checkout() {
       die "checkout hook $hook failed (rc=$rc) or built no git checkout at $dest"
     fi
     # lane-retire tells the lane's own commits from the checkout's by this base; lane owns it, not the hook.
-    git -C "$dest" rev-parse HEAD >"$dest/.git/lane-checkout-base"
+    git -C "$dest" rev-parse HEAD >"$dest/.git/lane-checkout-base" || die "cannot record checkout base for $dest"
   fi
   printf '%s\n' "$dest"
 }
@@ -931,11 +940,11 @@ ensure_worktree() {
     # commands instead of letting the lane die on ENOSPC (2026-10-24: 9.8 GiB free).
     disk_floor "$repo" --path "$repo" --what "lane worktree $worktree" \
       --hint "lane ls, then lane reap <finished-lane> --force" || die "disk below the floor; reclaim first"
-    mkdir -p "$(dirname "$worktree")"
+    mkdir -p "$(dirname "$worktree")" || die "cannot create the parent directory of $worktree"
     if git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
-      git -C "$repo" worktree add "$worktree" "$branch" >&2
+      git -C "$repo" worktree add "$worktree" "$branch" >&2 || die "cannot add worktree $worktree on $branch"
     else
-      git -C "$repo" worktree add -b "$branch" "$worktree" "$base" >&2
+      git -C "$repo" worktree add -b "$branch" "$worktree" "$base" >&2 || die "cannot add worktree $worktree from $base"
     fi
     run_worktree_prepare "$repo" "$worktree"
   fi
@@ -946,17 +955,19 @@ build_prompt() {
   local worker="$1"
   local brief="$2"
   local resume_note="$3"
+  local brief_text note_text
   local prompt
+  brief_text=$(<"$brief") || return
   if [ "$worker" = "claude" ]; then
-    prompt=$(<"$brief")
+    prompt="$brief_text"
   elif [ "$worker" = "opencode" ] || [ "$worker" = "agy" ]; then
     # The prompt repeats the git contract for both third-party workers. Their helpers set the tool permissions.
-    prompt="$(<"$brief")
+    prompt="$brief_text
 
 Git state belongs to the parent: edit files and run checks, but do not stage, commit, merge, stash or switch branches. Do not stop or kill processes you did not start. End by listing every path you changed."
   elif [ "${LANE_CODEX_SANDBOX:-}" = danger-full-access ]; then
     # No sandbox keeps git metadata read-only, so the contract is in the prompt, as for OpenCode.
-    prompt="$(<"$brief")
+    prompt="$brief_text
 
 Git state belongs to the parent: edit files and run checks, but do not stage, commit, merge, stash or switch branches. Do not stop or kill processes you did not start. End by listing every path you changed."
   else
@@ -967,12 +978,13 @@ Git state belongs to the parent: edit files and run checks, but do not stage, co
     # The brief goes inline, never as a path: the sandbox reads the whole disk, and a path into the parent's
     # checkout led a codex reviewer from its filtered checkout into the primary one, where it read an unfiltered
     # patch beside its brief (genomics 2026-11-02 review-row107-repo).
-    prompt="$(<"$brief")
+    prompt="$brief_text
 
 Git metadata is read-only in this sandbox: edit files and run checks, but do not merge, stage or commit. The parent does that. The sandbox also denies ps and sysctl, so /usr/bin/time -l exits 1 after a successful command: measure time and memory from Python (time.perf_counter, resource.getrusage). End by listing every path you changed."
   fi
   if [ -n "$resume_note" ]; then
-    prompt="$(<"$resume_note")
+    note_text=$(<"$resume_note") || return
+    prompt="$note_text
 
 $prompt"
   fi
@@ -1021,20 +1033,6 @@ launch_worker() {
   log=$(log_path "$name")
   marker=$(done_path "$name")
   checkout_state=$(checkout_state_path "$name")
-  lock_lane_launch "$name"
-  if [ -f "$metadata" ]; then
-    local old_pid
-    local old_started_epoch
-    old_pid=$(json_get "$metadata" pid 2>/dev/null || true)
-    old_started_epoch=$(json_get "$metadata" started_epoch 2>/dev/null || true)
-    if [ -n "$old_pid" ] && lane_group_is_alive "$old_pid" "$old_started_epoch" && [ ! -f "$marker" ]; then
-      die "$name is already running as pid $old_pid"
-    fi
-  fi
-
-  if [ "$resume_mode" = false ]; then
-    resolve_worker_settings
-  fi
   if [ "$worker" = codex ]; then
     add_uv_cache_writable_root "$worktree"
     add_cpu_slot_writable_root "$worktree"
@@ -1056,12 +1054,13 @@ launch_worker() {
     done <<<"$env_lines"
   fi
 
-  mkdir -p "$LANE_HOME"
-  rm -f "$marker" "$checkout_state" "$LANE_HOME/$name.agy-session.tmp"
-  if [ "$resume_mode" = false ]; then rm -f "$LANE_HOME/$name.agy-session"; fi
-  : >"$log"
-  prompt=$(build_prompt "$worker" "$brief" "$resume_note")
-  started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+  rm -f "$marker" "$checkout_state" "$LANE_HOME/$name.agy-session.tmp" || die "cannot clear previous launch files for $name"
+  if [ "$resume_mode" = false ]; then
+    rm -f "$LANE_HOME/$name.agy-session" || die "cannot clear previous AGY session for $name"
+  fi
+  : >"$log" || die "cannot open log: $log"
+  prompt=$(build_prompt "$worker" "$brief" "$resume_note") || die "cannot build prompt for $name"
+  started_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || die "cannot record launch time for $name"
 
   # The supervisor's script and the prompt go to <name>.supervisor and <name>.prompt, which the supervisor reads
   # and deletes, so its arguments hold only paths and settings. Passed to bash -c, the script, comments included,
@@ -1238,8 +1237,8 @@ A provider capacity error stopped your previous attempt. The checkout keeps its 
   '
   supervisor_file="$LANE_HOME/$name.supervisor"
   prompt_file="$LANE_HOME/$name.prompt"
-  printf '%s' "$supervisor_script" >"$supervisor_file"
-  printf '%s' "$prompt" >"$prompt_file"
+  printf '%s' "$supervisor_script" >"$supervisor_file" || die "cannot write $supervisor_file"
+  printf '%s' "$prompt" >"$prompt_file" || die "cannot write $prompt_file"
 
   # perl makes the worker lead a new SESSION and group (sid = pgid = pid; macOS ships no
   # setsid(1)), so stop can target exactly -$launch_pid and closing the launching session
@@ -1277,6 +1276,7 @@ A provider capacity error stopped your previous attempt. The checkout keeps its 
     kill "$launch_pid" 2>/dev/null || true
     die "could not isolate worker process group for pid $launch_pid"
   fi
+  refusal_marker=""
   started_epoch=$(process_started_epoch "$launch_pid")
   if [ -z "$started_epoch" ]; then
     echo "lane: warning: could not record started_epoch for process group $launch_pid" >&2
@@ -1411,15 +1411,11 @@ release_locks() {
 # then writes the metadata that names the supervisor's process group, so a second launch of the name between those
 # steps saw no live lane. On 2026-11-07 two launches of one name raced: the first supervisor deleted the prompt file
 # the second needed, the second exited 125 with no marker and an empty log, and the metadata named the dead one. The
-# lock spans the check to the metadata write; a launch that finds it held is refused, not queued. cmd_resume takes it
-# before it stops the lane, and launch_worker then keeps the lock this run holds.
+# lock spans preflight through the final metadata write. A competing launch exits immediately.
 lock_lane_launch() {
   local name="$1"
   local lock="$LANE_HOME/.launch-$name.lock"
   local holder
-  if [ "$LAUNCH_LOCK" = "$lock" ] && [ "$(cat "$lock/pid" 2>/dev/null || true)" = "$$" ]; then
-    return 0
-  fi
   mkdir -p "$LANE_HOME"
   if ! mkdir "$lock" 2>/dev/null; then
     stale_lock "$lock" || {
@@ -1468,8 +1464,8 @@ acquire_slot() {
     fi
     SLOT_LOCK="$lock"
     trap release_locks EXIT
-    printf '%s\n' "$$" >"$lock/pid"
-    live=$(live_lanes_of "$repo_root") || exit 2
+    printf '%s\n' "$$" >"$lock/pid" || die "cannot record slot lock owner: $lock"
+    live=$(live_lanes_of "$repo_root") || die "cannot count live lanes for $repo_root"
     count=$(printf '%s' "$live" | grep -c . || true)
     if [ "$count" -lt "$cap" ]; then
       [ -z "$noted_at" ] || echo "lane: $name takes a slot after ${waited} s" >&2
@@ -1485,8 +1481,9 @@ acquire_slot() {
       noted_at=$waited
       noted_cap=$cap
     fi
-    sleep "$poll"
-    waited=$((waited + poll))
+    case "$poll" in *[!0-9]*) die "LANE_SLOT_POLL_S must be a whole number, not $poll" ;; esac
+    sleep "$poll" || die "could not wait $poll seconds for a slot"
+    waited=$((waited + 10#$poll))
   done
 }
 
@@ -1524,6 +1521,8 @@ cmd_run() {
   local worker="codex"
   local base="HEAD"
   local no_worktree="false"
+  local refusal_marker=""
+  local metadata
   local repo_root
   local worktree_and_branch
   local worktree
@@ -1603,6 +1602,20 @@ cmd_run() {
   repo_root=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || die "not a git repository: $repo"
   repo_root=$(cd "$repo_root" && pwd -P)
   git -C "$repo_root" check-ref-format --branch "codex/$name" >/dev/null 2>&1 || die "name does not form a valid git branch: codex/$name"
+  lock_lane_launch "$name"
+  metadata=$(metadata_path "$name")
+  if [ -f "$metadata" ]; then
+    existing_repo=$(json_get "$metadata" repo) || die "invalid metadata for $name"
+    existing_no_worktree=$(json_get "$metadata" no_worktree) || die "invalid metadata for $name"
+    existing_pid=$(json_get "$metadata" pid) || die "invalid metadata for $name"
+    existing_started_epoch=$(json_get "$metadata" started_epoch 2>/dev/null || true)
+    if [ ! -f "$(done_path "$name")" ] && lane_group_is_alive "$existing_pid" "$existing_started_epoch"; then
+      die "$name is already running as pid $existing_pid"
+    fi
+    [ "$existing_repo" = "$repo_root" ] || die "$name already belongs to repository $existing_repo"
+    [ "$existing_no_worktree" = "$no_worktree" ] || die "$name cannot change its --no-worktree mode"
+  fi
+  refusal_marker=$(done_path "$name")
   hook=$(checkout_hook "$repo_root")
   if [ "$no_worktree" = "true" ]; then
     checkout_mode="none"
@@ -1618,21 +1631,12 @@ cmd_run() {
   if [ "$checkout_mode" != hook ] && { [ -n "$seed_patch" ] || [ -n "$seed_list" ]; }; then
     die "--seed-patch and --seed-file need a repo checkout hook (git config lane.checkout)"
   fi
-  if [ -f "$(metadata_path "$name")" ]; then
-    existing_repo=$(json_get "$(metadata_path "$name")" repo) || die "invalid metadata for $name"
-    existing_no_worktree=$(json_get "$(metadata_path "$name")" no_worktree) || die "invalid metadata for $name"
-    existing_pid=$(json_get "$(metadata_path "$name")" pid) || die "invalid metadata for $name"
-    existing_started_epoch=$(json_get "$(metadata_path "$name")" started_epoch 2>/dev/null || true)
-    if [ ! -f "$(done_path "$name")" ] && lane_group_is_alive "$existing_pid" "$existing_started_epoch"; then
-      die "$name is already running as pid $existing_pid"
-    fi
-    [ "$existing_repo" = "$repo_root" ] || die "$name already belongs to repository $existing_repo"
-    [ "$existing_no_worktree" = "$no_worktree" ] || die "$name cannot change its --no-worktree mode"
-    existing_mode=$(lane_checkout_mode "$(metadata_path "$name")") || die "invalid metadata for $name"
+  if [ -f "$metadata" ]; then
+    existing_mode=$(lane_checkout_mode "$metadata") || die "invalid metadata for $name"
     [ "$existing_mode" = "$checkout_mode" ] || die "$name was recorded with a $existing_mode checkout, not $checkout_mode"
     # A reused hook checkout keeps the base it was cut at unless --base names one (the hook refuses a different one).
     if [ "$checkout_mode" = hook ] && [ "$base_given" = false ] && [ -d "$(hook_checkout_path "$name")" ]; then
-      base=$(json_get "$(metadata_path "$name")" base) || die "invalid metadata for $name"
+      base=$(json_get "$metadata" base) || die "invalid metadata for $name"
     fi
   fi
   # A bad base fails before the wait; a good one resolves again after it, at the repo's newest commit.
@@ -1640,11 +1644,12 @@ cmd_run() {
   check_api_budget "$worker"
   acquire_slot "$name" "$repo_root"
   base_oid=$(git -C "$repo_root" rev-parse --verify --quiet "$base^{commit}") || die "base is not a commit in $repo_root: $base"
+  resolve_worker_settings
   case "$checkout_mode" in
     hook)
       worktree=$(ensure_hook_checkout "$name" "$repo_root" "$base_oid" "$hook" "$brief" "$seed_patch" "$seed_list")
       branch=""
-      checkout_base=$(<"$worktree/.git/lane-checkout-base")
+      checkout_base=$(<"$worktree/.git/lane-checkout-base") || die "cannot read checkout base for $worktree"
       ;;
     *)
       local existed="false"
@@ -1653,13 +1658,18 @@ cmd_run() {
       worktree=${worktree_and_branch%%$'\t'*}
       branch=${worktree_and_branch#*$'\t'}
       if [ "$checkout_mode" = worktree ]; then
-        if [ "$existed" = true ] && [ -f "$(metadata_path "$name")" ]; then
-          checkout_base=$(json_get_or "$(metadata_path "$name")" checkout_base "")
+        if [ "$existed" = true ] && [ -f "$metadata" ]; then
+          checkout_base=$(json_get_or "$metadata" checkout_base "") || die "invalid metadata for $name"
         fi
-        [ -n "$checkout_base" ] || checkout_base=$(git -C "$worktree" rev-parse HEAD)
+        [ -n "$checkout_base" ] || checkout_base=$(git -C "$worktree" rev-parse HEAD) || die "cannot read checkout base for $worktree"
       fi
       ;;
   esac
+  # Record a usable checkout before further checks can refuse it. PID 0 means the worker has yet to start.
+  local claimed_at
+  claimed_at=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || die "cannot record launch time for $name"
+  json_write "$metadata" "$name" "$repo_root" "$worktree" "$brief" 0 "$claimed_at" "" "$worker" "$base_oid" "$branch" \
+    "$no_worktree" "$WORKER_SETTINGS" "" "$checkout_mode" "$checkout_base" "$keep_checkout" || die "could not write metadata: $metadata"
   set -- "$brief"
   while IFS= read -r seed; do
     [ -z "$seed" ] || set -- "$@" "$seed"
@@ -2238,7 +2248,12 @@ cmd_resume() {
   [ "$#" -ge 1 ] || die "resume requires a name"
   local name="$1"
   shift
+  local refusal_marker=""
   local metadata
+  local pid
+  local started_epoch
+  local marker
+  local resume_mode=true
   local repo
   local worktree
   local brief
@@ -2279,6 +2294,13 @@ cmd_resume() {
   lock_lane_launch "$name"
   metadata=$(metadata_path "$name")
   [ -f "$metadata" ] || unknown_lane "$name"
+  marker=$(done_path "$name")
+  pid=$(json_get "$metadata" pid) || die "invalid metadata: $metadata"
+  started_epoch=$(json_get "$metadata" started_epoch 2>/dev/null || true)
+  # A running worker still owns its marker while resume validates its replacement.
+  if [ -f "$marker" ] || ! lane_group_is_alive "$pid" "$started_epoch"; then
+    refusal_marker="$marker"
+  fi
   repo=$(json_get "$metadata" repo) || die "invalid metadata: $metadata"
   worktree=$(json_get "$metadata" worktree) || die "invalid metadata: $metadata"
   brief=$(json_get "$metadata" brief) || die "invalid metadata: $metadata"
@@ -2308,7 +2330,7 @@ cmd_resume() {
   if [ "$no_note" = "false" ]; then
     note_path="$LANE_HOME/$name.resume-note.md"
     if [ -n "$note_source" ]; then
-      [ "$note_source" = "$note_path" ] || cp "$note_source" "$note_path"
+      [ "$note_source" = "$note_path" ] || cp "$note_source" "$note_path" || die "cannot copy resume note to $note_path"
     elif [ ! -f "$note_path" ]; then
       die "no resume note for $name (pass --note <file> or --no-note)"
     fi
@@ -2331,7 +2353,13 @@ cmd_resume() {
     run_checkout_hook "$hook" "$name" "$repo" "$brief" "$note_path" "" "" --verify "$worktree" "$base" ||
       die "checkout hook $hook refused to resume in $worktree (rc=$?)"
   fi
-  [ -z "$note_path" ] || check_brief_paths "$repo" "$worktree" "$note_path"
+  if [ "$pid" = 0 ]; then
+    # A refused initial run still needs its brief checked and a fresh worker session.
+    resume_mode=false
+    set -- "$brief"
+  fi
+  [ -z "$note_path" ] || set -- "$@" "$note_path"
+  [ "$#" -eq 0 ] || check_brief_paths "$repo" "$worktree" "$@"
   if [ "$no_note" = "false" ]; then
     while [ -e "$LANE_HOME/$name.resume-note.consumed-$consumed_number.md" ]; do
       consumed_number=$((consumed_number + 1))
@@ -2343,8 +2371,9 @@ cmd_resume() {
     note_path="$consumed"
     echo "lane: claimed resume note: $consumed"
   fi
-  stop_lane "$name"
-  launch_worker "$name" "$repo" "$worktree" "$brief" "$worker" "$base" "$branch" "$no_worktree" true "$note_path" \
+  [ "$resume_mode" = false ] || stop_lane "$name"
+  refusal_marker="$marker"
+  launch_worker "$name" "$repo" "$worktree" "$brief" "$worker" "$base" "$branch" "$no_worktree" "$resume_mode" "$note_path" \
     "$checkout_mode" "$checkout_base" "$keep_checkout"
 }
 
@@ -2422,7 +2451,7 @@ cmd_reap() {
     local reap_log
     reap_log=$(log_path "$name")
     if [ ! -f "$reap_log" ]; then
-      reap_log=$(ls -t "$LANE_HOME/$name".stalled-*.log 2>/dev/null | head -n 1)
+      reap_log=$(ls -t "$LANE_HOME/$name".stalled-*.log 2>/dev/null | head -n 1 || true)
     fi
     retire_out=$("$LANE_BIN_DIR/lane-retire" --reap --name "$name" --mode "$checkout_mode" --checkout "$worktree" \
       --repo "$repo" --base "$checkout_base" --branch "$branch" --harvest-root "$LANE_HOME" \
