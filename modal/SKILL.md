@@ -5,6 +5,8 @@ description: "Use when: Modal launch/deploy/run/debug, `from modal import`, pre-
 
 # Modal jobs
 
+A single-machine job on public data that fits 8 threads and 50 GB of RAM (or a T4) and needs no container image can run on prepaid Colab units instead: read `~/Projects/agent-infra/docs/colab-compute.md` before launching it here.
+
 ## Version baseline · 2026-12-08
 
 PyPI's only stable release after 1.6.4 is **1.7.0** (Dec 1). It requires Python 3.11+ for the SDK and Function images, and retires Network File Systems in favor of Volumes. Its notes announce no change to Function retries, preemption, execution timeouts, client deadlines, or detach. [Modal 1.7.0 changelog](https://modal.com/docs/sdk/py/releases#170-2026-12-01) · [PyPI releases](https://pypi.org/pypi/modal/json)
