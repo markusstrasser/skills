@@ -66,7 +66,7 @@ if [ -n "$ROOT" ] && [ -f "$ROOT/docs/decisions/REFRAMINGS.md" ]; then
   [ -n "$TOPICS" ] && REFRAMINGS=" SETTLED FRAMINGS — do NOT re-derive these from principles; the pinned answer is in docs/decisions/REFRAMINGS.md (consult it + \`agentlogs search\` before asserting any identity/firewall/home/scope framing): ${TOPICS}."
 fi
 
-MSG="Context was just compacted.${CKPT} Re-orient and continue the in-progress work from the checkpoint's Pending Tasks — don't re-ask the user what you were doing. First verify reality against the compaction summary: run \`git log --oneline -10\` and confirm any work the summary claims as done actually landed (compaction summaries hallucinate completed commits). If a /loop is active, proceed with the current tick.${REFRAMINGS}"
+MSG="Context was just compacted.${CKPT} Re-orient and continue the in-progress work from the checkpoint's Pending Tasks — don't re-ask the user what you were doing. A compaction summary can call work done that never landed; git is the record. If a /loop is active, proceed with the current tick.${REFRAMINGS}"
 
 printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":%s}}\n' \
   "$(printf '%s' "$MSG" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))')"
