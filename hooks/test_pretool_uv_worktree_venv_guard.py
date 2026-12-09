@@ -37,9 +37,17 @@ def _repo(root: Path, pyproject: str = VIRTUAL) -> tuple[Path, Path]:
     return main.resolve(), worktree.resolve()
 
 
-def _run(command: str, cwd: Path | str, hook: Path = HOOK) -> dict:
+_CACHE = tempfile.mkdtemp(prefix="uv-guard-cache-")  # never the real ~/.cache
+
+
+def _run(
+    command: str, cwd: Path | str, hook: Path = HOOK, session_id: str | None = None,
+    cache: str = _CACHE,
+) -> dict:
     envelope = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
-    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull)
+    if session_id is not None:
+        envelope["session_id"] = session_id
+    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull, XDG_CACHE_HOME=cache)
     proc = subprocess.run(
         [sys.executable, str(hook)], input=json.dumps(envelope),
         capture_output=True, text=True, timeout=30, env=env,
@@ -151,6 +159,29 @@ def test_dispatcher_runs_the_gate_after_the_bare_python_rewrite() -> None:
         out = _run("python3 x.py", wt, hook=DISPATCH)
         assert _command(out) == _prefix(main) + "uv run python3 x.py"
         assert "uv-worktree-venv-guard" in out["hookSpecificOutput"]["additionalContext"]
+
+
+def _note(out: dict) -> str | None:
+    return (out.get("hookSpecificOutput") or {}).get("additionalContext")
+
+
+def test_note_shows_once_per_session_but_rewrite_every_time() -> None:
+    for hook in (HOOK, DISPATCH):
+        with tempfile.TemporaryDirectory() as tmp:
+            main, wt = _repo(Path(tmp))
+            cache = str(Path(tmp) / "cache")
+            cmd = "uv run python3 x.py" if hook == HOOK else "python3 x.py"
+            want = _prefix(main) + "uv run python3 x.py"
+            first = _run(cmd, wt, hook, session_id="s1", cache=cache)
+            assert _command(first) == want and "uv-worktree-venv-guard" in (_note(first) or ""), hook
+            second = _run(cmd, wt, hook, session_id="s1", cache=cache)
+            assert _command(second) == want, hook
+            assert not _note(second), (hook, second)
+            other = _run(cmd, wt, hook, session_id="s2", cache=cache)
+            assert "uv-worktree-venv-guard" in (_note(other) or ""), hook
+            for _ in range(2):  # no session id: always explain
+                missing = _run(cmd, wt, hook, cache=cache)
+                assert _command(missing) == want and _note(missing), hook
 
 
 if __name__ == "__main__":

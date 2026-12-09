@@ -11,7 +11,9 @@ second ~700 MB environment: genomics lanes and their parent built four in 24 hou
 installs no package for it, so nothing in the venv points back at main's source) and the
 worktree's pyproject.toml and uv.lock equal the main checkout's, the main .venv is the right
 environment: the gate prefixes each such `uv run` with `env UV_PROJECT_ENVIRONMENT=<main>/.venv
-UV_NO_SYNC=1` (env, so `exec`, `nohup` or `timeout` before it still work) and says so. A packaged project, a worktree whose dependency files differ, or one
+UV_NO_SYNC=1` (env, so `exec`, `nohup` or `timeout` before it still work). It rewrites on every
+fire but explains the rewrite only on the first one in each session (marker under
+`${XDG_CACHE_HOME:-~/.cache}/uv-worktree-venv-guard/<session_id>`); later rewrites are silent. A packaged project, a worktree whose dependency files differ, or one
 that already has its own .venv passes untouched: there a separate environment is correct.
 """
 from __future__ import annotations
@@ -201,6 +203,23 @@ def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
     return out, sorted({str(shared) for _, shared in inserts})
 
 
+def _first_note_in_session(session_id: object) -> bool:
+    """True the first time a session sees the note; any doubt (no id, I/O error) shows it."""
+    if not isinstance(session_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", session_id):
+        return True
+    try:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        marker = base / "uv-worktree-venv-guard" / session_id
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        with open(marker, "x"):
+            pass
+        return True
+    except FileExistsError:
+        return False
+    except Exception:
+        return True
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
@@ -224,8 +243,10 @@ def main() -> int:
     )
     updated = dict(tool_input)
     updated["command"] = command
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "updatedInput": updated, "additionalContext": note}}))
+    output = {"hookEventName": "PreToolUse", "updatedInput": updated}
+    if _first_note_in_session(payload.get("session_id")):
+        output["additionalContext"] = note
+    print(json.dumps({"hookSpecificOutput": output}))
     return 0
 
 
