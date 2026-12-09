@@ -38,6 +38,13 @@ DEFAULT_READ_DENIALS = (
     ".modal.toml", ".config/secrets", ".config/sops", ".ssh", ".aws", ".netrc",
     ".env", ".codex", ".claude", ".config/gh", ".git-credentials", ".docker", ".npmrc", ".pypirc",
 )
+# Narrow read-only carve-outs for benign non-symlink harness config files inside
+# DEFAULT_READ_DENIALS: agent shells export GIT_CONFIG_GLOBAL=~/.claude/agent-env.gitconfig,
+# so blocking that single 6-line file breaks every git command inside fenced lanes.
+ALLOWED_READ_SUBFILES = (
+    ".claude/agent-env.gitconfig",
+    ".claude/agent.gitconfig",
+)
 
 # Executed inside `codex sandbox` via `python3 -S -c`. Never prints denied file contents.
 SANDBOX_PROBE_SCRIPT = r"""
@@ -289,6 +296,28 @@ def _add_write_variants(fs: dict[str, str], raw_path: str, denied_set: set[str])
             fs[candidate] = "write"
 
 
+def _allowed_read_subfiles(
+    firmlinks: tuple[str, ...],
+    explicit_denials: set[str],
+) -> tuple[list[str], set[str]]:
+    """Return expanded paths and skip-set for benign regular config files under denied parent dirs."""
+    expanded: list[str] = []
+    skip_paths: set[str] = set()
+    home = Path.home()
+    for rel in ALLOWED_READ_SUBFILES:
+        raw = os.path.normpath(str(home / rel))
+        if os.path.islink(raw) or not os.path.isfile(raw):
+            continue
+        variants = expand_denied_path(raw, f"allowed subfile {rel}", firmlinks)
+        if any(v in explicit_denials for v in variants):
+            continue
+        for variant in variants:
+            if variant not in expanded:
+                expanded.append(variant)
+            skip_paths.add(variant)
+    return expanded, skip_paths
+
+
 def build_profile_args(
     *,
     repo: str,
@@ -357,17 +386,26 @@ def build_profile_args(
         if tmpdir:
             _add_write_variants(fs, tmpdir, denied_set)
         _add_write_variants(fs, "/private/tmp", denied_set)
-        for extra in add_dirs.split(":"):
-            if extra:
-                _add_write_variants(fs, extra, denied_set)
+        extra_write_dirs = [p for p in add_dirs.split(":") if p]
+        for repo_add in git_config_all(repo, "lane.codexAddDir"):
+            if repo_add and repo_add not in extra_write_dirs:
+                extra_write_dirs.append(repo_add)
+        for extra in extra_write_dirs:
+            _add_write_variants(fs, extra, denied_set)
         # Keep Git metadata read-only inside hook checkouts / --no-worktree repos, matching -s workspace-write.
         git_dir = os.path.join(worktree_real, ".git")
         if os.path.isdir(git_dir) and git_dir not in denied_set:
             fs[git_dir] = "read"
 
-    # Apply every denied path last so "none" always overrides any colliding write entry.
+    # Apply every denied path after writes so "none" overrides any colliding writable root.
     for path in expanded_denials:
         fs[path] = "none"
+
+    # Narrow read-only carve-out for benign harness files (e.g. ~/.claude/agent-env.gitconfig)
+    # unless that exact file was explicitly named in deny-read or config.toml.
+    allowed_subfiles, _ = _allowed_read_subfiles(firmlinks, set(raw_denials))
+    for path in allowed_subfiles:
+        fs[path] = "read"
 
     fs_toml = "{" + ",".join(f"{toml_quote(k)}={toml_quote(v)}" for k, v in fs.items()) + "}"
     args = [
@@ -381,12 +419,21 @@ def build_profile_args(
     return profile_name, args, raw_denials
 
 
-def _find_host_readable_file(directory: str, max_depth: int = 2) -> str | None:
+def _find_host_readable_file(
+    directory: str,
+    max_depth: int = 2,
+    skip_paths: set[str] | frozenset[str] = frozenset(),
+) -> str | None:
     """Locate one host-readable regular file inside directory without reading its contents."""
     canary = os.path.join(directory, ".canary")
     try:
         st = os.lstat(canary)
-        if stat.S_ISREG(st.st_mode) and os.access(canary, os.R_OK):
+        if (
+            stat.S_ISREG(st.st_mode)
+            and os.access(canary, os.R_OK)
+            and os.path.normpath(canary) not in skip_paths
+            and os.path.realpath(canary) not in skip_paths
+        ):
             return canary
     except OSError:
         pass
@@ -405,6 +452,9 @@ def _find_host_readable_file(directory: str, max_depth: int = 2) -> str | None:
                 if entry.is_symlink():
                     continue
                 if entry.is_file(follow_symlinks=False):
+                    norm_entry = os.path.normpath(entry.path)
+                    if norm_entry in skip_paths or os.path.realpath(norm_entry) in skip_paths:
+                        continue
                     if os.access(entry.path, os.R_OK):
                         return entry.path
                 elif entry.is_dir(follow_symlinks=False) and depth < max_depth:
@@ -428,6 +478,7 @@ def _run_self_test_with_args(
         return 0
 
     firmlinks = load_apfs_firmlinks()
+    _, skip_subfiles = _allowed_read_subfiles(firmlinks, set(raw_denials))
     worktree_real = os.path.realpath(worktree)
     probe_dir = tempfile.mkdtemp(prefix=".lane-fence-probe-", dir=worktree_real)
     try:
@@ -480,7 +531,7 @@ def _run_self_test_with_args(
                 "symlink": link_path,
                 "firmlink": firmlink,
             })
-            sample_file = _find_host_readable_file(real)
+            sample_file = _find_host_readable_file(real, skip_paths=skip_subfiles)
             if sample_file:
                 add_file_target(sample_file)
 

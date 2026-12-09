@@ -590,3 +590,99 @@ def test_parity_between_codex_fence_and_lane_agy(tmp_path: Path):
     subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.denyRead", str(probe)], check=True)
     agy_denials = {str(p) for p in agy_mod.read_denials(str(repo))}
     assert codex_none <= agy_denials, f"codex_none - agy_denials = {codex_none - agy_denials}"
+
+
+@pytest.mark.skipif(not shutil.which("codex"), reason="requires codex CLI")
+def test_agent_gitconfig_and_codex_add_dir_with_denied_child(tmp_path: Path):
+    """Regression for 2026-12-09 land-dx-a: git with ~/.claude/agent-env.gitconfig and
+    lane.codexAddDir writes must work while ~/.claude and denied child dirs stay EPERM."""
+    repo = tmp_path / "repo"
+    cache = tmp_path / "cache"
+    heldout = cache / "heldout"
+    heldout.mkdir(parents=True)
+    canary = heldout / ".canary"
+    canary.write_text("SECRET_HELDOUT\n")
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.codexAddDir", str(cache)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.denyRead", str(heldout)], check=True)
+
+    res = subprocess.run(
+        [
+            str(BIN / "lane-codex-fence"),
+            "prepare",
+            "--repo",
+            str(repo),
+            "--worktree",
+            str(repo),
+            "--sandbox",
+            "workspace-write",
+            "--network",
+            "0",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    c_args = [a for a in res.stdout.split("\0") if a]
+    fs = _parse_codex_c_overrides(c_args)["permissions"]["lane_fenced"]["filesystem"]
+    assert fs[str(cache.resolve())] == "write"
+    assert fs[str(heldout.resolve())] == "none"
+
+    agent_gitconfig = Path.home() / ".claude/agent-env.gitconfig"
+    for rel in (".claude/agent-env.gitconfig", ".claude/agent.gitconfig"):
+        cfg_file = Path.home() / rel
+        if cfg_file.is_file() and not cfg_file.is_symlink():
+            assert fs[str(cfg_file)] == "read"
+
+    probe = """
+import fcntl, os, pathlib, subprocess, sys
+repo, cache, canary, gitcfg = [pathlib.Path(a) for a in sys.argv[1:5]]
+# 1. Parent cache writable & flockable (like lake-check.lock)
+lock = cache / "lake-check.lock"
+with lock.open("a") as fh:
+    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    fcntl.flock(fh, fcntl.LOCK_UN)
+# 2. Denied child inside writable cache still EPERM
+try:
+    canary.read_bytes()
+    sys.exit("CHILD_DENY_BREACH")
+except PermissionError:
+    pass
+# 3. git status with GIT_CONFIG_GLOBAL=~/.claude/agent-env.gitconfig works while ~/.claude stays EPERM
+if gitcfg.exists():
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=str(gitcfg))
+    p = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], env=env, capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit(f"GIT_FAIL:{p.stderr}")
+    try:
+        os.listdir(str(gitcfg.parent))
+        sys.exit("CLAUDE_DIR_BREACH")
+    except PermissionError:
+        pass
+print("REGRESSION_CONTROLS_OK")
+"""
+    check_proc = subprocess.run(
+        [
+            "codex",
+            "sandbox",
+            *c_args,
+            "--",
+            os.path.realpath(sys.executable),
+            "-S",
+            "-c",
+            probe,
+            str(repo),
+            str(cache),
+            str(canary),
+            str(agent_gitconfig),
+        ],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert check_proc.returncode == 0 and "REGRESSION_CONTROLS_OK" in check_proc.stdout, (
+        check_proc.stderr + check_proc.stdout
+    )
