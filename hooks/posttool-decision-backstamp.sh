@@ -94,5 +94,6 @@ while IFS= read -r tgt; do
 done <<< "$targets"
 
 [ -z "$stamped" ] && exit 0
+"$(dirname "$0")/hook-trigger-log.sh" "decision-backstamp" "rewrite" "$SELF_ID" >/dev/null 2>&1 || true
 printf '{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "🔗 Auto-back-stamp (supersession self-marks the target):%s"}}\n' "$stamped"
 exit 0

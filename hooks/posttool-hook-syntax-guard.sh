@@ -32,7 +32,7 @@ esac
 FP=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // ""' 2>/dev/null) || FP=""
 [ -n "$FP" ] || exit 0
 
-HOOKGUARD_FP="$FP" python3 <<'PYEOF'
+HOOKGUARD_FP="$FP" HOOKGUARD_DIR="$(dirname "$0")" python3 <<'PYEOF'
 import os, sys, re, shutil, subprocess
 
 fp = os.environ.get("HOOKGUARD_FP") or ""
@@ -98,6 +98,12 @@ if rc != 0:
         "before any other action. For a `python3 -c '...'` body, a prose apostrophe closes the\n"
         "shell quote — prefer a quoted heredoc:  python3 <<'PYEOF' ... PYEOF\n"
     )
+    try:  # one hook-trigger-log row per fire; fail open
+        subprocess.run([os.path.join(os.environ.get("HOOKGUARD_DIR", ""), "hook-trigger-log.sh"),
+                        "hook-syntax-guard", "block", os.path.basename(fp)],
+                       timeout=1.0, capture_output=True, check=False)
+    except Exception:
+        pass
     sys.exit(2)
 sys.exit(0)
 PYEOF

@@ -24,11 +24,22 @@ Fail-open on any internal error.
 import json
 import os
 import re
+import subprocess
 import sys
 
 # Live-wiring files only. settings.local.json also wires hooks; scratch
 # copies, snapshots, and fixtures (e.g. _*_snapshot.json) do not match.
 _SETTINGS_RE = re.compile(r"(^|/)\.claude/settings(\.local)?\.json$")
+
+
+def _log_trigger(action: str, detail: str) -> None:
+    """One hook-trigger-log row per fire. Fail open."""
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hook-trigger-log.sh")
+    try:
+        subprocess.run([helper, "subagent-settings-guard", action, detail[:120]],
+                       timeout=1.0, capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def main() -> int:
@@ -56,6 +67,7 @@ def main() -> int:
         return 0
 
     if _SETTINGS_RE.search(fpath):
+        _log_trigger("block", os.path.basename(fpath))
         print(
             "BLOCKED: subagents don't rewire live hook config. Leave "
             f"{os.path.basename(fpath)} untouched; return the exact proposed "

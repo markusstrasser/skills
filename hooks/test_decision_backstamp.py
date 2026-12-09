@@ -42,6 +42,14 @@ def test_partial_or_non_flip_relation_leaves_target_alone(tmp_path: Path, rel_ty
     assert "Superseded-by" not in run_hook(tmp_path, relations(rel_type))
 
 
+def test_stamp_logs_one_trigger_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    log = tmp_path / "triggers.jsonl"
+    monkeypatch.setenv("HOOK_TRIGGER_LOG", str(log))
+    run_hook(tmp_path, relations("supersedes"))
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [(r["hook"], r["action"], r["detail"]) for r in rows] == [("decision-backstamp", "rewrite", "new")]
+
+
 def test_prose_header_no_longer_stamps(tmp_path: Path) -> None:
     body = f"---\nid: new\n---\n# New\n\n**Supersedes (for phenome):** [[{TARGET}]] one section only.\n"
     assert "Superseded-by" not in run_hook(tmp_path, body)

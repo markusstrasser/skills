@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -224,6 +225,16 @@ def flags_block(now: float) -> tuple[str, str]:
     return f" Outside worktrees, {len(rows)} flagged paths hold {total:.1f} GB (`{FLAGS_CMD}`).", block
 
 
+def _log_trigger(action: str, detail: str) -> None:
+    """One hook-trigger-log row per fire. Fail open."""
+    helper = Path(__file__).resolve().parent / "hook-trigger-log.sh"
+    try:
+        subprocess.run([str(helper), "disk-reclaim-suggest", action, detail[:120]],
+                       timeout=1.0, capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def _is_harness_frame(prompt: str) -> bool:
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -265,6 +276,7 @@ def main() -> None:
         state.update(summary_band=band)
     state["at"] = now
     _save_state(session, state)
+    _log_trigger("warn", f"free={free:.1f}GB candidates={len(sig)}")
     print(
         json.dumps(
             {

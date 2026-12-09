@@ -172,6 +172,16 @@ def digest(now=None):
     return "\n".join([wall_line(full), test_counts(now), flake_line(now, rows)])
 
 
+def _log_trigger(action, detail):
+    """One hook-trigger-log row per fire. Fail open."""
+    helper = Path(__file__).resolve().parent / "hook-trigger-log.sh"
+    try:
+        subprocess.run([str(helper), "gate-digest", action, detail[:120]],
+                       timeout=1.0, capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def main():
     try:
         data = json.loads(sys.stdin.read() or "{}")
@@ -183,6 +193,7 @@ def main():
             return
         if not (CACHE / "cargo-timing.tsv").is_file():
             return
+        _log_trigger("remind", "speed prompt in arena")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": cached_digest()}}))
     except Exception:
         return

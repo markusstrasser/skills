@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HOOKS, "stop-context-wrapup.py")
@@ -158,6 +159,15 @@ class TestContextWrapup(Base):
         with open(f"/tmp/claude-ctxpct-{SID}", "w") as f:
             f.write("not|a|window")
         self.assertEqual(self.fire(160_000), "block")  # default 200K path
+
+    def test_fire_logs_one_trigger_row(self):
+        log = os.path.join(self.tmp.name, "triggers.jsonl")
+        with mock.patch.dict(os.environ, {"HOOK_TRIGGER_LOG": log}):
+            self.assertEqual(self.fire(160_000), "block")
+            self.assertIsNone(self.fire(160_000))  # once per cycle: no second row
+        with open(log) as f:
+            rows = [json.loads(line) for line in f]
+        self.assertEqual([(r["hook"], r["action"]) for r in rows], [("context-wrapup", "block")])
 
     def test_opt_out_file(self):
         open(os.path.join(self.claude, "ctx-wrapup-off"), "w").close()

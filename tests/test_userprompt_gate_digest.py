@@ -7,7 +7,7 @@ NOW = int(time.time())
 
 
 def run(prompt, cwd, env=None):
-    e = dict(os.environ, **(env or {}))
+    e = {**os.environ, "HOOK_TRIGGER_LOG": os.devnull, **(env or {})}  # keep tests off the live trigger log
     r = subprocess.run([str(HOOK)], input=json.dumps({"prompt": prompt, "cwd": str(cwd)}),
                        capture_output=True, text=True, env=e, timeout=60)
     assert r.returncode == 0
@@ -64,6 +64,16 @@ def test_negative_controls_silent(tmp_path):
     assert run("rename this variable please", repo, env) == ""
     assert run("why is everything so slow?", tmp_path / "elsewhere", env) == ""
     assert run("<task-notification> slow", repo, env) == ""
+
+
+def test_digest_logs_one_trigger_row_per_fire(tmp_path):
+    repo, cache, env = fixture(tmp_path)
+    log = tmp_path / "triggers.jsonl"
+    env["HOOK_TRIGGER_LOG"] = str(log)
+    assert run("why is everything so slow?", repo / "crates", env)
+    assert run("rename this variable please", repo, env) == ""
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [(r["hook"], r["action"]) for r in rows] == [("gate-digest", "remind")]
 
 
 def test_live_ledger_prints_three_lines():

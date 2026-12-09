@@ -70,5 +70,6 @@ MSG="Context was just compacted.${CKPT} Re-orient and continue the in-progress w
 
 printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":%s}}\n' \
   "$(printf '%s' "$MSG" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))')"
+"$HOOK_DIR/hook-trigger-log.sh" "compact-resume" "remind" "ckpt=${CKPT:+yes}" >/dev/null 2>&1 || true
 
 exit 0

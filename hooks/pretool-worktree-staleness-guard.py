@@ -44,6 +44,16 @@ def _sh(args: list[str]) -> str:
     return subprocess.run(args, capture_output=True, text=True).stdout.strip()
 
 
+def _log_trigger(action: str, detail: str) -> None:
+    """One hook-trigger-log row per fire. Fail open."""
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hook-trigger-log.sh")
+    try:
+        subprocess.run([helper, "worktree-staleness-guard", action, detail[:120]],
+                       timeout=1.0, capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def _base_ref_setting(cwd: str) -> str:
     """Resolve worktree.baseRef the way the harness does: project local > project > user."""
     candidates = [
@@ -120,6 +130,7 @@ def main() -> int:
         return 0
 
     if os.environ.get("WORKTREE_STALE_OK") == "1":
+        _log_trigger("warn", f"override mode={mode} paths={len(hits)}")
         print(
             "[worktree-staleness-guard] WARN: dispatch references files the worktree won't have; "
             "WORKTREE_STALE_OK=1 set, allowing.",
@@ -147,6 +158,7 @@ def main() -> int:
         "Fix one of:",
         *fixes,
     ]
+    _log_trigger("block", f"mode={mode} paths={len(hits)}")
     print("\n".join(lines), file=sys.stderr)
     return 2
 

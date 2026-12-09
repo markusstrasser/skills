@@ -50,6 +50,8 @@ def run(envelope: dict, watcher: Path) -> str:
 def main():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
+        trigger_log = root / "triggers.jsonl"
+        os.environ["HOOK_TRIGGER_LOG"] = str(trigger_log)
         transcript = root / "session.jsonl"
         transcript.write_text("", encoding="utf-8")
         (root / "session" / "subagents").mkdir(parents=True)
@@ -77,6 +79,9 @@ def main():
         check("resumed lane: silent", run(resumed, idle) == "")
         check("send to main: silent", run(to_main, idle) == "")
         check("subagent's send: silent", run(from_subagent, idle) == "")
+        rows = [json.loads(line) for line in trigger_log.read_text().splitlines()] if trigger_log.exists() else []
+        check("only the UNDELIVERED fire logs a trigger row",
+              [(x["hook"], x["action"]) for x in rows] == [("sendmessage-idle-lane", "warn")])
 
     failed = [label for label, ok in CHECKS if not ok]
     print(f"{len(CHECKS) - len(failed)}/{len(CHECKS)} passed")

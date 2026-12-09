@@ -40,6 +40,7 @@ case $STATE in
   *"-> IDLE_UNREAD"*)
     MSG="UNDELIVERED: $TO is idle with a message already unread past the watcher's grace, so this one will sit unread too ($STATE). TaskStop $TO, then send ONE message restating everything still open."
     jq -n --arg msg "$MSG" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $msg}}'
+    "$(dirname "$0")/hook-trigger-log.sh" "sendmessage-idle-lane" "warn" "$TO" >/dev/null 2>&1 || true
     ;;
   *)
     ;;

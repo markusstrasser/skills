@@ -25,6 +25,16 @@ import sys
 THRESHOLD = 5  # unstaged tracked-file deletions that trip the warning
 
 
+def _log_trigger(action: str, detail: str) -> None:
+    """One hook-trigger-log row per fire. Fail open."""
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hook-trigger-log.sh")
+    try:
+        subprocess.run([helper, "mass-deletion-guard", action, detail[:120]],
+                       timeout=1.0, capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def main() -> None:
     try:
         data = json.load(sys.stdin)
@@ -66,6 +76,7 @@ def main() -> None:
         f"Recover:  git -C {cwd} checkout HEAD -- <paths>  (or the whole tree). "
         f"If the deletion IS intentional, `git rm` them so it is a deliberate staged change."
     )
+    _log_trigger("warn", f"unstaged_deletions={n}")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": msg}}))
 
 

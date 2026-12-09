@@ -159,6 +159,16 @@ def test_rate_limited_per_session(tmp_path):
     assert run(tmp_path, free_gb=12, session="s2").stdout
 
 
+def test_each_emitted_warning_logs_one_trigger_row(tmp_path, monkeypatch):
+    log = tmp_path / "triggers.jsonl"
+    monkeypatch.setenv("HOOK_TRIGGER_LOG", str(log))
+    write_suggestions(tmp_path, tmp_path / "ran")
+    assert run(tmp_path, free_gb=12).stdout
+    assert run(tmp_path, free_gb=12).stdout == ""  # deduped: no output, no row
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [(r["hook"], r["action"]) for r in rows] == [("disk-reclaim-suggest", "warn")]
+
+
 def test_repeats_when_free_space_falls_further(tmp_path):
     write_suggestions(tmp_path, tmp_path / "ran")
     assert run(tmp_path, free_gb=15).stdout

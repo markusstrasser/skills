@@ -27,6 +27,18 @@ def _env(fpath, tool="Write"):
     return {"tool_name": tool, "tool_input": {"file_path": fpath, "content": "{}"}}
 
 
+def test_block_logs_one_trigger_row(tmp_path):
+    log = tmp_path / "triggers.jsonl"
+    envelope = dict(_env("/Users/x/.claude/settings.json"), agent_id="a12bfef463b73db2f",
+                    agent_type="general-purpose")
+    env = {"PATH": "/usr/bin:/bin", "HOOK_TRIGGER_LOG": str(log)}
+    r = subprocess.run([sys.executable, GUARD], input=json.dumps(envelope), capture_output=True,
+                       text=True, env=env)
+    assert r.returncode == 2
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [(row["hook"], row["action"]) for row in rows] == [("subagent-settings-guard", "block")]
+
+
 def test_subagent_blocked_on_global_settings():
     p = run(_env("/Users/alien/.claude/settings.json"))
     assert p.returncode == 2

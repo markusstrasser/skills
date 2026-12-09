@@ -10,6 +10,7 @@ still blocks (exit 2), a clean one passes, and a multi-megabyte envelope no long
 Run: python3 <thisfile>
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,8 @@ def run(file_path, pad_bytes=0):
 
 def main():
     with tempfile.TemporaryDirectory() as td:
+        trigger_log = Path(td) / "triggers.jsonl"
+        os.environ["HOOK_TRIGGER_LOG"] = str(trigger_log)
         hooks = Path(td) / "hooks"
         hooks.mkdir()
         good = hooks / "good.sh"
@@ -61,6 +64,9 @@ def main():
         check("broken hook still blocks under a 3 MB envelope", r.returncode == 2)
         r = run(str(other))
         check("non-hook path is ignored", r.returncode == 0 and not r.stdout and not r.stderr.strip())
+        rows = [json.loads(line) for line in trigger_log.read_text().splitlines()] if trigger_log.exists() else []
+        check("each of the 3 blocks logs one trigger row",
+              [(x["hook"], x["action"]) for x in rows] == [("hook-syntax-guard", "block")] * 3)
     failed = [l for l, ok in CHECKS if not ok]
     print(f"\n{len(CHECKS) - len(failed)}/{len(CHECKS)} passed")
     sys.exit(1 if failed else 0)

@@ -49,6 +49,7 @@ Fail-open everywhere (P10).
 """
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -133,6 +134,16 @@ def resolve_window(sid: str, cwd: Path, model: str = "") -> int:
     return DEFAULT_WINDOW
 
 
+def _log_trigger(action: str, detail: str) -> None:
+    """One hook-trigger-log row per fire. Fail open."""
+    helper = Path(__file__).resolve().parent / "hook-trigger-log.sh"
+    try:
+        subprocess.run([str(helper), "context-wrapup", action, detail[:120]],
+                       timeout=1.0, capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def thresholds(window: int) -> tuple[int, int]:
     """(estimated native trigger, nudge threshold) for a resolved window."""
     trigger = window - TRIGGER_OFFSET
@@ -186,6 +197,7 @@ def main() -> int:
         state.write_text(str(ctx))
     except Exception:
         return 0  # can't record once-per-cycle state -> stay silent, never loop
+    _log_trigger("block", f"ctx={ctx} trigger={trigger}")
     print(
         json.dumps(
             {
