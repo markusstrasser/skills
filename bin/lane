@@ -21,6 +21,8 @@ DEFAULT_STALL_MIN=20
 WORKER_SETTINGS=""
 SLOT_LOCK=""
 LAUNCH_LOCK=""
+# <name>.done while run or resume owns the name and no worker owns the marker yet; see write_refusal_marker.
+REFUSAL_MARKER=""
 
 usage() {
   cat >&2 <<'EOF'
@@ -39,7 +41,9 @@ usage:
        `<hook> --verify <dest> <base-oid>`, env LANE_NAME LANE_REPO LANE_BRIEF LANE_SEED_PATCH LANE_SEED_FILES; the
        seeds go only to a new checkout; <dest>/.git/lane-checkout.json may name {"env": {...}} for the worker and
        {"provided": {<path>: <sha256>}} for inputs the hook copied in, which a harvest skips while unchanged)
-      (run and resume refuse missing cited repo paths unless LANE_BRIEF_PATHS=warn. A claimed launch writes EXIT=2 and the reason to <name>.done.)
+      (run and resume refuse missing cited repo paths unless LANE_BRIEF_PATHS=warn. A launch that ends before its
+       worker starts, refused, failed or killed, writes EXIT=2 and the reason to <name>.done, unless a live lane or
+       another launch holds the name or a marker is already there.)
       (claude worker: LANE_CLAUDE_MODEL=<m> LANE_CLAUDE_EFFORT=<e> env override the defaults, opus at high effort)
       (claude worker: LANE_CLAUDE_ADD_DIRS=<a:b> passes each directory as --add-dir, for writes outside the checkout)
       (claude worker: LANE_CLAUDE_CONTINUE=1 makes lane resume continue the lane's conversation, not start a new session)
@@ -85,17 +89,26 @@ usage:
 EOF
 }
 
+# write_refusal_marker <reason>: a launch that ends before its worker starts writes EXIT=2 and the reason to the
+# marker every waiter watches. Without it a refused `lane run` under `bgrun --launchd` left no <name>.done, and waiters
+# hung for 5.5 hours (genome-engine, 2026-12-08); `unknown run option: --worktree` did it again on 2026-12-09 because
+# it came before the name was claimed. run and resume arm REFUSAL_MARKER once they hold the name's launch lock and no
+# live lane runs under it, and launch_worker disarms it as it spawns the supervisor, which owns the marker from then
+# on. An existing marker belongs to the previous run: overwriting its EXIT=0 made the next --no-note resume re-send a
+# finished note. die calls this, and so does lane_exit for every other way out (a set -e failure, a TERM or HUP
+# during the slot wait); a die inside $(...) writes from that subshell, whose marker lane_exit then keeps.
+write_refusal_marker() {
+  [ -n "$REFUSAL_MARKER" ] && [ ! -e "$REFUSAL_MARKER" ] || return 0
+  local tmp="${REFUSAL_MARKER}.tmp.$$"
+  if ! { printf '%s\n' 'EXIT=2' "$1" >"$tmp" && mv -f "$tmp" "$REFUSAL_MARKER"; }; then
+    echo "lane: could not write refusal marker: $REFUSAL_MARKER" >&2
+  fi
+}
+
 die() {
   local message="lane: $*"
   echo "$message" >&2
-  # run and resume set this only while they own the name and no worker owns its completion marker. An existing
-  # marker belongs to the previous run: overwriting its EXIT=0 made the next --no-note resume re-send a finished note.
-  if [ -n "${refusal_marker:-}" ] && [ ! -e "$refusal_marker" ]; then
-    local tmp="${refusal_marker}.tmp.$$"
-    if ! { printf '%s\n' 'EXIT=2' "$message" >"$tmp" && mv -f "$tmp" "$refusal_marker"; }; then
-      echo "lane: could not write refusal marker: $refusal_marker" >&2
-    fi
-  fi
+  write_refusal_marker "$message"
   exit 2
 }
 
@@ -1357,6 +1370,8 @@ A provider capacity error stopped your previous attempt. The checkout keeps its 
   prompt_file="$LANE_HOME/$name.prompt"
   printf '%s' "$supervisor_script" >"$supervisor_file" || die "cannot write $supervisor_file"
   printf '%s' "$prompt" >"$prompt_file" || die "cannot write $prompt_file"
+  # The supervisor owns the marker from its spawn: a launcher stopped after this must not put EXIT=2 over a live worker.
+  REFUSAL_MARKER=""
 
   # perl makes the worker lead a new SESSION and group (sid = pgid = pid; macOS ships no
   # setsid(1)), so stop can target exactly -$launch_pid and closing the launching session
@@ -1393,15 +1408,16 @@ A provider capacity error stopped your previous attempt. The checkout keeps its 
   # isolation failure (a fast fake worker can exit inside one poll interval).
   if ! process_group_exists "$launch_pid" && [ ! -f "$marker" ]; then
     kill "$launch_pid" 2>/dev/null || true
+    REFUSAL_MARKER="$marker"
     die "could not isolate worker process group for pid $launch_pid"
   fi
-  refusal_marker=""
   started_epoch=$(process_started_epoch "$launch_pid")
   if [ -z "$started_epoch" ]; then
     echo "lane: warning: could not record started_epoch for process group $launch_pid" >&2
   fi
   if ! json_write "$metadata" "$name" "$repo" "$worktree" "$brief" "$launch_pid" "$started_at" "$started_epoch" "$worker" "$base" "$branch" "$no_worktree" "$WORKER_SETTINGS" "$resume_note" "$checkout_mode" "$checkout_base" "$keep_checkout"; then
     kill -TERM -- "-$launch_pid" 2>/dev/null || true
+    REFUSAL_MARKER="$marker"
     die "could not write metadata: $metadata"
   fi
   release_launch_lock
@@ -1520,8 +1536,17 @@ release_launch_lock() {
   LAUNCH_LOCK=""
 }
 
-# One EXIT trap releases both locks: each helper is a no-op for a lock this run does not hold.
-release_locks() {
+# The one EXIT trap. It writes the refusal marker first, while this launch still holds the name, so a launch that takes
+# the lock next never finds its own marker replaced; then it releases both locks, each a no-op for a lock this run does
+# not hold. bash runs it with the locals already gone after a set -e failure and with $? still 0 after a TERM or HUP,
+# hence the global REFUSAL_MARKER and the signal wording.
+lane_exit() {
+  local rc=$?
+  if [ "$rc" -eq 0 ]; then
+    write_refusal_marker "lane: stopped by a signal before the worker started"
+  else
+    write_refusal_marker "lane: exited with status $rc before the worker started"
+  fi
   release_launch_lock
   release_slot
 }
@@ -1546,7 +1571,7 @@ lock_lane_launch() {
     mkdir "$lock" 2>/dev/null || die "another launch of $name took $lock first; this launch is refused"
   fi
   LAUNCH_LOCK="$lock"
-  trap release_locks EXIT
+  trap lane_exit EXIT
   printf '%s\n' "$$" >"$lock/pid"
 }
 
@@ -1582,7 +1607,7 @@ acquire_slot() {
       continue
     fi
     SLOT_LOCK="$lock"
-    trap release_locks EXIT
+    trap lane_exit EXIT
     printf '%s\n' "$$" >"$lock/pid" || die "cannot record slot lock owner: $lock"
     live=$(live_lanes_of "$repo_root") || die "cannot count live lanes for $repo_root"
     count=$(printf '%s' "$live" | grep -c . || true)
@@ -1640,7 +1665,6 @@ cmd_run() {
   local worker="codex"
   local base="HEAD"
   local no_worktree="false"
-  local refusal_marker=""
   local metadata
   local repo_root
   local worktree_and_branch
@@ -1664,6 +1688,18 @@ cmd_run() {
   local codex_profile_set="false"
 
   validate_name "$name"
+  # Claim the name before any other check can refuse, so every refusal below leaves a marker. The two refusals here
+  # leave none: another launch or a live worker holds the name and writes its marker itself.
+  lock_lane_launch "$name"
+  metadata=$(metadata_path "$name")
+  if [ -f "$metadata" ]; then
+    existing_pid=$(json_get "$metadata" pid) || die "invalid metadata for $name"
+    existing_started_epoch=$(json_get "$metadata" started_epoch 2>/dev/null || true)
+    if [ ! -f "$(done_path "$name")" ] && lane_group_is_alive "$existing_pid" "$existing_started_epoch"; then
+      die "$name is already running as pid $existing_pid"
+    fi
+  fi
+  REFUSAL_MARKER=$(done_path "$name")
   lane_nice >/dev/null
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -1735,20 +1771,12 @@ cmd_run() {
   repo_root=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || die "not a git repository: $repo"
   repo_root=$(cd "$repo_root" && pwd -P)
   git -C "$repo_root" check-ref-format --branch "codex/$name" >/dev/null 2>&1 || die "name does not form a valid git branch: codex/$name"
-  lock_lane_launch "$name"
-  metadata=$(metadata_path "$name")
   if [ -f "$metadata" ]; then
     existing_repo=$(json_get "$metadata" repo) || die "invalid metadata for $name"
     existing_no_worktree=$(json_get "$metadata" no_worktree) || die "invalid metadata for $name"
-    existing_pid=$(json_get "$metadata" pid) || die "invalid metadata for $name"
-    existing_started_epoch=$(json_get "$metadata" started_epoch 2>/dev/null || true)
-    if [ ! -f "$(done_path "$name")" ] && lane_group_is_alive "$existing_pid" "$existing_started_epoch"; then
-      die "$name is already running as pid $existing_pid"
-    fi
     [ "$existing_repo" = "$repo_root" ] || die "$name already belongs to repository $existing_repo"
     [ "$existing_no_worktree" = "$no_worktree" ] || die "$name cannot change its --no-worktree mode"
   fi
-  refusal_marker=$(done_path "$name")
   hook=$(checkout_hook "$repo_root")
   if [ "$no_worktree" = "true" ]; then
     checkout_mode="none"
@@ -2381,7 +2409,6 @@ cmd_resume() {
   [ "$#" -ge 1 ] || die "resume requires a name"
   local name="$1"
   shift
-  local refusal_marker=""
   local metadata
   local pid
   local started_epoch
@@ -2407,6 +2434,20 @@ cmd_resume() {
   local codex_profile=""
   local codex_profile_set="false"
   validate_name "$name"
+  # Before the metadata read, the note claim and stop_lane: when launch_worker took the lock after them, a resume
+  # refused because another launch of the name held it had already stopped the lane and claimed its note. Before the
+  # options too, so a refused option or a missing note file leaves a marker. An unknown lane gets none: a stray
+  # <name>.done would make `lane unarchive` refuse an archived one.
+  lock_lane_launch "$name"
+  metadata=$(metadata_path "$name")
+  [ -f "$metadata" ] || unknown_lane "$name"
+  marker=$(done_path "$name")
+  pid=$(json_get "$metadata" pid) || die "invalid metadata: $metadata"
+  started_epoch=$(json_get "$metadata" started_epoch 2>/dev/null || true)
+  # A running worker still owns its marker while resume validates its replacement.
+  if [ -f "$marker" ] || ! lane_group_is_alive "$pid" "$started_epoch"; then
+    REFUSAL_MARKER="$marker"
+  fi
   lane_nice >/dev/null
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -2430,18 +2471,6 @@ cmd_resume() {
       *) die "unknown resume option: $1" ;;
     esac
   done
-  # Before the metadata read, the note claim and stop_lane: when launch_worker took the lock after them, a resume
-  # refused because another launch of the name held it had already stopped the lane and claimed its note.
-  lock_lane_launch "$name"
-  metadata=$(metadata_path "$name")
-  [ -f "$metadata" ] || unknown_lane "$name"
-  marker=$(done_path "$name")
-  pid=$(json_get "$metadata" pid) || die "invalid metadata: $metadata"
-  started_epoch=$(json_get "$metadata" started_epoch 2>/dev/null || true)
-  # A running worker still owns its marker while resume validates its replacement.
-  if [ -f "$marker" ] || ! lane_group_is_alive "$pid" "$started_epoch"; then
-    refusal_marker="$marker"
-  fi
   repo=$(json_get "$metadata" repo) || die "invalid metadata: $metadata"
   worktree=$(json_get "$metadata" worktree) || die "invalid metadata: $metadata"
   brief=$(json_get "$metadata" brief) || die "invalid metadata: $metadata"
@@ -2519,7 +2548,7 @@ cmd_resume() {
     echo "lane: claimed resume note: $consumed"
   fi
   [ "$resume_mode" = false ] || stop_lane "$name"
-  refusal_marker="$marker"
+  REFUSAL_MARKER="$marker"
   launch_worker "$name" "$repo" "$worktree" "$brief" "$worker" "$base" "$branch" "$no_worktree" "$resume_mode" "$note_path" \
     "$checkout_mode" "$checkout_base" "$keep_checkout"
 }
