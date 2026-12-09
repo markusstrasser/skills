@@ -3,10 +3,10 @@
 for PreToolUse hooks that pattern-match on `tool_input.command`.
 
 Why single-sourced (epistemic principle: a shared invariant has ONE definition):
-two hooks (pretool-no-background-commit and the now-retired regex-based
-pretool-bash-loop-guard) each carried a private copy of "sanitize the command
+two hooks (pretool-no-background-commit and a since-deleted regex-based
+multiline-loop guard) each carried a private copy of "sanitize the command
 string before matching", and the copies diverged 4 times in 3 days — every
-divergence was a live false block or silent pass: 08d1b6b (heredoc body false-blocked loop-guard), de77a29 (heredoc body
+divergence was a live false block or silent pass: 08d1b6b (heredoc body false-blocked the loop guard), de77a29 (heredoc body
 false-blocked a codex-brief write in no-background-commit), 8812a43 (quoted
 prose 'then' at EOL false-blocked a commit), ececa96 (pipe-masked commit passed
 silently). A stripper that differs between guards means the same command is

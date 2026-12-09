@@ -4,11 +4,9 @@ Incident, 2026-09-21: Claude Code marks a subagent's tool calls with `agent_id` 
 ENVELOPE. Hooks here tested CLAUDE_AGENT_ID / CLAUDE_SESSION_ID (never set for hook processes)
 or keyed state on $PPID alone (shared by every in-process subagent). Seven sibling readers of
 one brief were blocked as one caller; a settings guard and three subagent exemptions never
-fired; "once per session" reminders were once per reboot. Every hook test below runs all its
-calls from one parent process, which is exactly the sibling situation.
+fired; "once per session" reminders were once per reboot.
 """
 
-import glob
 import json
 import os
 import subprocess
@@ -75,53 +73,6 @@ def test_session_falls_back_to_the_variable_hooks_really_inherit():
 
 
 # --- the hooks that load it -------------------------------------------------
-
-
-def run_hook(name, envelope, tmp_path, extra_env=None):
-    env = dict(os.environ, HOOK_TRIGGER_LOG=str(tmp_path / "triggers.jsonl"))
-    env.update(extra_env or {})
-    cmd = [sys.executable if name.endswith(".py") else "bash", str(HOOKS_DIR / name)]
-    return subprocess.run(cmd, input=json.dumps(envelope), capture_output=True, text=True,
-                          env=env, cwd=str(tmp_path), check=False)
-
-
-def as_agent(envelope, agent_id):
-    return dict(envelope, agent_id=agent_id, agent_type="researcher", session_id=SESSION)
-
-
-@pytest.fixture
-def own_tmp_trackers():
-    """The bash hooks write to the real /tmp under this process's PID; remove what we made."""
-    yield
-    for path in glob.glob(f"/tmp/claude-*-{os.getpid()}"):
-        os.unlink(path)
-
-
-BASH_FAILURE = {"hook_event_name": "PostToolUseFailure", "tool_name": "Bash",
-                "tool_input": {"command": "false"}, "error": "Exit code 1\nerror: boom"}
-
-
-def test_bash_failure_loop_counts_each_sibling_separately(tmp_path, own_tmp_trackers):
-    for n in range(2):
-        for _ in range(4):  # 8 failures in one process: a shared counter trips at 5
-            proc = run_hook("posttool-bash-failure-loop.sh", as_agent(BASH_FAILURE, f"sib{n}"), tmp_path)
-            assert (proc.returncode, proc.stdout) == (0, ""), proc.stderr
-
-
-def test_bash_failure_loop_trips_on_fifth_real_failure_and_success_resets(tmp_path, own_tmp_trackers):
-    # Claude delivers a failed Bash call as PostToolUseFailure with top-level "error";
-    # the pre-2026-10-24 hook read exitCode/stderr and never saw one.
-    ok = {"hook_event_name": "PostToolUse", "tool_name": "Bash",
-          "tool_input": {"command": "true"}, "tool_response": {"stdout": "", "stderr": ""}}
-    hook = "posttool-bash-failure-loop.sh"
-    for _ in range(4):
-        assert run_hook(hook, as_agent(BASH_FAILURE, "sib0"), tmp_path).stdout == ""
-    assert run_hook(hook, as_agent(ok, "sib0"), tmp_path).stdout == ""  # resets
-    outs = [run_hook(hook, as_agent(BASH_FAILURE, "sib0"), tmp_path) for _ in range(5)]
-    assert [p.stdout for p in outs[:4]] == [""] * 4
-    ctx = json.loads(outs[4].stdout)["hookSpecificOutput"]
-    assert ctx["hookEventName"] == "PostToolUseFailure"
-    assert "BASH FAILURE LOOP: 5 consecutive failures" in ctx["additionalContext"]
 
 
 def test_no_wired_hook_reads_the_variables_claude_code_never_sets():

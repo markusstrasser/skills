@@ -5,7 +5,6 @@
 # Usage: source this or call directly:
 #   echo '{"hook":"search-burst","action":"block","count":8}' | ~/Projects/skills/hooks/hook-trigger-log.sh
 # Or from another hook:
-#   log_hook_trigger "bash-failure-loop" "warn" "5 consecutive failures"
 #   log_hook_trigger "git-stash-guard" "block" "peers=2" "git stash"   # 4th arg: raw command
 #
 # Env: HOOK_TRIGGER_LOG (default: ~/.claude/hook-triggers.jsonl)

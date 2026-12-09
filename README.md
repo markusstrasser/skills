@@ -57,7 +57,7 @@ All three tools discover skills via user-level symlinks pointing here:
 
 ## Hooks
 
-`hooks/` contains shared hooks for Claude Code — bash loop guards, search burst detection, source attribution checks, epistemic gates, session logging. Referenced by absolute path from each project's `settings.json`.
+`hooks/` contains shared hooks for Claude Code — safety gates, epistemic gates, session logging. Referenced by absolute path from each project's `settings.json`.
 
 ## Portability Notes
 

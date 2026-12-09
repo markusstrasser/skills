@@ -16,7 +16,7 @@ So a hook is correct iff it:
 This catches the two failure classes found in the 30h hook audit:
   - env-only hooks → dead/no-op under Claude Code (var unset).
   - top-level field extraction → reads the envelope's wrong level → empty value
-    → guard silently does nothing (e.g. pretool-bash-loop-guard never fired).
+    → guard silently does nothing.
 
 Usage:
     python3 lint_hook_input_contract.py            # lint all wired hooks

@@ -68,8 +68,7 @@ NATIVE  (zero-edit importable — already .py with a stdin-JSON `main()`):
 
 PORTED  (bash driver + embedded logic transcribed into Python; sidecar .py
   files are imported directly where they already exist):
-  pretool-git-add-all-guard.sh, pretool-bash-loop-guard.sh (imports
-  pretool_bash_loop_guard), pretool-bash-cat-guard.sh (imports
+  pretool-git-add-all-guard.sh, pretool-bash-cat-guard.sh (imports
   pretool_bash_cat_guard),
   pretool-heavy-load-guard.sh, pretool-no-background-commit.sh (imports
   pretool_no_background_commit), pretool-duckdb-quote-guard.sh,
@@ -774,9 +773,6 @@ def gate_git_add_all_guard(raw_payload: str) -> GateResult:
     )
     _log_trigger("git-add-all-guard", "block", cmd[:80], cmd)
     return GateResult(2, msg, "")
-
-
-# --- 4. multiline zsh syntax preflight (BLOCKER, no if) — imports sidecar -
 
 
 # --- 4b. bash-backtick-guard (BLOCKER, no if) — imports sidecar ------------
