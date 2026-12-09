@@ -94,14 +94,14 @@ COUNT=$(grep -cF "$PATH_TARGET" "$TRACKER" 2>/dev/null || echo 0)
 LOAD_HINT='Wait with ONE run_in_background watcher that exits on the awaited condition (you are notified when it exits), or Read the output file once when ready — do not Bash-poll.'
 
 if [ "$COUNT" -ge 15 ]; then
-  echo "BLOCKED: Polled ${PATH_TARGET} ${COUNT}x via Bash this session." >&2
+  echo "Polled ${PATH_TARGET} ${COUNT}x via Bash this session; this command ran." >&2
     echo "${LOAD_HINT}" >&2
   exit 2
 elif [ "$COUNT" -ge 10 ]; then
   # Emit through jq: the hint carries double quotes, so the printf-built object was
   # invalid JSON on every firing (19 of 20 logged runs, 2026-09-15..22) and the advisory
   # never reached the model. hookSpecificOutput is the PostToolUse context field.
-  jq -cn --arg msg "Polled ${PATH_TARGET} ${COUNT}x via Bash. ${LOAD_HINT} Next poll will be blocked." \
+  jq -cn --arg msg "Polled ${PATH_TARGET} ${COUNT}x via Bash. ${LOAD_HINT}" \
     '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $msg}}'
 fi
 exit 0

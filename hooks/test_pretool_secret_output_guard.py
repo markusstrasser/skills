@@ -102,7 +102,7 @@ PROCESS_INCIDENT_COMMAND = (
 def test_standalone_blocks_process_environment_listings(command: str) -> None:
     result = _run(HOOK, command)
     assert result.returncode == 2
-    assert "full argument vectors" in result.stderr
+    assert "prints each process's environment" in result.stderr
     assert result.stdout == ""
 
 

@@ -2969,8 +2969,8 @@ def gate_remote_delete_guard(raw_payload: str) -> GateResult:
             "hallucinated destructive calls of exactly this shape — `history -c` framed as "
             "a no-op, a fabricated request to `gsutil -m rm -r` a cache — and this machine "
             "runs without auto mode's classifier. agentlogs shows no legitimate use in 30 "
-            "days.\nIf the deletion is really intended, stop and ask the operator to run it "
-            "with `! <command>`; do not respell the command to get past this guard.\n"
+            "days.\nIf the deletion is really intended, stop and give the operator the exact "
+            "command to run themselves (in an interactive session, `! <command>`); do not respell the command to get past this guard.\n"
         )
         _log_trigger("remote-delete-guard", "block", hit, cmd)
         return GateResult(2, msg, "")

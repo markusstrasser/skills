@@ -6,7 +6,8 @@
 #   ps -o pid=,etime=,args= -p "$PID" | redact-env
 # On 2026-10-16 a `pgrep -fl` liveness check printed a pytest worker's environment,
 # API keys included, into an agent transcript. hooks/pretool-secret-output-guard.py
-# blocks full-argument listings unless they pass through this filter.
+# blocks `ps -E`/`ps e...` environment listings; other full-argument listings are
+# allowed, so pipe them through this filter.
 #
 # Rule 1 masks every NAME=value token that starts a word (environment shape);
 # `--flag=value` arguments keep their values. Rule 2 masks bare key shapes.

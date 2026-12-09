@@ -9,12 +9,13 @@ Three shapes are denied:
 
 * ``b2 account get`` (and the legacy ``b2 get-account-info``) prints live key
   and authorization-token material.
-* Process listings that print full argument vectors (``pgrep -fl``,
-  ``ps aux``, ``ps -ef``, ``ps -p PID``, ``ps -o args``, ``ps -E``,
-  ``pstree``).  On 2026-10-16 a ``pgrep -fl`` liveness check printed a pytest
-  worker's environment, API keys included, into an agent transcript.  Probes
-  with short and long setproctitle titles did not reproduce the trigger, so
-  every full-argument listing is treated as able to expose environment.
+* Process listings that print other processes' environment (``ps -E`` and
+  BSD option words containing ``e``, e.g. ``ps eww``, ``ps axE``).  On
+  2026-10-16 a ``pgrep -fl`` liveness check printed a pytest worker's
+  environment, API keys included, into an agent transcript.  Probes with short
+  and long setproctitle titles did not reproduce the trigger.  Every
+  full-argument listing was blocked until d763689 (2026-11-27) narrowed the
+  guard to these forms; the incident command is now in the tests' allow-list.
   PID-only and ``comm`` forms stay allowed, and so does any command that pipes
   through ``redact-env`` (``~/Projects/skills/bin/redact-env``).
 * Dumps of the shell's own environment: bare ``env``/``printenv``, ``printenv``
@@ -45,8 +46,8 @@ BLOCK_MESSAGE = (
     "account dumps are forbidden in agent shell output."
 )
 PROCESS_LISTING_MESSAGE = (
-    "BLOCKED: this process listing prints full argument vectors, which exposed another "
-    "process's environment (API keys) in agent output on 2026-10-16. Use `pgrep -f PATTERN` "
+    "BLOCKED: this `ps` form (`-E`, or a BSD option word with `e` such as `ps eww` or "
+    "`ps axE`) prints each process's environment, API keys included. Use `pgrep -f PATTERN` "
     "for PIDs, `pgrep -f PATTERN | wc -l` for a count (macOS pgrep has no -c), or "
     "`ps -o pid=,etime=,comm= -p PID`; when you need the arguments, pipe the listing "
     "through `redact-env`, e.g. `pgrep -fl PATTERN | redact-env`."
