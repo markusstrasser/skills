@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Gov-ID: hook:uv-worktree-venv-guard
 # goal: stop `uv run` building a second ~700 MB .venv inside a linked git worktree
-# verifier: test_pretool_uv_worktree_venv_guard.py
+# verifier: evals/graders/governance/no_redundant_worktree_venv.py
 # blast_radius: shared (PreToolUse Bash; fires only when `uv run` resolves into a linked worktree)
 """pretool-uv-worktree-venv-guard.py — a linked worktree of a virtual project shares main's venv.
 
