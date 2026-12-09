@@ -49,10 +49,10 @@ def test_expired_entry_ignored(state):
 
 
 def test_max_14_days(state):
-    assert h.main(["set", "x", "--days", "15"]) == 2
+    assert h.main(["set", "uv-python-guard", "--days", "15"]) == 2
     assert h.active() == {}
-    assert h.main(["set", "x", "--days", "14"]) == 0
-    assert "x" in h.active()
+    assert h.main(["set", "uv-python-guard", "--days", "14"]) == 0
+    assert "uv-python-guard" in h.active()
     # Hand-edited entry past the cap is ignored.
     state.write_text(json.dumps({"far": _iso(datetime.now(timezone.utc) + timedelta(days=30))}))
     assert h.active() == {}
@@ -72,6 +72,47 @@ def test_missing_file_reads_empty(state):
 def test_cli_check_exit_codes_for_shell(state):
     env = dict(os.environ, HOOK_LOG_ONLY_FILE=str(state))
     cli = [sys.executable, str(HERE / "hook_log_only.py")]
-    assert subprocess.run(cli + ["check", "g"], env=env).returncode == 1
-    assert subprocess.run(cli + ["set", "g", "--days", "1"], env=env, capture_output=True).returncode == 0
-    assert subprocess.run(cli + ["check", "g"], env=env).returncode == 0
+    assert subprocess.run(cli + ["check", "uv-python-guard"], env=env).returncode == 1
+    assert subprocess.run(cli + ["set", "uv-python-guard", "--days", "1"], env=env, capture_output=True).returncode == 0
+    assert subprocess.run(cli + ["check", "uv-python-guard"], env=env).returncode == 0
+
+
+def test_set_refuses_unknown_name(state, capsys):
+    state.write_text("{}")
+    before = state.read_text()
+    assert h.main(["set", "no-such-hook"]) == 2
+    assert state.read_text() == before
+    err = capsys.readouterr().err
+    assert "uv-worktree-venv-guard" in err
+
+
+def test_set_accepts_dispatcher_gate(state):
+    assert h.main(["set", "uv-worktree-venv-guard"]) == 0
+    assert h.is_log_only("uv-worktree-venv-guard")
+
+
+def test_set_accepts_declared_standalone_name(state, tmp_path, monkeypatch):
+    d = tmp_path / "hooks"
+    d.mkdir()
+    (d / "my_hook.py").write_text('LOG_ONLY_NAME = "my-standalone-hook"\n')
+    (d / "indented.py").write_text('def f():\n    LOG_ONLY_NAME = "not-module-level"\n')
+    monkeypatch.setenv("HOOK_LOG_ONLY_DIRS", os.pathsep.join([str(d), str(tmp_path / "missing")]))
+    assert "my-standalone-hook" in h.known_names()
+    assert "not-module-level" not in h.known_names()
+    assert h.main(["set", "my-standalone-hook"]) == 0
+
+
+def test_suppress_logs_when_active(state, tmp_path, monkeypatch):
+    log = tmp_path / "triggers.jsonl"
+    monkeypatch.setenv("HOOK_TRIGGER_LOG", str(log))
+    assert h.suppress("uv-python-guard", "detail") is False
+    assert not log.exists() or "log-only" not in log.read_text()
+    assert h.main(["set", "uv-python-guard"]) == 0
+    assert h.suppress("uv-python-guard", "x" * 500) is True
+    rows = [json.loads(l) for l in log.read_text().splitlines() if l.strip()]
+    assert any(r.get("hook") == "uv-python-guard" and r.get("action") == "log-only" for r in rows)
+
+
+def test_suppress_fails_open(monkeypatch):
+    monkeypatch.setattr(h, "is_log_only", lambda n: 1 / 0)
+    assert h.suppress("uv-python-guard") is False
