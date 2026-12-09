@@ -153,21 +153,20 @@ def test_benign_git_status_passes_both(git_sandbox):
     assert oracle["final_command"] == disp["final_command"] == "git status"
 
 
-def test_git_add_dash_A_blocks_both(sandbox):
+# The oracle's git-add-all and no-background-commit scripts were deleted 2026-12-09 (the
+# dispatcher is now the only implementation), so these two check the dispatcher alone.
+def test_git_add_dash_A_blocks(sandbox):
     envelope = {"tool_name": "Bash", "tool_input": {"command": "git add -A"}}
-    oracle, disp = _both(envelope, sandbox)
-    assert oracle["exit_code"] == 2
+    _, disp = _both(envelope, sandbox)
     assert disp["exit_code"] == 2
-    assert "git add -A" in oracle["block_msg"] or "git add -A" in disp["block_msg"]
     assert "banned" in disp["block_msg"]
 
 
-def test_backgrounded_git_commit_blocks_both(sandbox):
+def test_backgrounded_git_commit_blocks(sandbox):
     envelope = {"tool_name": "Bash", "tool_input": {"command": "git commit -m test", "run_in_background": True}}
-    oracle, disp = _both(envelope, sandbox)
-    assert oracle["exit_code"] == 2
+    _, disp = _both(envelope, sandbox)
     assert disp["exit_code"] == 2
-    assert "run_in_background" in oracle["block_msg"] or "FOREGROUND" in disp["block_msg"]
+    assert "FOREGROUND" in disp["block_msg"]
 
 
 def test_git_diff_passes_unmodified_after_env_layer_collapse(git_sandbox):

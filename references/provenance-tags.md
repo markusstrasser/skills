@@ -38,8 +38,6 @@ doc, once. `hooks/test_provenance_tags.py` fails if any enforcer drifts from it.
 `[ClinGen]` `[CPIC]` `[gnomAD]` `[OMIM]`
 
 ## Consumers (the enforcers that load this, not re-state it)
-- `hooks/pretool-source-remind.sh`, `hooks/subagent-source-check-stop.sh` — bash gates
-  (`postwrite-source-check-semantic.sh` was retired 2026-11-10: never wired)
+- `hooks/subagent-source-check-stop.sh` — researcher subagent stop gate
 - `~/Projects/agent-infra/scripts/epistemic-lint.py` — cross-repo static lint (reads this regex)
-- (`hooks/source-check-validator.py` is NOT a consumer — it parses `[SOURCE:]` payloads, a
-  different job than tag-presence; it stays independent.)
+- `~/Projects/agent-infra/scripts/postwrite-knowledge-index.py` — loads `provenance_tags.json`

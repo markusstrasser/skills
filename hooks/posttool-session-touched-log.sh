@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # posttool-session-touched-log.sh — record files THIS session wrote, per session_id.
 #
-# Why: stop-research-gate (and any session-scoped gate) needs to distinguish files
+# Why: a session-scoped gate (stop-uncommitted-warn.sh) needs to distinguish files
 # the CURRENT session wrote from files a CONCURRENT session created mid-run. The
 # session-start dirty-baseline can't catch peer files created AFTER start. This
 # logger appends every Write/Edit/MultiEdit target to /tmp/session-touched-<id>.txt

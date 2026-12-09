@@ -168,8 +168,8 @@ if session_id:
 # one by one (ls-files --others). Files under a directory ALREADY untracked at session
 # start therefore never matched the baseline and were surfaced as "most likely YOURS"
 # subprocess output (immigration-research 2026-09-21: 19 files of a Cursor-built lane,
-# written 3.5h before the session began). Same ancestor rule stop-research-gate.sh
-# applies. Paths in this session OWN ledger stay in, so a file this session adds
+# written 3.5h before the session began).
+# Paths in this session OWN ledger stay in, so a file this session adds
 # inside such a directory is still attributed and handled.
 baseline_dirs = tuple(n for n in baseline_files if n.endswith("/"))
 if baseline_dirs:

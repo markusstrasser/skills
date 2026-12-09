@@ -9,7 +9,7 @@ import importlib.util
 import re
 from pathlib import Path
 
-# precommit-trigger: provenance_tags.re provenance_tags.json gen_provenance_re.py provenance-tags.md pretool-source-remind.sh subagent-source-check-stop.sh pretool-research-provenance-warn.sh stop-research-gate.sh postwrite-knowledge-index.py test_provenance_tags.py
+# precommit-trigger: provenance_tags.re provenance_tags.json gen_provenance_re.py provenance-tags.md subagent-source-check-stop.sh postwrite-knowledge-index.py test_provenance_tags.py
 # ^ validate-changed-hooks.sh runs this test when any of these is staged (so re-inlining the
 #   taxonomy can't land). Opt-in: a test with no trigger line is never run by the pre-commit gate.
 
@@ -17,15 +17,9 @@ HOOKS = Path(__file__).resolve().parent
 CANON = (HOOKS / "provenance_tags.re").read_text(encoding="utf-8").strip()
 
 # The presence-gate enforcers — every gate that decides "is there a provenance tag here" LOADS the
-# SSOT. Includes the two research-file gates (they prepend CANON, then OR in research-specific
-# citation forms: URLs, markdown links, colon/comma-qualified tags). DELIBERATELY EXCLUDED:
-#   - source-check-validator.py — parses [SOURCE:] payload STRUCTURE (URL present etc.), not presence.
-#   - postwrite-source-check.sh — tag list is only in comments; gating delegates to the validator.
+# SSOT.
 ENFORCERS = [
-    HOOKS / "pretool-source-remind.sh",
     HOOKS / "subagent-source-check-stop.sh",
-    HOOKS / "pretool-research-provenance-warn.sh",
-    HOOKS / "stop-research-gate.sh",
     Path.home() / "Projects" / "agent-infra" / "scripts" / "epistemic-lint.py",
     # postwrite-knowledge-index.py used to carry its OWN inline SOURCE_TAG_RE (the one true
     # outlier — it knew ESTIMATED/PROVISIONAL but not SOURCE/DATABASE/…). It now LOADS

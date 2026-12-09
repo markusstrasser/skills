@@ -1,4 +1,4 @@
-"""Behavior tests for pretool-no-background-commit.sh.
+"""Behavior tests for pretool_no_background_commit.py (the classifier pretool-bash-dispatch.py imports).
 
 Covers the 2026-07-04 false-positive class: 'git commit' as heredoc/prose DATA
 (a codex brief saying "Do NOT git commit") must not block, while real background
@@ -10,10 +10,11 @@ Run: uv run python3 -m pytest hooks/test_pretool_no_background_commit.py
 import json
 import os
 import subprocess
+import sys
 
 import pytest
 
-HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pretool-no-background-commit.sh")
+CLASSIFIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pretool_no_background_commit.py")
 
 CASES = [
     # (name, command, run_in_background, expect_block)
@@ -70,5 +71,6 @@ CASES = [
 @pytest.mark.parametrize(("name", "cmd", "bg", "expect"), CASES, ids=[c[0] for c in CASES])
 def test_masked_commit_classification(name, cmd, bg, expect):
     payload = json.dumps({"tool_input": {"command": cmd, "run_in_background": bg}})
-    r = subprocess.run(["bash", HOOK], input=payload, capture_output=True, text=True)
-    assert (r.returncode == 2) == expect, (name, r.returncode, r.stderr)
+    r = subprocess.run([sys.executable, CLASSIFIER], input=payload, capture_output=True, text=True)
+    assert r.returncode == 0, (name, r.stderr)
+    assert (r.stdout.strip() in ("BG", "PIPE")) == expect, (name, r.stdout)

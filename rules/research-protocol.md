@@ -7,9 +7,8 @@ paths:
 
 # Research Protocol (Cross-Project Guidance)
 
-Instruction-level guidance, not enforcement. Hooks enforce source grading (postwrite-source-check.sh)
-and stop-gate (stop-research-gate.sh). This file shapes how research is conducted; hooks ensure
-the output has provenance tags.
+Instruction-level guidance: this file shapes how research is conducted. Only the researcher
+subagent's stop hook checks provenance tags.
 
 ## Depth Routing
 

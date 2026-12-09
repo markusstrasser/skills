@@ -5,33 +5,11 @@
   "hooks": [
     {
       "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-git-add-all-guard.sh",
-      "if": "Bash(git*)"
-    },
-    {
-      "type": "command",
       "command": "/Users/alien/Projects/skills/hooks/pretool-bash-loop-guard.sh"
     },
     {
       "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-bash-cat-guard.sh"
-    },
-    {
-      "type": "command",
       "command": "/Users/alien/Projects/skills/hooks/pretool-bash-background-ampersand.py"
-    },
-    {
-      "type": "command",
-      "command": "python3 /Users/alien/Projects/skills/hooks/pretool-bg-dispatch-footgun.py"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-heavy-load-guard.sh"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-no-background-commit.sh",
-      "if": "Bash(git*)"
     },
     {
       "type": "command",
@@ -43,14 +21,6 @@
     },
     {
       "type": "command",
-      "command": "python3 /Users/alien/Projects/skills/hooks/pretool-arc-agi-agent-cwd-guard.py"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-duckdb-quote-guard.sh"
-    },
-    {
-      "type": "command",
       "command": "/Users/alien/.claude/hooks/pretool-modal-cost-guard.sh"
     },
     {
@@ -59,44 +29,13 @@
     },
     {
       "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-cost-awareness.sh"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-ast-precommit.sh",
-      "if": "Bash(git commit*)"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-commit-check.sh",
-      "if": "Bash(git commit*)"
-    },
-    {
-      "type": "command",
       "command": "/Users/alien/Projects/skills/hooks/pretool-multiagent-commit-guard.sh",
       "if": "Bash(git*)"
     },
     {
       "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-modal-run-guard.sh"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-timeout-modal-guard.sh"
-    },
-    {
-      "type": "command",
       "command": "/Users/alien/Projects/skills/hooks/pretool-destructive-git-ref.sh",
       "if": "Bash(git*)"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/precommit-plan-completion-guard.sh",
-      "if": "Bash(git commit*)"
-    },
-    {
-      "type": "command",
-      "command": "/Users/alien/Projects/skills/hooks/pretool-plan-protect.sh"
     }
   ]
 }

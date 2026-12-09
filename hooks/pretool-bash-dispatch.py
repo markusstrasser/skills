@@ -57,6 +57,10 @@ is a strict improvement either way.
 
 Bash-vs-Python port classification (report this table on delivery)
 --------------------------------------------------------------------
+Historical port record (2026-07). The source files it names were deleted on
+2026-12-09 once their gates were dropped or folded in here; MANIFEST is the
+live gate list.
+
 NATIVE  (zero-edit importable — already .py with a stdin-JSON `main()`):
   pretool-bash-background-ampersand.py, pretool-bg-dispatch-footgun.py,
   pretool-uv-python-guard.py, pretool-genomics-pythonpath-guard.py,

@@ -176,24 +176,6 @@ def test_agent_tool_action_naming_matches_tab_convention(tmp_path):
     assert tab_files[0].read_text() == "Agent: audit the repo for b"
 
 
-def test_precompact_clears_every_tracker_of_its_own_process_only(tmp_path):
-    home, state = _isolated(tmp_path)
-    pid = os.getpid()
-    own = [
-        f"claude-reads-{pid}",
-        f"claude-toolcount-{pid}",
-        f"claude-reads-a12bfef-{pid}",
-        f"claude-toolcount-a12bfef-{pid}",
-    ]
-    foreign = [f"claude-reads-{pid}7", f"claude-reads-a12bfef-7{pid}", f"claude-tab-tool-{pid}"]
-    for name in own + foreign:
-        (state / name).write_text("x")
-    env = dict(os.environ, HOME=str(home), CLAUDE_HOOK_STATE_DIR=str(state))
-    proc = subprocess.run(["bash", str(HOOKS_DIR / "precompact-log.sh")], input="{}", capture_output=True, text=True, env=env, cwd=str(tmp_path))
-    assert proc.returncode == 0, proc.stderr
-    assert sorted(p.name for p in state.iterdir()) == sorted(foreign)
-
-
 def test_settings_json_is_valid_and_wires_dispatcher():
     settings_path = Path("/Users/alien/.claude/settings.json")
     data = json.loads(settings_path.read_text())

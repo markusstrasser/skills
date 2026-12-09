@@ -41,7 +41,7 @@ Two families carry no PID and get their own rules:
    ``SESSION_MAX_AGE_S`` AND no Claude or Codex transcript for that session id changed in
    that window. If the transcript scan fails or finds no live transcript at all, none
    are reaped (rule 3). Their readers
-   (stop-uncommitted-warn.sh, stop-research-gate.sh, sessionend-log.sh) treat a missing file
+   (stop-uncommitted-warn.sh, sessionend-log.sh) treat a missing file
    as "no baseline" and fall back safely.
 
 Throttled: at most one scan per ``THROTTLE_S`` (stamp file), so the per-tool-call cost is

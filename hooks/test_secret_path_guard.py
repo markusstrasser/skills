@@ -20,7 +20,6 @@ import pytest
 HOOKS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOOKS_DIR))
 import lib_bash_cmd_strip  # noqa: E402
-import pretool_bash_backtick_guard  # noqa: E402
 from pretool_secret_path_guard import offending_secret_path, reason  # noqa: E402
 
 DISPATCHER = HOOKS_DIR / "pretool-bash-dispatch.py"
@@ -71,11 +70,7 @@ def test_stays_silent_on_ordinary_commands(command):
 
 
 def test_quoted_heredoc_rule_has_one_definition():
-    """The backtick guard and this guard must strip quoted heredocs by the SAME function object."""
-    assert (
-        pretool_bash_backtick_guard._strip_quoted_heredocs
-        is lib_bash_cmd_strip.strip_quoted_heredocs
-    )
+    """This guard strips quoted heredocs with the shared lib_bash_cmd_strip function."""
     import pretool_secret_path_guard
 
     assert (

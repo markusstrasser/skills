@@ -4,8 +4,7 @@
 # Closes the forward-only gap at the SOURCE: when a new/edited ADR declares it
 # supersedes/retires/reverses-premise of another, append a backward marker to the
 # TARGET so supersession ALWAYS self-marks (no more "0003 still reads PROPOSED while
-# 0011 reversed it"). The read-gate (posttool-decision-currency.sh) then fires on the
-# target even when its own status reads accepted.
+# 0011 reversed it"), even when the target's own status still reads accepted.
 #
 # FLIP verbs only (the verb ruling): supersedes | retires | reverses[-_ ]premise.
 # EXACT relation types in YAML frontmatter only (narrowed 2026-09-23 per the
