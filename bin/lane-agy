@@ -217,8 +217,10 @@ def read_denials(repo):
     for source, paths in sources:
         for raw_path in paths:
             path = Path(raw_path)
-            if not path.is_absolute() or any(char in raw_path for char in "\r\n\t"):
-                raise ValueError(f"{source} must name absolute paths without tabs or newlines: {raw_path!r}")
+            if not path.is_absolute() or any(char in raw_path for char in "\r\n\t\0:"):
+                raise ValueError(f"{source} must name absolute paths without colons, tabs, or newlines: {raw_path!r}")
+            if ".." in raw_path.split("/"):
+                raise ValueError(f"{source} must not contain '..' path segments: {raw_path!r}")
             # Retain the configured name for file tools, the resolved target
             # for the OS sandbox (including /tmp on macOS), and APFS firmlink paths.
             for candidate in (Path(os.path.normpath(path)), path.resolve()):

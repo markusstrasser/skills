@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shutil
@@ -17,31 +19,36 @@ from test_lane_scripts import wait_for_lane_file
 BIN = Path(__file__).resolve().parent.parent / "bin"
 
 
-def _parse_codex_c_overrides(argv: list[str]) -> dict[str, object]:
-    """Parse `-c key=value` pairs emitted for codex into a TOML dict."""
-    lines = []
+def _load_script_module(name: str, path: Path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def _extract_c_pairs(argv: list[str]) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
     i = 0
     while i < len(argv):
         if argv[i] == "-c" and i + 1 < len(argv):
-            lines.append(argv[i + 1])
+            pairs.append(("-c", argv[i + 1]))
             i += 2
         else:
             i += 1
+    return pairs
+
+
+def _parse_codex_c_overrides(argv: list[str]) -> dict[str, object]:
+    """Parse `-c key=value` pairs emitted for codex into a TOML dict."""
+    lines = [val for _, val in _extract_c_pairs(argv)]
     return tomllib.loads("\n".join(lines)) if lines else {}
 
 
 @pytest.fixture
 def codex_lane(tmp_path: Path):
-    """Harness for bin/lane --worker codex with an inspectable fake codex binary.
-
-    FAKE_CODEX_SANDBOX_MODE controls `codex sandbox`:
-      - "pass" (default): executes the probe script directly inside a fake environment that
-        simulates a working sandbox (returns EPERM for denied files via a tiny wrapper) OR
-        runs real `codex sandbox` when `FAKE_CODEX_USE_REAL_SANDBOX=1`.
-      - "leak": runs the probe script unsandboxed (so denied reads SUCCEED -> must abort!).
-      - "silent-ok": exits 0 without printing the nonce (must abort!).
-      - "crash": exits 134 (must abort!).
-    """
+    """Harness for bin/lane --worker codex with an inspectable fake codex binary."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     capture = tmp_path / "capture"
@@ -129,7 +136,7 @@ raise SystemExit(0)
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires codex CLI")
-def test_codex_fenced_launch_omits_legacy_flags_and_persists_append_only(tmp_path: Path, codex_lane):
+def test_codex_fenced_launch_certifies_exact_exec_args_and_persists_append_only(tmp_path: Path, codex_lane):
     invoke, home, repo, brief, capture = codex_lane
     extra = tmp_path / "extra root"
     extra.mkdir()
@@ -168,11 +175,26 @@ def test_codex_fenced_launch_omits_legacy_flags_and_persists_append_only(tmp_pat
     log = (home / "fenced.log").read_text()
     assert "lane-codex-fence: self-test PASS (profile=f2" in log
 
-    exec_args = json.loads((capture / "exec.args.json").read_text())
-    assert "-s" not in exec_args and "--sandbox" not in exec_args
-    assert "--add-dir" not in exec_args
+    calls = [json.loads(line) for line in (capture / "calls.jsonl").read_text().splitlines()]
+    sandbox_calls = [c["argv"] for c in calls if c["argv"] and c["argv"][0] == "sandbox"]
+    exec_calls = [c["argv"] for c in calls if c["argv"] and c["argv"][0] == "exec"]
+    assert len(sandbox_calls) == 1 and len(exec_calls) == 1
+    sandbox_argv, exec_argv = sandbox_calls[0], exec_calls[0]
 
-    cfg = _parse_codex_c_overrides(exec_args)
+    # Review item #1: sandbox probe runs without -P and certifies the EXACT -c fence args passed to exec.
+    assert "-P" not in sandbox_argv and "--permission-profile" not in sandbox_argv
+    sandbox_c = _extract_c_pairs(sandbox_argv[: sandbox_argv.index("--")])
+    exec_c = _extract_c_pairs(exec_argv)
+    exec_fence_c = [
+        pair for pair in exec_c
+        if pair[1].startswith(("default_permissions=", "permissions."))
+    ]
+    assert sandbox_c == exec_fence_c, f"sandbox -c {sandbox_c!r} != exec fence -c {exec_fence_c!r}"
+
+    assert "-s" not in exec_argv and "--sandbox" not in exec_argv
+    assert "--add-dir" not in exec_argv
+
+    cfg = _parse_codex_c_overrides(exec_argv)
     assert cfg["default_permissions"] == "f2"
     fs = cfg["permissions"]["f2"]["filesystem"]
     assert fs[":root"] == "read"
@@ -186,7 +208,15 @@ def test_codex_fenced_launch_omits_legacy_flags_and_persists_append_only(tmp_pat
         assert fs[resolved] == "none"
         if os.path.isdir("/System/Volumes/Data"):
             assert fs["/System/Volumes/Data" + resolved] == "none"
-    assert "network" not in cfg["permissions"]["f2"]
+
+    # Review item #2: all 14 default credential paths are denied for fenced Codex lanes too.
+    fence_mod = _load_script_module("lane_codex_fence", BIN / "lane-codex-fence")
+    for rel in fence_mod.DEFAULT_READ_DENIALS:
+        cred_path = os.path.normpath(str(Path.home() / rel))
+        assert fs[cred_path] == "none", f"missing default credential denial {cred_path}"
+
+    # Review item #3: network={enabled=false} is emitted explicitly when LANE_CODEX_NETWORK=0.
+    assert cfg["permissions"]["f2"]["network"] == {"enabled": False}
 
     meta = json.loads((home / "fenced.json").read_text())
     ws = meta["worker_settings"]
@@ -194,7 +224,7 @@ def test_codex_fenced_launch_omits_legacy_flags_and_persists_append_only(tmp_pat
     recorded_denials = set(ws["codex_deny_read"].split(":"))
     assert {str(secret_a), str(secret_b), str(secret_c)} <= recorded_denials
 
-    # Resume: unsetting repo git config and exporting empty LANE_CODEX_DENY_READ MUST NOT drop denials!
+    # Resume: unsetting repo git config and exporting empty LANE_CODEX_DENY_READ MUST NOT drop denials.
     subprocess.run(["git", "-C", str(repo), "config", "--unset-all", "lane.denyRead"], check=True)
     subprocess.run(["git", "-C", str(repo), "config", "--unset-all", "lane.codexDenyRead"], check=True)
     code, out = invoke("resume", "fenced", "--no-note", LANE_CODEX_DENY_READ="", LANE_DENY_READ=str(secret_d))
@@ -210,6 +240,106 @@ def test_codex_fenced_launch_omits_legacy_flags_and_persists_append_only(tmp_pat
     code, out = invoke("resume", "fenced", "--no-note", LANE_CODEX_PROFILE="")
     assert code == 2, out
     assert "cannot clear recorded codex_profile" in out
+
+
+@pytest.mark.skipif(not shutil.which("codex"), reason="requires codex CLI")
+def test_named_profile_network_off_readonly_downgrade_and_resume_persistence(tmp_path: Path, codex_lane):
+    """Verify review items #3 and #5 against a custom CODEX_HOME/config.toml profile."""
+    invoke, home, repo, brief, capture = codex_lane
+    codex_home = tmp_path / "codex_home"
+    codex_home.mkdir()
+    profile_secret = tmp_path / "profile_secret.txt"
+    profile_writable = tmp_path / "profile_writable"
+    profile_writable.mkdir()
+    profile_secret.write_text("PROFILE_SECRET_TOKEN\n")
+
+    config_toml = codex_home / "config.toml"
+    config_toml.write_text(
+        "[permissions.custom.filesystem]\n"
+        '":root" = "read"\n'
+        f"{json.dumps(str(profile_writable.resolve()))} = \"write\"\n"
+        f"{json.dumps(str(profile_secret.resolve()))} = \"none\"\n"
+        "[permissions.custom.network]\n"
+        "enabled = true\n",
+        encoding="utf-8",
+    )
+
+    # Launch under --sandbox read-only and LANE_CODEX_NETWORK=0:
+    # - network must be explicitly overridden to enabled=false
+    # - profile_writable must be downgraded from write to read
+    # - profile_secret must be persisted into worker_settings.codex_deny_read
+    code, out = invoke(
+        "run",
+        "profro",
+        "--repo",
+        str(repo),
+        "--brief",
+        str(brief),
+        "--worker",
+        "codex",
+        "--keep-checkout",
+        "--codex-permission-profile",
+        "custom",
+        CODEX_HOME=str(codex_home),
+        LANE_CODEX_SANDBOX="read-only",
+        LANE_CODEX_NETWORK="0",
+    )
+    assert code == 0, out
+    assert wait_for_lane_file(home / "profro.done") == "EXIT=0", (home / "profro.log").read_text()
+
+    exec_argv = json.loads((capture / "exec.args.json").read_text())
+    cfg = _parse_codex_c_overrides(exec_argv)
+    assert cfg["permissions"]["custom"]["network"] == {"enabled": False}
+    fs = cfg["permissions"]["custom"]["filesystem"]
+    assert fs[str(profile_writable.resolve())] == "read"
+    assert fs[str(profile_secret.resolve())] == "none"
+
+    # Verify live inside codex sandbox: network is blocked AND profile_writable cannot be written!
+    fence_c = [
+        tok
+        for pair in _extract_c_pairs(exec_argv)
+        if pair[1].startswith(("default_permissions=", "permissions."))
+        for tok in pair
+    ]
+    live_probe = """
+import pathlib, socket, sys
+try:
+    (pathlib.Path(sys.argv[1]) / "nope.txt").write_text("x")
+    sys.exit("WRITE_LEAK")
+except PermissionError:
+    pass
+try:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(1.0)
+    s.connect(("127.0.0.1", 1))
+    sys.exit("NET_LEAK")
+except PermissionError:
+    pass
+print("PROFILE_LOCKED_OK")
+"""
+    r_live = subprocess.run(
+        ["codex", "sandbox", *fence_c, "--", os.path.realpath(sys.executable), "-S", "-c", live_probe, str(profile_writable.resolve())],
+        cwd=str(repo),
+        env=os.environ | {"CODEX_HOME": str(codex_home)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r_live.returncode == 0 and "PROFILE_LOCKED_OK" in r_live.stdout, r_live.stdout + r_live.stderr
+
+    # Review item #5: removing profile_secret from config.toml before lane resume MUST NOT drop it!
+    meta = json.loads((home / "profro.json").read_text())
+    assert str(profile_secret.resolve()) in meta["worker_settings"]["codex_deny_read"].split(":")
+    config_toml.write_text(
+        "[permissions.custom.filesystem]\n"
+        '":root" = "read"\n',
+        encoding="utf-8",
+    )
+    code, out = invoke("resume", "profro", "--no-note", CODEX_HOME=str(codex_home))
+    assert code == 0, out
+    assert wait_for_lane_file(home / "profro.done") == "EXIT=0", (home / "profro.log").read_text()
+    resumed_fs = _parse_codex_c_overrides(json.loads((capture / "exec.args.json").read_text()))["permissions"]["custom"]["filesystem"]
+    assert resumed_fs[str(profile_secret.resolve())] == "none"
 
 
 @pytest.mark.parametrize("sandbox_mode", ["leak", "silent-ok", "crash"])
@@ -272,12 +402,24 @@ def test_validation_and_conflict_refusals_write_done_marker(tmp_path: Path, code
     assert (home / "conflict.done").read_text().startswith("EXIT=2\n")
     assert not (capture / "exec.args.json").exists()
 
-    # 2. relative path in lane.denyRead is refused before launch
-    subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.denyRead", "relative/path"], check=True)
-    code, out = invoke("run", "rel", "--repo", str(repo), "--brief", str(brief), "--worker", "codex", "--no-worktree")
-    assert code == 2, out
-    assert (home / "rel.done").read_text().startswith("EXIT=2\n")
-    subprocess.run(["git", "-C", str(repo), "config", "--unset-all", "lane.denyRead"], check=True)
+    # 2. relative path, '..' traversal, and ':' delimiter in lane.denyRead are refused fail-closed
+    for label, bad_path in (("rel", "relative/path"), ("dotdot", "/tmp/a/../b"), ("colon", "/tmp/a:b")):
+        subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.denyRead", bad_path], check=True)
+        code, out = invoke("run", label, "--repo", str(repo), "--brief", str(brief), "--worker", "codex", "--no-worktree")
+        assert code == 2, f"{label}: {out}"
+        assert (home / f"{label}.done").read_text().startswith("EXIT=2\n")
+        subprocess.run(["git", "-C", str(repo), "config", "--unset-all", "lane.denyRead"], check=True)
+
+    # Also verify lane-codex-fence and lane-agy reject '..' and ':' directly
+    fence_mod = _load_script_module("lane_codex_fence_val", BIN / "lane-codex-fence")
+    agy_mod = _load_script_module("lane_agy_val", BIN / "lane-agy")
+    for bad_path in ("/tmp/a/../b", "/tmp/a:b"):
+        with pytest.raises(ValueError):
+            fence_mod.validate_denied_path(bad_path, "test")
+        subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.denyRead", bad_path], check=True)
+        with pytest.raises(ValueError):
+            agy_mod.read_denials(str(repo))
+        subprocess.run(["git", "-C", str(repo), "config", "--unset-all", "lane.denyRead"], check=True)
 
     # 3. invalid profile name (TOML injection attempt) is refused
     code, out = invoke(
@@ -313,6 +455,38 @@ def test_validation_and_conflict_refusals_write_done_marker(tmp_path: Path, code
     assert code == 2 and "--codex-permission-profile applies only to --worker codex" in out
 
 
+def test_probe_script_requires_eperm_for_cat_and_ls(tmp_path: Path):
+    """Review item #6 positive control: non-EPERM exit 1 (EISDIR / ENOENT) must fail the probe."""
+    fence_mod = _load_script_module("lane_codex_fence_probe", BIN / "lane-codex-fence")
+    allowed = tmp_path / "allowed.txt"
+    allowed.write_text("ok\n")
+    a_dir = tmp_path / "dir_not_file"
+    a_dir.mkdir()
+    missing_dir = tmp_path / "missing_dir"
+    sym_dir = tmp_path / "sym_dir"
+    sym_dir.symlink_to(a_dir)
+    sym_missing = tmp_path / "sym_missing"
+    sym_missing.symlink_to(missing_dir)
+
+    spec = {
+        "allowed_path": str(allowed),
+        "allowed_token": "ok\n",
+        "file_targets": [{"path": str(a_dir), "raw": None, "symlink": str(sym_dir), "firmlink": None}],
+        "dir_targets": [{"path": str(missing_dir), "raw": None, "symlink": str(sym_missing), "firmlink": None}],
+        "missing_targets": [],
+        "nonce": "n123",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-S", "-c", fence_mod.SANDBOX_PROBE_SCRIPT, json.dumps(spec)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert "FENCE_UNEXPECTED_CAT" in proc.stderr
+    assert "FENCE_UNEXPECTED_LS" in proc.stderr
+
+
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires codex CLI")
 def test_real_codex_sandbox_controls_and_network_isolation(tmp_path: Path):
     repo = tmp_path / "repo"
@@ -326,11 +500,11 @@ def test_real_codex_sandbox_controls_and_network_isolation(tmp_path: Path):
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.denyRead", str(secret_dir)], check=True)
 
-    # 1. Self-test passes on real codex sandbox (file + dir with .canary + missing + APFS firmlink)
+    # 1. Single-invocation prepare runs self-test without -P and emits exact args on PASS
     res = subprocess.run(
         [
             str(BIN / "lane-codex-fence"),
-            "self-test",
+            "prepare",
             "--repo",
             str(repo),
             "--worktree",
@@ -348,42 +522,21 @@ def test_real_codex_sandbox_controls_and_network_isolation(tmp_path: Path):
     )
     assert res.returncode == 0, res.stderr
     assert "self-test PASS" in res.stderr
+    c_args = [a for a in res.stdout.split("\0") if a]
+    assert c_args
 
     # 2. Verify network is blocked when network=0 and .git stays read-only while worktree writes succeed
-    args_proc = subprocess.run(
-        [
-            str(BIN / "lane-codex-fence"),
-            "args",
-            "--repo",
-            str(repo),
-            "--worktree",
-            str(repo),
-            "--sandbox",
-            "workspace-write",
-            "--network",
-            "0",
-            "--deny-read",
-            str(secret_file),
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    c_args = [a for a in args_proc.stdout.split("\0") if a]
     probe = """
 import pathlib, socket, sys
 wt = pathlib.Path(sys.argv[1])
-# worktree write allowed
 p = wt / "probe_ok.txt"
 p.write_text("ok")
 p.unlink()
-# .git write denied
 try:
     (wt / ".git" / "probe_bad").write_text("no")
     sys.exit("GIT_WRITE_BREACH")
 except PermissionError:
     pass
-# network denied
 try:
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.settimeout(1.0)
@@ -394,7 +547,7 @@ except PermissionError:
 print("CONTROLS_OK")
 """
     check_proc = subprocess.run(
-        ["codex", "sandbox", *c_args, "-P", "lane_fenced", "--", os.path.realpath(sys.executable), "-S", "-c", probe, str(repo)],
+        ["codex", "sandbox", *c_args, "--", os.path.realpath(sys.executable), "-S", "-c", probe, str(repo)],
         cwd=str(repo),
         capture_output=True,
         text=True,
@@ -404,16 +557,21 @@ print("CONTROLS_OK")
 
     # 3. Unknown custom profile without deny-read fails closed
     bad = subprocess.run(
-        [str(BIN / "lane-codex-fence"), "self-test", "--worktree", str(repo), "--profile", "no_such_profile_123"],
+        [str(BIN / "lane-codex-fence"), "prepare", "--worktree", str(repo), "--profile", "no_such_profile_123"],
         capture_output=True,
         text=True,
         check=False,
     )
     assert bad.returncode == 2
+    assert not bad.stdout
 
 
-def test_firmlink_parity_between_codex_fence_and_lane_agy(tmp_path: Path):
-    """Ensure bin/lane-codex-fence and bin/lane-agy stay aligned on APFS firmlink expansion."""
+def test_parity_between_codex_fence_and_lane_agy(tmp_path: Path):
+    """Ensure bin/lane-codex-fence and bin/lane-agy stay aligned on default denials and APFS firmlinks."""
+    fence_mod = _load_script_module("lane_codex_fence_parity", BIN / "lane-codex-fence")
+    agy_mod = _load_script_module("lane_agy_parity", BIN / "lane-agy")
+    assert fence_mod.DEFAULT_READ_DENIALS == agy_mod.DEFAULT_READ_DENIALS
+
     probe = tmp_path / "secret.txt"
     probe.write_text("x\n")
     args_proc = subprocess.run(
@@ -426,19 +584,9 @@ def test_firmlink_parity_between_codex_fence_and_lane_agy(tmp_path: Path):
     codex_fs = _parse_codex_c_overrides(c_args)["permissions"]["lane_fenced"]["filesystem"]
     codex_none = {k for k, v in codex_fs.items() if v == "none"}
 
-    # Check lane-agy produces the same resolved + APFS firmlink paths for the same target
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "config", "--add", "lane.denyRead", str(probe)], check=True)
-    py_check = f"""
-import importlib.machinery, importlib.util, json
-loader = importlib.machinery.SourceFileLoader("lane_agy", {str(BIN / "lane-agy")!r})
-spec = importlib.util.spec_from_loader("lane_agy", loader)
-mod = importlib.util.module_from_spec(spec)
-loader.exec_module(mod)
-print(json.dumps(sorted(str(p) for p in mod.read_denials({str(repo)!r}))))
-"""
-    agy_out = subprocess.check_output([sys.executable, "-c", py_check], text=True)
-    agy_denials = set(json.loads(agy_out))
-    assert codex_none <= agy_denials, f"codex_none={codex_none} not subset of agy_denials={agy_denials}"
+    agy_denials = {str(p) for p in agy_mod.read_denials(str(repo))}
+    assert codex_none <= agy_denials, f"codex_none - agy_denials = {codex_none - agy_denials}"

@@ -295,27 +295,52 @@ for key, default in defaults.items():
             sys.exit(f"lane: {env_key} must contain only A-Z, a-z, 0-9, underscore, or dash: {value}")
     settings[key] = value
 
-if worker_name == "codex" and repo_path:
-    # Persist repo deny-read entries into codex_deny_read so lane resume stays append-only even if git config changes.
-    repo_denials = []
-    for git_key in ("lane.denyRead", "lane.codexDenyRead"):
-        cfg = subprocess.run(
-            ["git", "-C", repo_path, "config", "--null", "--get-all", git_key],
-            capture_output=True, check=False,
-        )
-        if cfg.returncode and (cfg.returncode != 1 or cfg.stderr or cfg.stdout):
-            sys.exit(f"lane: cannot read {git_key} in {repo_path}: {os.fsdecode(cfg.stderr).strip()}")
-        if cfg.stdout:
-            for raw in os.fsdecode(cfg.stdout).removesuffix("\0").split("\0"):
-                if not raw or not raw.startswith("/") or any(c in raw for c in "\t\r\n\0"):
-                    sys.exit(f"lane: {git_key} in {repo_path} must name absolute paths without tabs or newlines: {raw!r}")
-                repo_denials.append(os.path.normpath(raw))
+if worker_name == "codex":
+    import tomllib
+    from pathlib import Path
+
+    def validate_path(raw, source):
+        if not raw or not raw.startswith("/") or any(c in raw for c in "\t\r\n\0:"):
+            sys.exit(f"lane: {source} must name absolute paths without colons, tabs, or newlines: {raw!r}")
+        if ".." in raw.split("/"):
+            sys.exit(f"lane: {source} must not contain '..' path segments: {raw!r}")
+        norm = os.path.normpath(raw)
+        if norm in ("/", "/System/Volumes/Data"):
+            sys.exit(f"lane: {source} cannot deny filesystem root: {raw!r}")
+        return norm
+
+    persisted_denials = []
+    if repo_path:
+        # Persist repo deny-read entries into codex_deny_read so lane resume stays append-only even if git config changes.
+        for git_key in ("lane.denyRead", "lane.codexDenyRead"):
+            cfg = subprocess.run(
+                ["git", "-C", repo_path, "config", "--null", "--get-all", git_key],
+                capture_output=True, check=False,
+            )
+            if cfg.returncode and (cfg.returncode != 1 or cfg.stderr or cfg.stdout):
+                sys.exit(f"lane: cannot read {git_key} in {repo_path}: {os.fsdecode(cfg.stderr).strip()}")
+            if cfg.stdout:
+                for raw in os.fsdecode(cfg.stdout).removesuffix("\0").split("\0"):
+                    persisted_denials.append(validate_path(raw, f"{git_key} in {repo_path}"))
+    if settings["codex_profile"]:
+        # Persist any "none" paths from the named Codex profile so editing config.toml before resume cannot drop them.
+        codex_home = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
+        config_path = codex_home / "config.toml"
+        if config_path.is_file():
+            try:
+                cfg_data = tomllib.loads(config_path.read_text(encoding="utf-8"))
+            except (OSError, tomllib.TOMLDecodeError) as exc:
+                sys.exit(f"lane: cannot read {config_path}: {exc}")
+            prof_fs = (cfg_data.get("permissions") or {}).get(settings["codex_profile"], {})
+            if isinstance(prof_fs, dict) and isinstance(prof_fs.get("filesystem"), dict):
+                for raw, mode in prof_fs["filesystem"].items():
+                    if mode == "none" and isinstance(raw, str) and raw.startswith("/"):
+                        persisted_denials.append(validate_path(raw, f"permissions.{settings['codex_profile']}.filesystem"))
     for env_key, setting_key in (("LANE_DENY_READ", "deny_read"), ("LANE_CODEX_DENY_READ", "codex_deny_read")):
-        for raw in [p for p in settings[setting_key].split(":") if p]:
-            if not raw.startswith("/"):
-                sys.exit(f"lane: {env_key} must name absolute paths without tabs or newlines: {raw!r}")
-    merged = [p for p in (settings["codex_deny_read"] + ":" + ":".join(repo_denials)).split(":") if p]
-    settings["codex_deny_read"] = ":".join(dict.fromkeys(os.path.normpath(p) for p in merged))
+        validated = [validate_path(raw, env_key) for raw in settings[setting_key].split(":") if raw]
+        settings[setting_key] = ":".join(dict.fromkeys(validated))
+    merged = [p for p in (settings["codex_deny_read"] + ":" + ":".join(persisted_denials)).split(":") if p]
+    settings["codex_deny_read"] = ":".join(dict.fromkeys(merged))
 
 for key, value in settings.items():
     print(f"LANE_{key.upper()}\t{value}")
@@ -1153,16 +1178,16 @@ launch_worker() {
           codex_fenced=true
         fi
         if [ "$codex_fenced" = true ]; then
-          # When any deny-read path or profile is active, omit -s and --add-dir (which silently override Codex
-          # permission profiles) and emit the verified profile -c overrides instead.
+          # Single invocation builds profile -c args once, runs the fail-closed codex sandbox canary self-test on
+          # those exact args, and emits only those exact args on PASS (omitting -s and --add-dir).
           fence_args_file="$LANE_HOME/$LANE_NAME.fence-args.$$"
           fence_deny="${LANE_DENY_READ:-}:${LANE_CODEX_DENY_READ:-}"
-          if ! "$LANE_CODEX_FENCE" args --repo "$LANE_REPO" --worktree "$worktree" \
+          if ! "$LANE_CODEX_FENCE" prepare --repo "$LANE_REPO" --worktree "$worktree" \
             --sandbox "$LANE_CODEX_SANDBOX" --network "$LANE_CODEX_NETWORK" \
             --profile "${LANE_CODEX_PROFILE:-}" --add-dirs "${LANE_CODEX_ADD_DIRS:-}" \
             --deny-read "$fence_deny" > "$fence_args_file"; then
             rm -f "$fence_args_file"
-            echo "lane: failed to build codex fence profile; aborting before codex exec" >&2
+            echo "lane: codex fence prepare/self-test failed; aborting before codex exec" >&2
             state_tmp="${checkout_state}.tmp.$$"
             printf "CHECKOUT=kept fence self-test failed\n" > "$state_tmp"
             mv "$state_tmp" "$checkout_state"
@@ -1187,20 +1212,6 @@ launch_worker() {
             exit 2
           fi
           codex_args+=("${fence_args[@]}")
-          # Mandatory fail-closed pre-work canary self-test inside codex sandbox BEFORE launching codex exec.
-          if ! "$LANE_CODEX_FENCE" self-test --repo "$LANE_REPO" --worktree "$worktree" \
-            --sandbox "$LANE_CODEX_SANDBOX" --network "$LANE_CODEX_NETWORK" \
-            --profile "${LANE_CODEX_PROFILE:-}" --add-dirs "${LANE_CODEX_ADD_DIRS:-}" \
-            --deny-read "$fence_deny"; then
-            echo "lane: codex fence self-test failed; aborting before codex exec" >&2
-            state_tmp="${checkout_state}.tmp.$$"
-            printf "CHECKOUT=kept fence self-test failed\n" > "$state_tmp"
-            mv "$state_tmp" "$checkout_state"
-            marker_tmp="${marker}.tmp.$$"
-            printf "EXIT=2\nFENCE_SELF_TEST_FAILED\n" > "$marker_tmp"
-            mv "$marker_tmp" "$marker"
-            exit 2
-          fi
         else
           # Extra writable roots, colon-separated (e.g. a host cpu-slot directory).
           IFS=: read -r -a extra_dirs <<< "$LANE_CODEX_ADD_DIRS"
