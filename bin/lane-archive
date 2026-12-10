@@ -62,6 +62,13 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 OWNED_SUFFIX = re.compile(r"(json|done|KEEP|patch|harvest|checkout-state|(agy|opencode)-session|log(\.gz)?"
                           r"|stalled-[0-9]+\.log(\.gz)?|review\.(done|pid|md|log(\.gz)?)"
                           r"|resume-note(\.consumed-[0-9]+)?\.md)\Z")
+# Suffixes left behind by reaped lanes / background reviews when <name>.json is gone.
+# Standalone `.done` or `.json` is excluded so hand-made notes or corrupt ledgers stay NO-LANE.
+ORPHAN_SUFFIX = re.compile(r"(patch|harvest|checkout-state|(agy|opencode)-session|log(\.gz)?"
+                           r"|stalled-[0-9]+\.log(\.gz)?|review\.(done|pid|md|log(\.gz)?)"
+                           r"|resume-note(\.consumed-[0-9]+)?\.md)\Z")
+# Sidecars written only by `lane review <name>` (never by a separate lane named `<name>.review`).
+REVIEW_ONLY_SUFFIXES = (".review.md", ".review.pid", ".review.lock")
 DISK_FLOOR = Path(__file__).resolve().parent / "disk-floor"
 # Skips a dry run lists one per line; the rest are only counted.
 LISTED = ("marker", "keep", "live", "checkout", "busy", "error", "contested")
@@ -80,8 +87,9 @@ class Skip(Exception):
 
 
 class Row:
-    def __init__(self, name, meta):
+    def __init__(self, name, meta, *, orphan=False):
         self.name, self.meta = name, meta
+        self.orphan = orphan
         self.category = self.message = None
         self.items, self.size, self.done_mtime = [], 0, 0.0
 
@@ -172,11 +180,105 @@ def read_lanes(home):
     return lanes, entries
 
 
-def claimants(entry, lanes):
-    """The lanes whose tools could have written <entry>, <name>.<owned suffix>. Lanes a and a.review both claim
-    a.review.done (a's review marker, a.review's marker); such an entry belongs to neither."""
-    return [entry[:dot] for dot in range(1, len(entry)) if entry[dot] == "." and entry[:dot] in lanes
-            and OWNED_SUFFIX.match(entry, dot + 1)]
+def claimants(entry, lanes, entry_set=None):
+    """The lanes whose tools could have written <entry>, <name>.<owned suffix>.
+
+    When both lane `a` and a separate lane `a.review` (with its own `a.review.json`) exist,
+    `a.review.done` and `a.review.log(.gz)` belong unambiguously to `a.review` UNLESS `a`
+    also has a `lane review` sidecar (`a.review.md`, `a.review.pid`, or `a.review.lock`), in
+    which case both lanes remain contested and skipped.
+    """
+    found = [entry[:dot] for dot in range(1, len(entry)) if entry[dot] == "." and entry[:dot] in lanes
+             and OWNED_SUFFIX.match(entry, dot + 1)]
+    if len(found) == 2 and found[1] == f"{found[0]}.review" and entry_set is not None:
+        base = found[0]
+        if not any(f"{base}{suffix}" in entry_set for suffix in REVIEW_ONLY_SUFFIXES):
+            return [found[1]]
+    return found
+
+
+def orphan_stem(entry):
+    """Valid lane stem for an unowned orphan lane artifact (`<stem>.<ORPHAN_SUFFIX>`), preferring the longest suffix."""
+    for dot in range(1, len(entry)):
+        if entry[dot] != ".":
+            continue
+        stem = entry[:dot]
+        if stem == "MANIFEST" or not NAME.match(stem):
+            continue
+        if ORPHAN_SUFFIX.match(entry, dot + 1):
+            return stem
+    return None
+
+
+def orphan_checkout_left(home, name, owned):
+    """Why an orphan artifact group still has an active/unharvested checkout, else None."""
+    check_names = [name]
+    if name.endswith(".review") and len(name) > len(".review"):
+        check_names.append(name[:-len(".review")])
+    for stem in check_names:
+        co = home / "checkouts" / stem
+        if os.path.lexists(co):
+            return f"checkout {co} remains"
+    for entry in owned:
+        if not entry.endswith(".harvest"):
+            continue
+        harvest_dir = home / entry
+        if not harvest_dir.is_dir() or harvest_dir.is_symlink():
+            continue
+        try:
+            stamps = sorted(os.listdir(harvest_dir))
+        except OSError:
+            continue
+        for stamp in stamps:
+            meta_path = harvest_dir / stamp / "lane.json"
+            if not meta_path.is_file() or meta_path.is_symlink():
+                continue
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(meta, dict):
+                continue
+            wt = meta.get("worktree")
+            if isinstance(wt, str) and os.path.isabs(wt):
+                parts = Path(wt).parts
+                if len(parts) > 2 and parts[1] == "Volumes" and not os.path.ismount(os.path.join("/Volumes", parts[2])):
+                    return f"harvest names worktree {wt} on unmounted /Volumes/{parts[2]}"
+                if os.path.lexists(wt):
+                    return f"harvest worktree {wt} remains"
+    return None
+
+
+def check_orphan(home, row, owned, now):
+    """Validate an unowned orphan lane-artifact group; raises Skip if unsafe or under 14 days old."""
+    name = row.name
+    keep_names = [name] + ([name[:-len(".review")]] if name.endswith(".review") and len(name) > len(".review") else [])
+    for stem in keep_names:
+        if (home / f"{stem}.KEEP").exists():
+            raise Skip("keep", f"{stem}.KEEP keeps it")
+        reviewer = review_pid(home, stem)
+        if reviewer is not None:
+            raise Skip("live", f"its review (pid {reviewer}) is running")
+    reason = orphan_checkout_left(home, name, owned)
+    if reason:
+        raise Skip("checkout", reason)
+    try:
+        for entry in owned:
+            row.items.extend(walk(home, entry))
+    except OSError as error:
+        raise Skip("error", f"cannot list its files: {error}") from None
+    for relative, item in row.items:
+        if os.path.basename(relative) == ".git":
+            raise Skip("checkout", f"{relative} is a git checkout/repository")
+        if not (stat.S_ISREG(item.st_mode) or stat.S_ISDIR(item.st_mode) or stat.S_ISLNK(item.st_mode)):
+            raise Skip("busy", f"{relative} is a special file")
+    newest = max(item.st_mtime for _, item in row.items)
+    row.done_mtime = newest
+    if now - newest < MIN_AGE_SECONDS:
+        raise Skip("recent", f"orphan modified {int((now - newest) // 86400)} days ago")
+    if now - newest < QUIET_SECONDS:
+        raise Skip("busy", f"a file of it changed {int(now - newest)} s ago")
+    row.size = sum(item.st_size for _, item in row.items if stat.S_ISREG(item.st_mode))
 
 
 def walk(home, entry):
@@ -429,16 +531,40 @@ def remove_sources(home, name, items):
     return kept
 
 
-def archive_lane(home, root, row):
-    """Copy one lane to the SSD, verified, index it, then remove its sources. Returns (final, written, kept)."""
-    month_dir = root / time.strftime("%Y-%m", time.gmtime(row.done_mtime))
-    month_dir.mkdir(exist_ok=True)
-    final = month_dir / row.name
+def archive_digest(items):
+    """Deterministic 8-hex-char suffix from sorted (relative path, size, mtime_ns)."""
+    digest = hashlib.sha256()
+    for relative, info in sorted(items, key=lambda pair: pair[0]):
+        digest.update(f"{relative}\0{info.st_size}\0{info.st_mtime_ns}\n".encode("utf-8"))
+    return digest.hexdigest()[:8]
+
+
+def archive_dest(month_dir, row):
+    """Collision-safe destination path in `month_dir`, with deterministic suffix on collisions/orphans."""
+    suffix = archive_digest(row.items)
+    if row.orphan:
+        base_name = f"{row.name}--orphan-{suffix}"
+        final = month_dir / base_name
+    else:
+        final = month_dir / row.name
+        if os.path.lexists(final):
+            base_name = f"{row.name}--{suffix}"
+            final = month_dir / base_name
+        else:
+            base_name = row.name
     number = 2
     while os.path.lexists(final):
-        final = month_dir / f"{row.name}~{number}"
+        final = month_dir / f"{base_name}~{number}"
         number += 1
-    partial = month_dir / f".{row.name}.partial-{os.getpid()}"
+    return final
+
+
+def archive_lane(home, root, row):
+    """Copy one lane or orphan group to the SSD, verified, index it, then remove its sources."""
+    month_dir = root / time.strftime("%Y-%m", time.gmtime(row.done_mtime))
+    month_dir.mkdir(exist_ok=True)
+    final = archive_dest(month_dir, row)
+    partial = month_dir / f".{final.name}.partial-{os.getpid()}"
     os.mkdir(partial, 0o755)
     renamed = False
     try:
@@ -447,10 +573,12 @@ def archive_lane(home, root, row):
                    if not stat.S_ISDIR(info.st_mode) and not unchanged(home / relative, info)]
         if changed:
             raise Skip("busy", f"{changed[0]} changed while the lane was copied")
+        manifest = {"name": row.name, "home": str(home), "archived_at": utc(time.time()),
+                    "done_at": utc(row.done_mtime), "lane": row.meta, "entries": entries}
+        if row.orphan:
+            manifest["orphan"] = True
         with open(partial / "MANIFEST.json", "x", encoding="utf-8") as handle:
-            json.dump({"name": row.name, "home": str(home), "archived_at": utc(time.time()),
-                       "done_at": utc(row.done_mtime), "lane": row.meta, "entries": entries},
-                      handle, indent=1, sort_keys=True)
+            json.dump(manifest, handle, indent=1, sort_keys=True)
             handle.write("\n")
             flush(handle)
         for relative in [""] + [relative for relative, item in entries.items() if item["type"] == "dir"]:
@@ -516,16 +644,25 @@ def run(home, volume, apply, bounded):
         return 0 if bounded else 1
     now = time.time()
     lanes, entries = read_lanes(home)
+    entry_set = set(entries)
     owned = {name: [] for name in lanes}
     unowned, contested = [], {}
+    orphan_owned = {}
     for entry in entries:
-        claims = claimants(entry, lanes)
+        claims = claimants(entry, lanes, entry_set)
         if len(claims) == 1:
             owned[claims[0]].append(entry)
             continue
-        unowned.append(entry)
-        for name in claims:
-            contested.setdefault(name, entry)
+        if len(claims) > 1:
+            unowned.append(entry)
+            for name in claims:
+                contested.setdefault(name, entry)
+            continue
+        stem = orphan_stem(entry)
+        if stem is not None:
+            orphan_owned.setdefault(stem, []).append(entry)
+        else:
+            unowned.append(entry)
     rows = [Row(name, lanes[name]) for name in sorted(lanes)]
     for row in rows:
         try:
@@ -534,6 +671,19 @@ def run(home, volume, apply, bounded):
             check(home, row, owned[row.name], now)
         except Skip as skip:
             row.category, row.message = skip.category, str(skip)
+    for stem in sorted(orphan_owned):
+        orow = Row(stem, None, orphan=True)
+        try:
+            check_orphan(home, orow, orphan_owned[stem], now)
+        except Skip as skip:
+            orow.category, orow.message = skip.category, str(skip)
+            if skip.category == "recent":
+                # Keep recent (<14d) orphan artifacts listed as NO-LANE so callers expecting
+                # fresh unowned entries in NO-LANE see consistent output.
+                unowned.extend(orphan_owned[stem])
+                continue
+        rows.append(orow)
+    unowned.sort()
     candidates = sorted((row for row in rows if row.category is None), key=lambda row: row.done_mtime)
     if bounded:
         # A pass inside a worker's exit path stays short; a bigger lane waits for a pass by hand.
@@ -578,7 +728,8 @@ def run(home, volume, apply, bounded):
         for row in rows:
             if row.category is None:
                 files = sum(1 for _, info in row.items if not stat.S_ISDIR(info.st_mode))
-                print(f"ARCHIVE  {row.name}  done {utc(row.done_mtime)[:10]}  {files} files  {mib(row.size)}")
+                kind = "orphan" if row.orphan else "done"
+                print(f"ARCHIVE  {row.name}  {kind} {utc(row.done_mtime)[:10]}  {files} files  {mib(row.size)}")
             elif row.category in LISTED:
                 print(f"SKIP     {row.name}  {row.message}")
         for entry in unowned:
@@ -721,9 +872,15 @@ def unarchive(home, name):
         return 1
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    # A restored lane gets 14 more days before a pass moves it again.
+    # A restored lane (or orphan artifact group) gets 14 more days before a pass moves it again.
     if os.path.isfile(home / f"{name}.done"):
         os.utime(home / f"{name}.done")
+    else:
+        top_entries = {relative.split("/", 1)[0] for relative in entries}
+        for top in top_entries:
+            target = home / top
+            if target.exists() and not target.is_symlink():
+                os.utime(target)
     shutil.rmtree(archive)
     lines = (home / INDEX).read_text(encoding="utf-8").splitlines(keepends=True)
     tmp = home / f"{INDEX}.tmp.{os.getpid()}"

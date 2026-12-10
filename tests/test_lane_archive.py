@@ -64,32 +64,112 @@ def test_a_lane_takes_only_the_files_its_tools_write(lab):
     lane(home, "a", {"a.agy-session": "fake-conversation\n", "a.log": "log\n",
                      "a.stalled-1.log": "stall\n", "a.harvest/1/lane.patch": "patch\n",
                      "a.review.md": "review\n"})
-    # Left by a reaped lane a.b, and a note made by hand: neither is a's.
-    extra = {"a.b.stalled-1.log": "b stall\n", "a.b.harvest/1/lane.patch": "b patch\n", "a.note4.done": "EXIT=0\n"}
-    write(home, extra)
+    # Left by a reaped lane a.b (>14d -> archived separately as its own orphan), a fresh reaped lane a.c (<14d -> stays),
+    # and a hand-made standalone .done file (not an orphan suffix -> stays NO-LANE). None belong to lane a.
+    extra_old = {"a.b.stalled-1.log": "b stall\n", "a.b.harvest/1/lane.patch": "b patch\n"}
+    extra_kept = {"a.c.harvest/1/lane.patch": "c fresh\n", "a.note4.done": "EXIT=0\n"}
+    write(home, {**extra_old, **extra_kept})
     age([home / "a.b.stalled-1.log", home / "a.b.harvest", home / "a.note4.done"], 20)
     result = archive(home, env, "--apply")
     assert result.returncode == 0, result.stdout + result.stderr
-    for entry in ("a.b.harvest", "a.b.stalled-1.log", "a.note4.done"):
+    for entry in ("a.c.harvest", "a.note4.done"):
         assert f"NO-LANE  {entry}\n" in result.stdout, result.stdout
     final = Path(archive(home, env, "--where", "a").stdout.strip())
     entries = json.loads((final / "MANIFEST.json").read_text(encoding="utf-8"))["entries"]
     assert sorted(entries) == ["a.agy-session", "a.done", "a.harvest", "a.harvest/1", "a.harvest/1/lane.patch", "a.json", "a.log",
                                "a.review.md", "a.stalled-1.log"]
-    assert all((home / relative).is_file() for relative in extra)
+    assert all((home / relative).is_file() for relative in extra_kept)
     assert not (home / "a.json").exists() and not (home / "a.harvest").exists()
+    # Reaped lane a.b (>14d) archived separately with a deterministic --orphan-<digest> suffix and can be unarchived.
+    orphan_final = Path(archive(home, env, "--where", "a.b").stdout.strip())
+    assert orphan_final.name.startswith("a.b--orphan-")
+    orphan_manifest = json.loads((orphan_final / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert orphan_manifest["orphan"] is True
+    assert sorted(orphan_manifest["entries"]) == ["a.b.harvest", "a.b.harvest/1", "a.b.harvest/1/lane.patch", "a.b.stalled-1.log"]
+    assert not (home / "a.b.harvest").exists() and not (home / "a.b.stalled-1.log").exists()
+    restored = archive(home, env, "--unarchive", "a.b")
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    assert (home / "a.b.harvest/1/lane.patch").read_text(encoding="utf-8") == "b patch\n"
+    assert (home / "a.b.stalled-1.log").read_text(encoding="utf-8") == "b stall\n"
 
 
 def test_lanes_that_could_own_one_file_are_both_skipped(lab):
     home, ssd, _, env = lab
-    # x.review.done is lane x's review marker and lane x.review's own marker.
-    lane(home, "x")
+    # Genuine collision: lane x ran `lane review x` (leaving x.review.md) AND a separate lane x.review exists.
+    lane(home, "x", {"x.review.md": "review notes\n"})
     lane(home, "x.review")
     result = archive(home, env, "--apply")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "SKIP     x  x.review.done could be another lane's file as well" in result.stdout, result.stdout
     assert "SKIP     x.review  x.review.done could be another lane's file as well" in result.stdout, result.stdout
     assert archived(ssd) == [] and (home / "x.json").exists() and (home / "x.review.json").exists()
+
+
+def test_review_named_lane_without_review_sidecars_and_collision_safe_naming(lab):
+    home, ssd, _, env = lab
+    # Arena pattern: lane `x` and separate reader lane `x.review` (with its own x.review.json, no x.review.md/pid).
+    lane(home, "x", {"x.log": "main run\n"})
+    lane(home, "x.review", {"x.review.log": "review lane run\n"})
+    result = archive(home, env, "--apply")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ARCHIVED x -> " in result.stdout and "ARCHIVED x.review -> " in result.stdout, result.stdout
+    assert not (home / "x.json").exists() and not (home / "x.review.json").exists()
+    first_x = Path(archive(home, env, "--where", "x").stdout.strip())
+    first_rev = Path(archive(home, env, "--where", "x.review").stdout.strip())
+    assert first_x.name == "x" and first_rev.name == "x.review"
+    # Second lane named `x` in the same month gets a deterministic collision-safe suffix without overwriting first_x.
+    lane(home, "x", {"x.log": "second run\n"})
+    result2 = archive(home, env, "--apply")
+    assert result2.returncode == 0, result2.stdout + result2.stderr
+    second_x = Path(archive(home, env, "--where", "x").stdout.strip())
+    assert second_x != first_x and second_x.name.startswith("x--") and first_x.is_dir() and second_x.is_dir()
+
+
+def test_orphan_archival_preserves_checkouts_recent_keep_and_git_dirs(lab):
+    home, ssd, _, env = lab
+    # 1. Eligible >14d orphan with .review.* + .harvest.
+    write(home, {"old-orphan.harvest/1/lane.patch": "old patch\n",
+                 "old-orphan.review.done": "EXIT=0\n",
+                 "old-orphan.review.log": "review log\n"})
+    age([home / "old-orphan.harvest", home / "old-orphan.review.done", home / "old-orphan.review.log"], 20)
+    # 2. Live-fenced checkout `checkouts/hidden-v2` + matching orphan harvest -> MUST be skipped and checkout untouched!
+    write(home, {"checkouts/hidden-v2/.git/HEAD": "ref: refs/heads/main\n",
+                 "checkouts/hidden-v2/unmerged.py": "keep\n",
+                 "hidden-v2.harvest/1/lane.patch": "patch\n"})
+    age([home / "hidden-v2.harvest"], 20)
+    # 3. Orphan whose harvest lane.json references a still-existing worktree -> MUST be skipped!
+    live_wt = home.parent / "live-wt"
+    live_wt.mkdir()
+    write(home, {"wt-live.harvest/20261101T000000Z/lane.json": json.dumps({"worktree": str(live_wt)})})
+    age([home / "wt-live.harvest"], 20)
+    # 4. Orphan with old top-level dir but a recent (<14d) nested file -> MUST be skipped!
+    write(home, {"nested-recent.harvest/1/fresh.txt": "recent\n"})
+    age([home / "nested-recent.harvest"], 20)
+    age([home / "nested-recent.harvest/1/fresh.txt"], 2)
+    # 5. Orphan with KEEP file -> MUST be skipped!
+    write(home, {"kept-orphan.harvest/1/lane.patch": "keep\n", "kept-orphan.KEEP": ""})
+    age([home / "kept-orphan.harvest", home / "kept-orphan.KEEP"], 20)
+    # 6. Orphan directory containing a .git marker -> MUST be skipped!
+    write(home, {"has-git.harvest/.git/HEAD": "ref: refs/heads/main\n"})
+    age([home / "has-git.harvest"], 20)
+
+    result = archive(home, env, "--apply")
+    assert result.returncode == 0, result.stdout + result.stderr
+    # Only old-orphan (and old-orphan.review) archived.
+    assert not (home / "old-orphan.harvest").exists()
+    assert not (home / "old-orphan.review.done").exists()
+    assert not (home / "old-orphan.review.log").exists()
+    # Every protected item stays intact on disk.
+    assert (home / "checkouts/hidden-v2/unmerged.py").is_file()
+    assert (home / "hidden-v2.harvest/1/lane.patch").is_file()
+    assert (home / "wt-live.harvest/20261101T000000Z/lane.json").is_file()
+    assert (home / "nested-recent.harvest/1/fresh.txt").is_file()
+    assert (home / "kept-orphan.harvest/1/lane.patch").is_file()
+    assert (home / "has-git.harvest/.git/HEAD").is_file()
+    assert "SKIP     hidden-v2  checkout" in result.stdout
+    assert "SKIP     wt-live  harvest worktree" in result.stdout
+    assert "SKIP     kept-orphan  kept-orphan.KEEP keeps it" in result.stdout
+    assert "SKIP     has-git  " in result.stdout and ".git is a git checkout/repository" in result.stdout
 
 
 def test_an_index_that_cannot_be_written_leaves_no_copy(lab):
