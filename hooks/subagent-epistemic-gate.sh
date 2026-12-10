@@ -30,5 +30,5 @@ except Exception:
 # hook_success attachment and never reaches the parent model: 42,605 fires in 60 days
 # (gov-report 2026-10-21) changed nothing. Most fires were Claude Code's internal helper
 # agents (empty agent_type, ~40-char outputs) raising "SUBAGENT EMPTY". The parent reads
-# the Agent tool result itself; the completion log above feeds researcher-postmortem.py.
+# the Agent tool result itself.
 exit 0

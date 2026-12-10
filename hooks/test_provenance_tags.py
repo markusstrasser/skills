@@ -20,7 +20,6 @@ CANON = (HOOKS / "provenance_tags.re").read_text(encoding="utf-8").strip()
 # SSOT.
 ENFORCERS = [
     HOOKS / "subagent-source-check-stop.sh",
-    Path.home() / "Projects" / "agent-infra" / "scripts" / "epistemic-lint.py",
     # postwrite-knowledge-index.py used to carry its OWN inline SOURCE_TAG_RE (the one true
     # outlier — it knew ESTIMATED/PROVISIONAL but not SOURCE/DATABASE/…). It now LOADS
     # provenance_tags.json; this entry asserts it can't re-inline and re-open the drift.

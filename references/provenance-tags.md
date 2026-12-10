@@ -39,5 +39,4 @@ doc, once. `hooks/test_provenance_tags.py` fails if any enforcer drifts from it.
 
 ## Consumers (the enforcers that load this, not re-state it)
 - `hooks/subagent-source-check-stop.sh` — researcher subagent stop gate
-- `~/Projects/agent-infra/scripts/epistemic-lint.py` — cross-repo static lint (reads this regex)
 - `~/Projects/agent-infra/scripts/postwrite-knowledge-index.py` — loads `provenance_tags.json`

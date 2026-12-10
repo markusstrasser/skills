@@ -2,7 +2,7 @@
 # subagent-start-log.sh — Log every subagent spawn to ~/.claude/subagent-log.jsonl
 # SubagentStart command hook. No blocking, no output (exit 0 always).
 #
-# Readers of the log: researcher-postmortem.py and subagent-epistemic-gate.sh.
+# Reader of the log: subagent-epistemic-gate.sh.
 # The overview INDEX injection for Explore/general-purpose subagents was removed 2026-12-09:
 # only three repos had INDEX blocks and subagents read the codebase themselves.
 # Regression test: test_subagent_start_log.py.
