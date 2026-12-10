@@ -44,7 +44,7 @@ REWRITE, because _insert_directory() requires `uv run` to already be present
 in the command to insert `--directory agent` into. For arc-agi-agent-cwd-guard
 to ever reach its REWRITE branch on a bare-python arc-agi command, it must see
 uv-python-guard's rewritten command, not the original. emb-project-guard is
-the same shape for `blindspot_miner` / `emb.embed` → `--project ~/Projects/emb`.
+the same shape for `blindspot_miner` / `emb.embed` → `~/.local/share/uv/tools/emb/bin/python`.
 This dispatcher therefore CHAINS mutations: each gate (native, ported, or
 subprocess) is fed the CURRENT (possibly already-rewritten) envelope, and a
 mutation updates that running envelope before the next gate runs. This was not
