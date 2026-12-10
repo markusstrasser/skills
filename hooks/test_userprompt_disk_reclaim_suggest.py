@@ -276,7 +276,68 @@ def test_flag_total_stays_one_line_without_worktree_candidates(tmp_path):
 
 def test_stale_or_missing_flags_file_is_loud(tmp_path):
     write_suggestions(tmp_path, tmp_path / "ran")
-    assert "No reclaim flags file yet" in context(run(tmp_path, free_gb=12))
+    ctx_missing = context(run(tmp_path, free_gb=12))
+    assert "No reclaim flags file yet" in ctx_missing
+    assert "reclaim status" in ctx_missing and "reclaim safe" in ctx_missing
     write_flags(tmp_path, age_seconds=3 * 3600)
     ctx = context(run(tmp_path, free_gb=7, session="s2"))
     assert "flags file is 3.0 h old" in ctx
+
+
+def write_alerts(tmp_path: Path, age_seconds: float = 0) -> None:
+    rows = [
+        f"budget\t{25 * 1048576}\t0\t/private/tmp\tactive temp root exceeds 5.0 GB budget",
+        "receipt\t0\t0\t/Users/alien/.cache/reclaim/uv_cache_prune.receipt.json\tuv_cache_prune FAILED / stale 342h",
+        "uv_lock\t0\t0\t/Users/alien/.cache/uv/.lock\tlock held 10d by PID 9927",
+        "volume\t0\t0\t/Volumes/2TBPNY\texternal volume low: 73 GB free (< 100 GB threshold)",
+    ]
+    path = tmp_path / "alerts.tsv"
+    path.write_text("\n".join(rows) + "\n")
+    if age_seconds:
+        stamp = time.time() - age_seconds
+        os.utime(path, (stamp, stamp))
+
+
+def test_alerts_tsv_rendered_separately_without_inflating_flags_gb(tmp_path):
+    write_suggestions(tmp_path, tmp_path / "ran")
+    write_flags(tmp_path)
+    write_alerts(tmp_path)
+    proc = run(tmp_path, free_gb=12)
+    out = json.loads(proc.stdout)
+    ctx = out["hookSpecificOutput"]["additionalContext"]
+    # flags.tsv total stays strictly 17.0 GB (25 GB budget alert NOT double-counted!)
+    assert "2 flagged paths hold 17.0 GB" in out["systemMessage"]
+    assert "4 active reclaim alerts (`reclaim status`, `reclaim safe`)" in out["systemMessage"]
+    assert "Active reclaim alerts (`reclaim status`" in ctx
+    assert "uv_lock" in ctx and "PID 9927" in ctx
+    assert "uv_cache_prune FAILED" in ctx
+    assert "/Volumes/2TBPNY" in ctx
+    assert "25.0 GB, budget, /private/tmp" in ctx
+    assert "reclaim safe" in ctx
+
+
+def test_missing_empty_or_stale_alerts_tsv_ignored_cleanly(tmp_path):
+    write_suggestions(tmp_path, tmp_path / "ran")
+    write_flags(tmp_path)
+    # Missing alerts.tsv -> no alert block, still shows reclaim status / safe pointers
+    ctx1 = context(run(tmp_path, free_gb=12, session="a1"))
+    assert "Active reclaim alerts" not in ctx1
+    assert "reclaim status" in ctx1 and "reclaim safe" in ctx1
+    # Empty alerts.tsv -> ignored cleanly
+    (tmp_path / "alerts.tsv").write_text("")
+    ctx2 = context(run(tmp_path, free_gb=12, session="a2"))
+    assert "Active reclaim alerts" not in ctx2
+    # Stale alerts.tsv (>2h) -> ignored cleanly
+    write_alerts(tmp_path, age_seconds=3 * 3600)
+    ctx3 = context(run(tmp_path, free_gb=12, session="a3"))
+    assert "Active reclaim alerts" not in ctx3
+
+
+def test_alerts_summary_stays_one_line_without_worktree_candidates(tmp_path):
+    write_flags(tmp_path)
+    write_alerts(tmp_path)
+    (tmp_path / "worktree-suggestions.json").write_text(json.dumps({"candidates": []}))
+    ctx = context(run(tmp_path, free_gb=12))
+    assert "2 flagged paths hold 17.0 GB" in ctx
+    assert "4 active reclaim alerts (`reclaim status`, `reclaim safe`)" in ctx
+    assert "\n" not in ctx

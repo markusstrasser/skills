@@ -156,7 +156,7 @@ def build(free: float, now: float, cwd: str = "") -> tuple[str, str, list[str]]:
         return head, (
             f"{head} worktree_gc suggest lists no existing worktree candidates in this repo"
             + (f" ({elsewhere} in other repos: `{SUGGEST_CMD}`)" if elsewhere else "")
-            + "; for other space see `du -sh ~/Projects/*/.claude ~/Library/Caches`."
+            + "; for other space run `reclaim status` or `reclaim safe`."
             + removed_note
         ), []
     rows.sort(key=lambda row: row.get("size_bytes") or 0, reverse=True)
@@ -178,8 +178,20 @@ def build(free: float, now: float, cwd: str = "") -> tuple[str, str, list[str]]:
 
 
 FLAGS = CACHE / "flags.tsv"
+ALERTS = CACHE / "alerts.tsv"
 FLAGS_STALE_SECONDS = 2 * 60 * 60
 FLAGS_CMD = "~/dotfiles/scripts/reclaim flags"
+STATUS_CMD = "reclaim status"
+SAFE_CMD = "reclaim safe"
+
+_ALERT_PRIORITY = {
+    "uv_lock": 0,
+    "lock": 0,
+    "receipt": 0,
+    "volume": 0,
+    "budget": 1,
+    "docker": 1,
+}
 
 
 def flags_block(now: float) -> tuple[str, str]:
@@ -193,13 +205,16 @@ def flags_block(now: float) -> tuple[str, str]:
         age = now - FLAGS.stat().st_mtime
         lines = FLAGS.read_text().splitlines()
     except FileNotFoundError:
-        return "", f"No reclaim flags file yet for temp dirs, Trash and idle caches: run `{FLAGS_CMD}`."
+        return "", (
+            f"No reclaim flags file yet for temp dirs, Trash and idle caches: "
+            f"run `{STATUS_CMD}`, `{FLAGS_CMD}`, or `{SAFE_CMD}`."
+        )
     except OSError as exc:
-        return "", f"The reclaim flags file is unreadable ({exc}); run `{FLAGS_CMD}`."
+        return "", f"The reclaim flags file is unreadable ({exc}); run `{STATUS_CMD}` or `{FLAGS_CMD}`."
     if age > FLAGS_STALE_SECONDS:
         return "", (
             f"The reclaim flags file is {age / 3600:.1f} h old, so the disk guard is not "
-            f"refreshing it; check ~/.cache/reclaim/disk-guard.log and run `{FLAGS_CMD}`."
+            f"refreshing it; check ~/.cache/reclaim/disk-guard.log and run `{STATUS_CMD}` or `{FLAGS_CMD}`."
         )
     rows = []
     for line in lines:
@@ -218,11 +233,53 @@ def flags_block(now: float) -> tuple[str, str]:
         return f"- {size}, {kind}, {_short(path)}{idle}" + (f": {note}" if note else "")
 
     block = (
-        f"Outside worktrees (`{FLAGS_CMD}`, read-only scan {age / 60:.0f} min old; untouched is "
-        "not proof of disuse, so check the owner before deleting):\n"
+        f"Outside worktrees (`{FLAGS_CMD}`, read-only scan {age / 60:.0f} min old; "
+        f"run `{STATUS_CMD}` for health or `{SAFE_CMD}` to preview zero-risk cleanup; "
+        "untouched is not proof of disuse, so check the owner before deleting):\n"
         + "\n".join(line_for(row) for row in rows[:TOP_N])
     )
-    return f" Outside worktrees, {len(rows)} flagged paths hold {total:.1f} GB (`{FLAGS_CMD}`).", block
+    return (
+        f" Outside worktrees, {len(rows)} flagged paths hold {total:.1f} GB "
+        f"(`{FLAGS_CMD}`, `{STATUS_CMD}`, `{SAFE_CMD}`).",
+        block,
+    )
+
+
+def alerts_block(now: float) -> tuple[str, str]:
+    """(summary suffix, context block) for active alerts from `~/.cache/reclaim/alerts.tsv`.
+
+    Kept strictly separate from `flags.tsv` so active size budgets, stale receipts,
+    uv lock holders, and external-volume alerts never double-count into flags.tsv's GB sum.
+    Missing, empty, unreadable, or stale alerts.tsv files are ignored cleanly.
+    """
+    try:
+        age = now - ALERTS.stat().st_mtime
+        if age > FLAGS_STALE_SECONDS:
+            return "", ""
+        lines = ALERTS.read_text().splitlines()
+    except OSError:
+        return "", ""
+    rows = []
+    for line in lines:
+        parts = line.split("\t")
+        if len(parts) == 5 and parts[1].isdigit():
+            rows.append(parts)
+    if not rows:
+        return "", ""
+    rows.sort(key=lambda row: (_ALERT_PRIORITY.get(row[0], 2), -int(row[1]), row[0], row[3]))
+
+    def line_for(row: list[str]) -> str:
+        kind, kb, _days, path, note = row
+        size = f"{int(kb) / 1048576:.1f} GB, " if int(kb) else ""
+        return f"- {size}{kind}, {_short(path)}" + (f": {note}" if note else "")
+
+    noun = "alert" if len(rows) == 1 else "alerts"
+    block = (
+        f"Active reclaim alerts (`{STATUS_CMD}`, {age / 60:.0f} min old; "
+        f"preview safe cleanup with `{SAFE_CMD}`):\n"
+        + "\n".join(line_for(row) for row in rows[:TOP_N])
+    )
+    return f" {len(rows)} active reclaim {noun} (`{STATUS_CMD}`, `{SAFE_CMD}`).", block
 
 
 def _log_trigger(action: str, detail: str) -> None:
@@ -258,11 +315,14 @@ def main() -> None:
     session = str(payload.get("session_id") or "")
     summary, context, sig = build(free, now, str(payload.get("cwd") or ""))
     flag_summary, flag_context = flags_block(now)
-    summary += flag_summary
-    if sig:  # the full listing for this repo gets the flagged paths too
-        context = f"{context}\n{flag_context}" if flag_context else context
-    else:  # one line elsewhere (operator 2026-10-21): the flag total, not the list
-        context += flag_summary
+    alert_summary, alert_context = alerts_block(now)
+    summary += flag_summary + alert_summary
+    if sig:  # the full listing for this repo gets the flagged paths and active alerts too
+        extras = [b for b in (flag_context, alert_context) if b]
+        if extras:
+            context = "\n".join([context, *extras])
+    else:  # one line elsewhere (operator 2026-10-21): summaries only, not the lists
+        context += flag_summary + alert_summary
     state = _load_state(session)
     band = _band(free)
     if sig:
