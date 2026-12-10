@@ -1042,6 +1042,16 @@ build_prompt() {
   brief_text=$(<"$brief") || return
   if [ "$worker" = "claude" ]; then
     prompt="$brief_text"
+    # A worker's native SendMessage to a bypass-mode parent was held for 35 minutes on 2026-12-03
+    # (arena mage-rung-repair): the lane runs in prompt mode and the permission-class mismatch holds it.
+    # llmx send --mode auto matches the target's class. The worker env strips the parent's session id,
+    # so the id is written into the prompt here, at launch, while it is still known.
+    local parent="${LANE_PARENT_SESSION:-${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}}"
+    if [ -n "$parent" ]; then
+      prompt="$prompt
+
+If you hit a blocker the parent session must know about now (an engine panic, a broken base, an impossible gate), tell it with \`llmx send ${parent:0:8} --mode auto --summary \"<one line>\" \"<details and repro path>\"\`, not SendMessage, which a permission-class mismatch can hold. Then keep working or stop as the brief says."
+    fi
   elif [ "$worker" = "opencode" ] || [ "$worker" = "agy" ]; then
     # The prompt repeats the git contract for both third-party workers. Their helpers set the tool permissions.
     prompt="$brief_text
