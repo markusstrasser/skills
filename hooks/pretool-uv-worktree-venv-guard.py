@@ -220,14 +220,18 @@ def _first_note_in_session(session_id: object) -> bool:
         return True
 
 
-def main() -> int:
+def main(*, defer_auto_mode: bool = False) -> int:
     try:
         payload = json.load(sys.stdin)
     except Exception:
         return 0
+    if not isinstance(payload, dict):
+        return 0
     if payload.get("tool_name") not in (None, "Bash"):
         return 0
     tool_input = payload.get("tool_input") or {}
+    if not isinstance(tool_input, dict):
+        return 0
     try:
         result = rewrite(tool_input.get("command", "") or "", payload.get("cwd") or "")
     except Exception:
@@ -235,6 +239,17 @@ def main() -> int:
     if result is None:
         return 0
     command, envs = result
+    is_auto = payload.get("permission_mode") == "auto"
+    if not defer_auto_mode and is_auto:
+        print(
+            "BLOCK [uv-worktree-venv-guard]: `uv run` inside a linked worktree would build a "
+            "duplicate ~700 MB .venv (same pyproject.toml and uv.lock as main; Claude Code auto "
+            "mode rejects PreToolUse updatedInput rewrites and voids parallel siblings). "
+            "Rerun with this exact command:\n"
+            f"{command}",
+            file=sys.stderr,
+        )
+        return 2
     note = (
         "uv-worktree-venv-guard: `uv run` here would build a separate ~700 MB .venv inside a "
         f"linked worktree, so it now runs with UV_PROJECT_ENVIRONMENT={', '.join(envs)} "
@@ -244,7 +259,15 @@ def main() -> int:
     updated = dict(tool_input)
     updated["command"] = command
     output = {"hookEventName": "PreToolUse", "updatedInput": updated}
-    if _first_note_in_session(payload.get("session_id")):
+    if is_auto:
+        # Deferred to pretool-bash-dispatch.py in auto mode: do not consume the once-per-session
+        # note marker since the dispatcher converts any net rewrite to exit 2 on stderr.
+        output["additionalContext"] = (
+            "uv-worktree-venv-guard: `uv run` here would build a separate ~700 MB .venv inside a "
+            f"linked worktree; share main's venv via UV_PROJECT_ENVIRONMENT={', '.join(envs)} "
+            "UV_NO_SYNC=1 (same pyproject.toml and uv.lock as the main checkout)."
+        )
+    elif _first_note_in_session(payload.get("session_id")):
         output["additionalContext"] = note
     print(json.dumps({"hookSpecificOutput": output}))
     return 0

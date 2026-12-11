@@ -2128,3 +2128,210 @@ def test_log_only_never_disables_a_block(sandbox):
     env_ = {"tool_name": "Bash", "tool_input": {"command": "uvx python3 -c 'import duckdb'"}, "cwd": sandbox["cwd"]}
     disp = run_dispatcher(env_, env, sandbox["cwd"])
     assert disp["exit_code"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Auto-mode (permission_mode == "auto") no-updatedInput contract (I79)
+# ---------------------------------------------------------------------------
+
+UV_PYTHON_GUARD = os.path.join(HOOKS_DIR, "pretool-uv-python-guard.py")
+EMB_PROJECT_GUARD = os.path.join(HOOKS_DIR, "pretool-emb-project-guard.py")
+
+
+def _run_hook_raw(script: str, envelope: dict, env: dict, cwd: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["python3", script],
+        input=json.dumps(envelope),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=env,
+        cwd=cwd,
+        check=False,
+    )
+
+
+def _auto_bash(command: str, cwd: str, **extra) -> dict:
+    env_obj = {
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+        "cwd": cwd,
+        "permission_mode": "auto",
+    }
+    env_obj.update(extra)
+    return env_obj
+
+
+_RERUN_MARKER = "Rerun with this exact command:\n"
+
+
+def _extract_rewritten_cmd(proc: subprocess.CompletedProcess) -> str:
+    assert proc.returncode == 2, (proc.returncode, proc.stdout, proc.stderr)
+    assert proc.stdout == "", repr(proc.stdout)
+    assert _RERUN_MARKER in proc.stderr, proc.stderr
+    return proc.stderr.split(_RERUN_MARKER, 1)[1].rstrip("\n")
+
+
+def test_uv_python_guard_standalone_auto_mode_exits_2_with_exact_rewrite(sandbox):
+    """I79: standalone uv-python-guard must exit 2 (never updatedInput) in auto mode."""
+    cmd = "cd /tmp && python3 -c 'import sys'"
+    want = "cd /tmp && uv run python3 -c 'import sys'"
+    proc = _run_hook_raw(UV_PYTHON_GUARD, _auto_bash(cmd, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+    extracted = _extract_rewritten_cmd(proc)
+    assert extracted == want, repr(extracted)
+    # Idempotence: rerunning the exact extracted command passes cleanly in auto mode.
+    rerun = _run_hook_raw(UV_PYTHON_GUARD, _auto_bash(extracted, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+    assert rerun.returncode == 0, rerun.stderr
+    assert rerun.stdout == "", repr(rerun.stdout)
+
+
+def test_emb_project_guard_standalone_auto_mode_exits_2_with_exact_rewrite(sandbox):
+    """I79: standalone emb-project-guard must exit 2 (never updatedInput) in auto mode."""
+    emb_py = os.path.join(sandbox["home"], ".local", "share", "uv", "tools", "emb", "bin", "python")
+    emb_bin = os.path.join(sandbox["home"], ".local", "bin", "emb")
+    cases = [
+        ("uv run python3 scripts/blindspot_miner.py --days 7", f"{emb_py} scripts/blindspot_miner.py --days 7"),
+        ("uv run --project /Users/alien/Projects/emb emb search idx 'q'", f"{emb_bin} search idx 'q'"),
+    ]
+    for cmd, want in cases:
+        proc = _run_hook_raw(EMB_PROJECT_GUARD, _auto_bash(cmd, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+        extracted = _extract_rewritten_cmd(proc)
+        assert extracted == want, (cmd, repr(extracted))
+        rerun = _run_hook_raw(EMB_PROJECT_GUARD, _auto_bash(extracted, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+        assert rerun.returncode == 0, (want, rerun.stderr)
+        assert rerun.stdout == "", repr(rerun.stdout)
+
+
+def test_dispatcher_auto_mode_uv_python_exits_2_and_is_idempotent(sandbox):
+    """I79: dispatcher converts uv-python-guard mutation to exit 2 in auto mode."""
+    cmd = "python3 foo.py"
+    want = "uv run python3 foo.py"
+    proc = _run_hook_raw(DISPATCHER, _auto_bash(cmd, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+    extracted = _extract_rewritten_cmd(proc)
+    assert extracted == want, repr(extracted)
+    rows = _read_trigger_log(sandbox)
+    assert any(r.get("hook") == "dispatch:uv-python-guard" and r.get("action") == "block" for r in rows), rows
+    rerun = _run_hook_raw(DISPATCHER, _auto_bash(extracted, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+    assert rerun.returncode == 0, rerun.stderr
+    assert rerun.stdout == "", repr(rerun.stdout)
+
+
+def test_dispatcher_auto_mode_worktree_cd_exits_2_without_throttling(sandbox, tmp_path):
+    """I79: worktree-cd-guard exits 2 with exact subshell command on every auto-mode call."""
+    env = dict(sandbox["env"], CLAUDE_HOOK_STATE_DIR=str(tmp_path))
+    cmd = "cd /repo/.claude/worktrees/codex-x && git log --oneline -3"
+    want = f"(\n{cmd}\n)"
+    extracted = ""
+    for _ in range(2):
+        proc = _run_hook_raw(DISPATCHER, _auto_bash(cmd, sandbox["cwd"], session_id="s-auto"), env, sandbox["cwd"])
+        extracted = _extract_rewritten_cmd(proc)
+        assert extracted == want, repr(extracted)
+        assert "worktree-cd-guard" in proc.stderr, proc.stderr
+    # Auto-mode exit 2 must not consume the non-auto note throttle.
+    non_auto = run_dispatcher(
+        {"tool_name": "Bash", "session_id": "s-auto", "tool_input": {"command": cmd}, "cwd": sandbox["cwd"]},
+        env,
+        sandbox["cwd"],
+    )
+    _assert_subshelled(non_auto, cmd)
+    # Idempotence: rerunning the exact wrapped command passes in auto mode.
+    rerun = _run_hook_raw(DISPATCHER, _auto_bash(extracted, sandbox["cwd"], session_id="s-auto"), env, sandbox["cwd"])
+    assert rerun.returncode == 0, rerun.stderr
+    assert rerun.stdout == "", repr(rerun.stdout)
+
+
+def test_dispatcher_auto_mode_chains_uv_and_emb_in_one_block(sandbox):
+    """I79: dispatcher chains uv-python-guard -> emb-project-guard before exiting 2 once."""
+    emb_py = os.path.join(sandbox["home"], ".local", "share", "uv", "tools", "emb", "bin", "python")
+    cmd = "python3 scripts/blindspot_miner.py --days 7"
+    want = f"{emb_py} scripts/blindspot_miner.py --days 7"
+    proc = _run_hook_raw(DISPATCHER, _auto_bash(cmd, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+    extracted = _extract_rewritten_cmd(proc)
+    assert extracted == want, repr(extracted)
+    rerun = _run_hook_raw(DISPATCHER, _auto_bash(extracted, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+    assert rerun.returncode == 0, rerun.stderr
+    assert rerun.stdout == "", repr(rerun.stdout)
+
+
+def test_dispatcher_auto_mode_runs_downstream_hard_blockers_after_rewrite(sandbox):
+    """Chained rewrite must still hit downstream blockers (genomics-pythonpath, remote-delete)."""
+    genomics = _run_hook_raw(
+        DISPATCHER,
+        _auto_bash('python3 -c "from pipeline_stages import STAGES"', "/Users/alien/Projects/genomics"),
+        sandbox["env"],
+        sandbox["cwd"],
+    )
+    assert genomics.returncode == 2
+    assert genomics.stdout == "", repr(genomics.stdout)
+    assert "PYTHONPATH=scripts" in genomics.stderr
+
+    remote = _run_hook_raw(
+        DISPATCHER,
+        _auto_bash("cd /repo/.claude/worktrees/codex-x && gsutil -m rm -r gs://bucket/x", sandbox["cwd"]),
+        sandbox["env"],
+        sandbox["cwd"],
+    )
+    assert remote.returncode == 2
+    assert remote.stdout == "", repr(remote.stdout)
+    assert "`! <command>`" in remote.stderr
+    assert "Rerun with this exact command:" not in remote.stderr
+
+
+@pytest.mark.parametrize("mode", [None, "default", "acceptEdits", "bypassPermissions", "plan"])
+def test_non_auto_permission_modes_preserve_updated_input_and_ignore_env(sandbox, mode):
+    """Permission authority comes strictly from payload JSON, never environment variables."""
+    env = dict(sandbox["env"], LANE_AUTO_MODE="1", CLAUDE_PERMISSION_MODE="auto", PERMISSION_MODE="auto")
+    envelope = {"tool_name": "Bash", "tool_input": {"command": "python3 foo.py"}, "cwd": sandbox["cwd"]}
+    if mode is not None:
+        envelope["permission_mode"] = mode
+    for script in (UV_PYTHON_GUARD, DISPATCHER):
+        proc = _run_hook_raw(script, envelope, env, sandbox["cwd"])
+        assert proc.returncode == 0, (script, mode, proc.stderr)
+        hso = json.loads(proc.stdout)["hookSpecificOutput"]
+        assert hso["updatedInput"]["command"] == "uv run python3 foo.py"
+
+
+def test_dispatcher_auto_mode_advisory_only_still_passes_without_updated_input(sandbox, tmp_path):
+    """Non-mutating advisories (additionalContext only) must still pass in auto mode."""
+    env = dict(sandbox["env"], PEER_SESSION_COUNT_BIN=_fake_peer_bin(tmp_path, 0))
+    proc = _run_hook_raw(DISPATCHER, _auto_bash("git stash", sandbox["cwd"]), env, sandbox["cwd"])
+    assert proc.returncode == 0, proc.stderr
+    hso = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert "updatedInput" not in hso
+    assert "no peer detected" in hso["additionalContext"]
+
+
+def test_dispatcher_auto_mode_preserves_non_mutating_advisories_on_exit_2(sandbox, tmp_path):
+    """A passing advisory emitted alongside a blocked rewrite must not be dropped from stderr."""
+    env = dict(sandbox["env"], PEER_SESSION_COUNT_BIN=_fake_peer_bin(tmp_path, 0))
+    cmd = "python3 foo.py && git stash"
+    want = "uv run python3 foo.py && git stash"
+    proc = _run_hook_raw(DISPATCHER, _auto_bash(cmd, sandbox["cwd"]), env, sandbox["cwd"])
+    extracted = _extract_rewritten_cmd(proc)
+    assert extracted == want, repr(extracted)
+    assert "no peer detected" in proc.stderr, proc.stderr
+
+
+def test_dispatcher_auto_mode_honors_log_only_for_mutators(sandbox):
+    """An operator log-only override still silences a mutator in auto mode."""
+    env = _log_only_env(sandbox, ["uv-python-guard", "worktree-cd-guard"])
+    for cmd in ("python3 foo.py", "cd /repo/.claude/worktrees/codex-x && git status"):
+        proc = _run_hook_raw(DISPATCHER, _auto_bash(cmd, sandbox["cwd"]), env, sandbox["cwd"])
+        assert proc.returncode == 0, (cmd, proc.stderr)
+        assert proc.stdout == "", repr(proc.stdout)
+    rows = _trigger_rows(env)
+    assert any(r.get("hook") == "dispatch:uv-python-guard" and r.get("action") == "log-only" for r in rows), rows
+    assert any(r.get("hook") == "dispatch:worktree-cd-guard" and r.get("action") == "log-only" for r in rows), rows
+    assert not any(r.get("hook") == "worktree-cd-guard" and r.get("action") == "block" for r in rows), rows
+
+
+def test_dispatcher_auto_mode_preserves_multiline_heredoc_rewrite(sandbox):
+    """Multiline heredoc rewrite must preserve newlines verbatim on stderr and pass on rerun."""
+    cmd = "python3 - <<'PY'\nprint(1)\nPY"
+    want = "uv run python3 - <<'PY'\nprint(1)\nPY"
+    proc = _run_hook_raw(DISPATCHER, _auto_bash(cmd, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+    extracted = _extract_rewritten_cmd(proc)
+    assert extracted == want, repr(extracted)
+    rerun = _run_hook_raw(DISPATCHER, _auto_bash(extracted, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
+    assert rerun.returncode == 0, rerun.stderr
+    assert rerun.stdout == "", repr(rerun.stdout)

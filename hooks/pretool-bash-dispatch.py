@@ -279,13 +279,16 @@ def _run_entry(entry: Callable[[], object], raw_payload: str) -> GateResult:
     return GateResult(code, buf_err.getvalue(), buf_out.getvalue())
 
 
-def make_native_gate(rel_path: str, mod_name: str, base: Path = HOOKS_DIR):
+def make_native_gate(
+    rel_path: str, mod_name: str, base: Path = HOOKS_DIR, *, defer_auto_mode: bool = False
+):
     path = base / rel_path
 
     def run(raw_payload: str) -> GateResult:
         try:
             mod = _load_module(path, mod_name)
-            return _run_entry(mod.main, raw_payload)
+            entry = (lambda: mod.main(defer_auto_mode=True)) if defer_auto_mode else mod.main
+            return _run_entry(entry, raw_payload)
         except Exception:
             return GateResult(0, "", "")
 
@@ -2865,6 +2868,16 @@ def _subshell_rewrite(data: dict, cmd: str, target: str) -> GateResult:
     ti["command"] = f"(\n{cmd}\n)"
     cwd = data.get("cwd") or "the session directory"
     specific: dict = {"hookEventName": "PreToolUse", "updatedInput": ti}
+    if data.get("permission_mode") == "auto":
+        # Auto mode: main() converts any net mutation into exit 2 with the exact rewritten
+        # command on stderr. Skip the 30-min note throttle and defer block logging to main()
+        # so log-only opt-outs or later hard blockers do not emit stale state/logs.
+        specific["additionalContext"] = (
+            f"worktree-cd-guard: persistent `cd {target}` would move the shell away from {cwd}; "
+            f"run it in a subshell `( ... )` or use absolute paths / `git -C {target} ...` "
+            "(genomics catalog M122)."
+        )
+        return GateResult(0, "", json.dumps({"hookSpecificOutput": specific}))
     noted = _cd_note_due(data, target)
     if noted:
         specific["additionalContext"] = (
@@ -3176,14 +3189,18 @@ MANIFEST: list[dict] = [
     {
         "name": "uv-python-guard",
         "if": None,
-        "run": make_native_gate("pretool-uv-python-guard.py", "pretool_uv_python_guard"),
+        "run": make_native_gate(
+            "pretool-uv-python-guard.py", "pretool_uv_python_guard", defer_auto_mode=True
+        ),
     },
     # After uv-python-guard: reuses main repo's .venv in worktrees (UV_NO_SYNC=1) so worktrees don't rebuild .venv.
     {
         "name": "uv-worktree-venv-guard",
         "if": None,
         "run": make_native_gate(
-            "pretool-uv-worktree-venv-guard.py", "pretool_uv_worktree_venv_guard"
+            "pretool-uv-worktree-venv-guard.py",
+            "pretool_uv_worktree_venv_guard",
+            defer_auto_mode=True,
         ),
     },
     {
@@ -3196,7 +3213,9 @@ MANIFEST: list[dict] = [
     {
         "name": "emb-project-guard",
         "if": None,
-        "run": make_native_gate("pretool-emb-project-guard.py", "pretool_emb_project_guard"),
+        "run": make_native_gate(
+            "pretool-emb-project-guard.py", "pretool_emb_project_guard", defer_auto_mode=True
+        ),
     },
     {"name": "modal-cost-guard", "if": None, "run": gate_modal_cost_guard},
     {"name": "modal-script-audit", "if": None, "run": gate_modal_script_audit},
@@ -3331,9 +3350,11 @@ def main() -> None:
     if not isinstance(envelope, dict) or envelope.get("tool_name") != "Bash":
         sys.exit(0)
 
+    is_auto = envelope.get("permission_mode") == "auto"
     current_ti = dict(envelope.get("tool_input") or {})
     original_ti = dict(current_ti)
     advisories: list[str] = []
+    mutating_gates: list[str] = []
     log_only = _log_only_names()
 
     for gate in MANIFEST:
@@ -3353,18 +3374,57 @@ def main() -> None:
             # rewrite/advisory, record it. Blocks never honor log-only.
             _log_trigger(f"dispatch:{gate['name']}", "log-only", kind, cmd_for_if)
             continue
-        _log_gate(gate["name"], kind, kind == "mutate" and bool(_mutate_note(result)))
         if kind == "block":
+            _log_gate(gate["name"], kind, False)
             msg = val if isinstance(val, str) else json.dumps(val)
             sys.stderr.write(msg + ("\n" if not msg.endswith("\n") else ""))
             sys.exit(2)
         if kind == "mutate" and isinstance(val, dict):
-            current_ti = val
+            changed = val != current_ti
             note = _mutate_note(result)
+            if not is_auto:
+                _log_gate(gate["name"], kind, bool(note))
+            current_ti = val
+            if changed:
+                mutating_gates.append(gate["name"])
             if note:
                 advisories.append(note)
         elif kind == "advise" and val:
+            _log_gate(gate["name"], kind, False)
             advisories.append(val if isinstance(val, str) else json.dumps(val))
+        else:
+            _log_gate(gate["name"], kind, False)
+
+    if current_ti != original_ti and is_auto:
+        # Claude Code auto mode voids server-side classifier verdicts on any PreToolUse
+        # updatedInput mutation and on collateral parallel siblings ([auto_mode_unchecked], I79).
+        # Exit 2 with the exact final chained command on stderr so the agent reruns it cleanly.
+        orig_cmd = original_ti.get("command", "") or ""
+        for gname in mutating_gates:
+            if gname == "worktree-cd-guard":
+                _log_trigger("worktree-cd-guard", "block", f"auto-mode:{orig_cmd[:70]}", orig_cmd)
+            else:
+                _log_gate(gname, "block", False)
+        gates_label = ", ".join(mutating_gates) or "bash-dispatch"
+        lines = [
+            (
+                f"BLOCK [{gates_label}]: command rewrite required before running "
+                "(Claude Code auto mode rejects PreToolUse updatedInput mutations and voids "
+                "parallel siblings)."
+            ),
+            *advisories,
+        ]
+        changed_keys = {
+            k for k in set(current_ti) | set(original_ti) if current_ti.get(k) != original_ti.get(k)
+        }
+        if changed_keys == {"command"} and isinstance(current_ti.get("command"), str):
+            lines.append("Rerun with this exact command:")
+            lines.append(current_ti["command"])
+        else:
+            lines.append("Rerun with this exact tool_input:")
+            lines.append(json.dumps(current_ti))
+        sys.stderr.write("\n".join(lines) + "\n")
+        sys.exit(2)
 
     hso: dict = {}
     if current_ti != original_ti:

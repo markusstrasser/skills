@@ -94,14 +94,23 @@ eval "$(echo "$INPUT" | python3 -c '
 import sys, json
 try:
     d = json.load(sys.stdin)
-    ti = d.get("tool_input", {})
+    ti = d.get("tool_input", {}) if isinstance(d, dict) else {}
+    if not isinstance(ti, dict):
+        ti = {}
     desc = (ti.get("description", "") or "").replace("'\''", "'\''\\'\'''\''")
     stype = (ti.get("subagent_type", "") or "").replace("'\''", "'\''\\'\'''\''")
+    model = ti.get("model")
+    model_unset = "1" if (model is None or str(model) == "") else ""
+    bg_string = "1" if isinstance(ti.get("run_in_background"), str) else ""
     print(f"DESC='\''{desc}'\''")
     print(f"STYPE='\''{stype}'\''")
+    print(f"MODEL_UNSET='\''{model_unset}'\''")
+    print(f"BG_STRING='\''{bg_string}'\''")
 except Exception:
     print("DESC='\'''\''")
     print("STYPE='\'''\''")
+    print("MODEL_UNSET='\'''\''")
+    print("BG_STRING='\'''\''")
 ' 2>/dev/null)"
 
 [ -z "$DESC" ] && exit 0
@@ -111,15 +120,15 @@ CHECK_IDS=""
 PROMPT=$(printf '%s' "$INPUT" | jq -r '.tool_input.prompt // ""' 2>/dev/null || true)
 
 # Check 8: Disjoint file paths — detect 2+ agents dispatched to same output file
+OUT_PATH=""
+DISPATCH_LOG="/tmp/claude-agent-paths-$PPID"
 if [ -n "$PROMPT" ]; then
     OUT_PATH=$(echo "$PROMPT" | grep -oiE '(write|save|output).*(to|path)[^"'\'']*["'\''"]?([~/a-zA-Z0-9_./-]+\.(md|json|txt|py))' | grep -oE '[~/a-zA-Z0-9_./-]+\.(md|json|txt|py)' | head -1 || true)
     if [ -n "$OUT_PATH" ]; then
-        DISPATCH_LOG="/tmp/claude-agent-paths-$PPID"
         if [ -f "$DISPATCH_LOG" ] && grep -qF "$OUT_PATH" "$DISPATCH_LOG" 2>/dev/null; then
             CHECK_IDS="${CHECK_IDS}8,"
             WARNINGS="${WARNINGS}SUBAGENT PATH COLLISION: '$OUT_PATH' was already dispatched to another agent in this session; use unique filenames per agent. "
         fi
-        echo "$OUT_PATH" >> "$DISPATCH_LOG"
     fi
 fi
 
@@ -151,7 +160,6 @@ if [ -n "$PROMPT" ] && echo "$(pwd)" | grep -q "genomics"; then
 fi
 
 # MODEL-GUARD: unset `model` defaults to `opus` (unless agent def pins its own model)
-MODEL_UNSET=$(printf '%s' "$INPUT" | jq -r 'if ((.tool_input.model // "") | tostring) == "" then "1" else "" end' 2>/dev/null || true)
 if [ -n "$MODEL_UNSET" ] && [ -n "$STYPE" ]; then
     for _adef in "$PWD/.claude/agents/$STYPE.md" "$HOME/.claude/agents/$STYPE.md"; do
         [ -f "$_adef" ] || continue
@@ -164,16 +172,45 @@ if [ -n "$MODEL_UNSET" ] && [ -n "$STYPE" ]; then
     done
 fi
 
-# BACKGROUND-GUARD: coerce string "true"/"false" run_in_background to JSON boolean
-BG_STRING=$(printf '%s' "$INPUT" | jq -r 'if (.tool_input.run_in_background | type) == "string" then "1" else "" end' 2>/dev/null || true)
-
+# BACKGROUND-GUARD & MODEL-GUARD: evaluate permission_mode strictly in Python from stdin JSON
+# (no jq dependency, exact string equality so "auto\n" != "auto", fail closed on parse error).
 if [ -n "$MODEL_UNSET" ] || [ -n "$BG_STRING" ]; then
-    ~/Projects/skills/hooks/hook-trigger-log.sh "subagent-gate" "inject-emit" "checks=${CHECK_IDS%,}${MODEL_UNSET:+model}${BG_STRING:+bgstring}" 2>/dev/null || true
-    printf '%s' "$INPUT" | WARN="$WARNINGS" MODEL_UNSET="$MODEL_UNSET" python3 -c '
+    _MUT_RC=0
+    _MUT_OUT=$(printf '%s' "$INPUT" | WARN="$WARNINGS" MODEL_UNSET="$MODEL_UNSET" python3 -c '
 import sys, json, os
-data = json.load(sys.stdin)
-ti = data.get("tool_input", {})
+try:
+    data = json.load(sys.stdin)
+    if not isinstance(data, dict):
+        raise ValueError("non-object payload")
+except Exception:
+    print(
+        "BLOCK [subagent-gate]: could not verify permission_mode from hook payload "
+        "(refusing updatedInput to avoid auto-mode sibling denials).",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+ti = data.get("tool_input")
+if not isinstance(ti, dict):
+    ti = {}
 warn = (os.environ.get("WARN", "") or "").strip()
+if data.get("permission_mode") == "auto":
+    fixes = []
+    if os.environ.get("MODEL_UNSET"):
+        fixes.append("MODEL-GUARD: pass explicit model=\"opus\" (or pin `model:` in the agent definition)")
+    background = ti.get("run_in_background")
+    if isinstance(background, str):
+        coerced = background.strip().lower() == "true"
+        fixes.append(f"BACKGROUND-GUARD: pass boolean run_in_background={str(coerced).lower()} instead of string {background!r}")
+    msg = (
+        "BLOCK [subagent-gate]: Agent input requires explicit fixes "
+        "(Claude Code auto mode rejects PreToolUse updatedInput mutations and voids parallel siblings): "
+        + "; ".join(fixes)
+        + "."
+    )
+    if warn:
+        msg = f"{msg} {warn}"
+    print(msg, file=sys.stderr)
+    sys.exit(2)
 if os.environ.get("MODEL_UNSET"):
     ti["model"] = "opus"
     warn = (warn + " MODEL-GUARD: no model set -> injected model:opus.").strip()
@@ -186,10 +223,21 @@ out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": ti}
 if warn:
     out["hookSpecificOutput"]["additionalContext"] = warn
 print(json.dumps(out))
-' 2>/dev/null
+') || _MUT_RC=$?
+    if [ "$_MUT_RC" -eq 2 ]; then
+        ~/Projects/skills/hooks/hook-trigger-log.sh "subagent-gate" "block" "auto-mode:${CHECK_IDS%,}${MODEL_UNSET:+model}${BG_STRING:+bgstring}" 2>/dev/null || true
+        exit 2
+    fi
+    if [ "$_MUT_RC" -ne 0 ] || [ -z "$_MUT_OUT" ]; then
+        exit 0
+    fi
+    [ -n "$OUT_PATH" ] && echo "$OUT_PATH" >> "$DISPATCH_LOG"
+    ~/Projects/skills/hooks/hook-trigger-log.sh "subagent-gate" "inject-emit" "checks=${CHECK_IDS%,}${MODEL_UNSET:+model}${BG_STRING:+bgstring}" 2>/dev/null || true
+    printf '%s\n' "$_MUT_OUT"
     exit 0
 fi
 
+[ -n "$OUT_PATH" ] && echo "$OUT_PATH" >> "$DISPATCH_LOG"
 if [ -n "$WARNINGS" ]; then
     ~/Projects/skills/hooks/hook-trigger-log.sh "subagent-gate" "warn" "checks=${CHECK_IDS%,} ${WARNINGS:0:80}" 2>/dev/null || true
     SAFE_WARN=$(echo "$WARNINGS" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read().strip()))' 2>/dev/null)

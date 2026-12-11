@@ -145,16 +145,20 @@ def _selftest() -> int:
     return 1 if bad else 0
 
 
-def main() -> int:
+def main(*, defer_auto_mode: bool = False) -> int:
     if "--selftest" in sys.argv:
         return _selftest()
     try:
         payload = json.load(sys.stdin)
     except Exception:
         return 0
+    if not isinstance(payload, dict):
+        return 0
     if payload.get("tool_name") not in (None, "Bash", "Shell"):
         return 0
     ti = payload.get("tool_input") or {}
+    if not isinstance(ti, dict):
+        return 0
     cmd = ti.get("command", "")
     # 2026-07-06: rewrite EVERYWHERE, block never (except uvx). The cwd gate made the
     # same command pass/rewrite/block depending on which directory the persistent shell
@@ -167,6 +171,15 @@ def main() -> int:
         print(msg, file=sys.stderr)
         return 2
     if action == "rewrite" and msg:
+        if not defer_auto_mode and payload.get("permission_mode") == "auto":
+            print(
+                "BLOCK [uv-python-guard]: bare `python`/`python3` skips `uv run` "
+                "(Claude Code auto mode rejects PreToolUse updatedInput rewrites and voids "
+                "parallel siblings). Rerun with this exact command:\n"
+                f"{msg}",
+                file=sys.stderr,
+            )
+            return 2
         updated = dict(ti)
         updated["command"] = msg
         print(json.dumps({

@@ -184,6 +184,106 @@ def test_note_shows_once_per_session_but_rewrite_every_time() -> None:
                 assert _command(missing) == want and _note(missing), hook
 
 
+def _run_raw(
+    command: str,
+    cwd: Path | str,
+    hook: Path = HOOK,
+    *,
+    permission_mode: str | None = None,
+    session_id: str | None = None,
+    cache: str = _CACHE,
+    env_extra: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
+    envelope: dict[str, object] = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
+    if permission_mode is not None:
+        envelope["permission_mode"] = permission_mode
+    if session_id is not None:
+        envelope["session_id"] = session_id
+    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull, XDG_CACHE_HOME=cache)
+    if env_extra:
+        env.update(env_extra)
+    return subprocess.run(
+        [sys.executable, str(hook)],
+        input=json.dumps(envelope),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=env,
+        check=False,
+    )
+
+
+_RERUN_MARKER = "Rerun with this exact command:\n"
+
+
+def _extract_rewritten_cmd(proc: subprocess.CompletedProcess, ctx: object = "") -> str:
+    assert proc.returncode == 2, (ctx, proc.returncode, proc.stdout, proc.stderr)
+    assert proc.stdout == "", (ctx, repr(proc.stdout))
+    assert _RERUN_MARKER in proc.stderr, (ctx, proc.stderr)
+    return proc.stderr.split(_RERUN_MARKER, 1)[1].rstrip("\n")
+
+
+def test_auto_mode_exits_2_with_exact_command_and_is_idempotent() -> None:
+    for hook in (HOOK, DISPATCH):
+        with tempfile.TemporaryDirectory() as tmp:
+            main, wt = _repo(Path(tmp))
+            cache = str(Path(tmp) / "cache")
+            cmd = "uv run python3 x.py" if hook == HOOK else "python3 x.py"
+            want = _prefix(main) + "uv run python3 x.py"
+            extracted = ""
+            for _ in range(2):
+                proc = _run_raw(cmd, wt, hook, permission_mode="auto", session_id="s-auto", cache=cache)
+                extracted = _extract_rewritten_cmd(proc, hook)
+                assert extracted == want, (hook, repr(extracted))
+                assert "uv-worktree-venv-guard" in proc.stderr, (hook, proc.stderr)
+            # Rerunning the exact extracted command passes cleanly in auto mode.
+            rerun = _run_raw(extracted, wt, hook, permission_mode="auto", session_id="s-auto", cache=cache)
+            assert rerun.returncode == 0, (hook, rerun.stderr)
+            assert rerun.stdout == "", (hook, repr(rerun.stdout))
+            # Auto-mode exit 2 must not consume the non-auto first-note session marker.
+            non_auto = _run(cmd, wt, hook, session_id="s-auto", cache=cache)
+            assert _command(non_auto) == want and _note(non_auto), (hook, non_auto)
+            # Env vars must never override permission_mode from payload JSON.
+            env_ignored = _run_raw(
+                cmd,
+                wt,
+                hook,
+                permission_mode="default",
+                cache=cache,
+                env_extra={"LANE_AUTO_MODE": "1", "CLAUDE_PERMISSION_MODE": "auto"},
+            )
+            assert env_ignored.returncode == 0, (hook, env_ignored.stderr)
+            assert _command(json.loads(env_ignored.stdout)) == want, hook
+
+
+def test_dispatcher_auto_mode_triple_chains_uv_venv_and_worktree_cd() -> None:
+    """I79: `cd <managed-wt> && python3 x.py` chains all three mutators into one exit-2 block."""
+    with tempfile.TemporaryDirectory() as tmp:
+        main = Path(tmp) / "main"
+        main.mkdir()
+        (main / "pyproject.toml").write_text(VIRTUAL)
+        (main / "uv.lock").write_text("version = 1\n")
+        _git("init", "-q", cwd=main)
+        _git("add", "pyproject.toml", "uv.lock", cwd=main)
+        _git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init", cwd=main)
+        wt = main / ".claude" / "worktrees" / "lane-x"
+        wt.parent.mkdir(parents=True)
+        _git("worktree", "add", "-q", "--detach", str(wt), cwd=main)
+        (main / ".venv").mkdir()
+        main_r, wt_r = main.resolve(), wt.resolve()
+        cache = str(Path(tmp) / "cache")
+
+        cmd = f"cd {wt_r} && python3 x.py"
+        want = f"(\ncd {wt_r} && {_prefix(main_r)}uv run python3 x.py\n)"
+        proc = _run_raw(cmd, main_r, DISPATCH, permission_mode="auto", session_id="s-triple", cache=cache)
+        extracted = _extract_rewritten_cmd(proc, "triple-chain")
+        assert extracted == want, repr(extracted)
+
+        rerun = _run_raw(extracted, main_r, DISPATCH, permission_mode="auto", session_id="s-triple", cache=cache)
+        assert rerun.returncode == 0, rerun.stderr
+        assert rerun.stdout == "", repr(rerun.stdout)
+
+
 if __name__ == "__main__":
     failed = 0
     for name, func in sorted(globals().items()):
