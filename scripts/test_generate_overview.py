@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,36 @@ import scripts.generate_overview as generate_overview
 
 
 class GenerateOverviewTest(unittest.TestCase):
+    @patch.dict("os.environ", {"OVERVIEW_MODEL": "", "OVERVIEW_TYPES": ""})
+    def test_overviews_use_requested_subscription_model(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".claude").mkdir()
+            conf = root / ".claude" / "overview.conf"
+            for override, expected in [("", "gpt-6.3-astra"), ("gpt-6.2-sol", "gpt-6.2-sol")]:
+                conf.write_text(f"OVERVIEW_MODEL={override}" if override else "")
+                config = generate_overview.read_overview_config(root)
+                profile = generate_overview.PROFILES[generate_overview.resolve_dispatch_profile(config)]
+                self.assertEqual((profile.model, profile.reasoning_effort, profile.auth),
+                                 (expected, "low", "subscription"))
+
+    @patch.dict("os.environ", {"OVERVIEW_MODEL": "", "OVERVIEW_TYPES": ""})
+    def test_subscription_batch_never_submits_to_gemini(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(Path, "home", return_value=Path(td)):
+            for project, setting in [("a", ""), ("b", "OVERVIEW_MODEL=gpt-6.2-sol")]:
+                config_dir = Path(td) / "Projects" / project / ".claude"
+                config_dir.mkdir(parents=True)
+                (config_dir / "overview.conf").write_text(setting)
+            with patch.object(generate_overview, "current_commit_hash", return_value="abc"), \
+                    patch.object(generate_overview, "generate_one", return_value=0) as generate, \
+                    patch.object(generate_overview.subprocess, "run") as submit:
+                self.assertEqual(generate_overview.batch_mode(argparse.Namespace(mode="submit-only")), 1)
+                generate.assert_not_called()
+                self.assertEqual(generate_overview.batch_mode(argparse.Namespace(mode="submit-wait")), 0)
+                self.assertEqual([call.kwargs["config"].model for call in generate.call_args_list],
+                                 ["gpt-6.3-astra", "gpt-6.2-sol"])
+                submit.assert_not_called()
+
     def test_build_overview_packet_creates_payload_and_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

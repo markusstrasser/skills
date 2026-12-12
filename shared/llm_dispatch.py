@@ -7,7 +7,7 @@ import os
 import re
 import sys
 import traceback
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -290,6 +290,10 @@ PROFILES: dict[str, DispatchProfile] = {
     ),
 }
 
+PROFILES["sol_extract"] = replace(
+    PROFILES["fast_extract"], name="sol_extract", model="gpt-6.2-sol"
+)
+
 # Retired profile names refuse with a successor instead of "unknown profile".
 _COMPOSER_RETIRED = (
     "Cursor Composer 2.5 retired 2026-10-07 as outdated; use `fast_extract` "
@@ -306,8 +310,8 @@ MODEL_TO_PROFILE = {
     "gemini-3.1-flash-lite-preview": "observe_bulk",
     "gemini-4-neon": "deep_review",  # 2026-11-25: deep_review runs Neon; a Carbon, Argon or Flash pin must not map here silently
     "gemini-3.1-pro-preview": "legacy_pro_review",  # demoted 2026-05-24
-    "gpt-6.3-astra": "formal_review",
-    "gpt-6.2-sol": "formal_review",
+    PROFILES["fast_extract"].model: "fast_extract",
+    PROFILES["sol_extract"].model: "sol_extract",
     "claude-opus-5": "claude_review",
     "glm-5.2": "glm_review",
     "grok-4.7-high": "grok_review",

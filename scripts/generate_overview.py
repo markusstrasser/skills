@@ -19,12 +19,11 @@ from shared.context_packet import BudgetPolicy, ContextPacket, PacketSection, So
 from shared.context_renderers import write_packet_artifact
 from shared.git_context import run_git
 from shared.llm_dispatch import DispatchProfile, dispatch, map_model_to_profile, profile_input_budget, PROFILES
-from shared.overview_config import DEFAULT_OVERVIEW_MODEL, OverviewConfig, read_overview_config
+from shared.overview_config import OverviewConfig, read_overview_config
 from shared.repomix_source import build_include_pattern, capture_repomix_to_file
 
 
 BUILDER_VERSION = "2026-04-10-v1"
-DEFAULT_PROJECTS = ("meta", "intel", "selve", "genomics")
 
 
 @dataclass(frozen=True)
@@ -201,8 +200,13 @@ def generate_one(
     if dry_run:
         print(f"[dry-run] {overview_type}")
         print(f"  output: {output_file}")
+        if overview_type == "tooling":
+            print("  profile: deterministic")
+            return 0
         print(f"  profile: {profile_name}")
-        print(f"  model: {PROFILES[profile_name].model}")
+        profile = PROFILES[profile_name]
+        print(f"  model: {profile.model}")
+        print(f"  effort: {profile.reasoning_effort} | auth: {profile.auth}")
         print(f"  prompt: {prompt_file}")
         print(f"  dirs: {', '.join(dirs)}")
         return 0
@@ -300,11 +304,8 @@ def live_mode(args: argparse.Namespace) -> int:
     )
 
 
-def batch_submit_command(jsonl_file: Path, *, wait: bool, output_file: Path | None = None) -> list[str]:
-    # Batch submits one model for all projects (the JSONL carries only key+prompt,
-    # no per-request model), so use the overview default — matching the live path —
-    # instead of a hardcoded 3.1-Pro that ignored config and contradicted the manifest.
-    command = ["uv", "run", "llmx", "batch", "submit", str(jsonl_file), "-m", DEFAULT_OVERVIEW_MODEL]
+def batch_submit_command(jsonl_file: Path, *, model: str, wait: bool, output_file: Path | None = None) -> list[str]:
+    command = ["uv", "run", "llmx", "batch", "submit", str(jsonl_file), "-m", model]
     if wait:
         command.append("--wait")
     if output_file is not None:
@@ -316,19 +317,16 @@ def batch_get_command(job_name: str, *, output_file: Path) -> list[str]:
     return ["uv", "run", "llmx", "batch", "get", job_name, "-o", str(output_file)]
 
 
-def build_batch_requests(work_dir: Path, projects: list[str]) -> tuple[int, Path, Path]:
+def build_batch_requests(work_dir: Path, configs: list[OverviewConfig]) -> tuple[int, Path, Path]:
     jsonl_file = work_dir / "batch-input.jsonl"
     manifest_path = work_dir / "manifest.json"
     count = 0
     manifest_entries: list[dict[str, object]] = []
 
     with jsonl_file.open("w") as jsonl_handle:
-        for project in projects:
-            project_root = Path.home() / "Projects" / project
-            conf_path = project_root / ".claude" / "overview.conf"
-            if not conf_path.exists():
-                continue
-            config = read_overview_config(project_root)
+        for config in configs:
+            project_root = config.project_root
+            project = project_root.name
             profile_name = resolve_dispatch_profile(config)
             commit_hash = current_commit_hash(project_root)
             for overview_type in config.types:
@@ -390,7 +388,6 @@ def distribute_results(results_file: Path, manifest_path: Path) -> int:
 
 
 def batch_mode(args: argparse.Namespace) -> int:
-    projects = list(DEFAULT_PROJECTS)
     with TemporaryDirectory(prefix="overview-batch-") as temp_dir:
         work_dir = Path(temp_dir)
         if args.mode == "get":
@@ -413,7 +410,30 @@ def batch_mode(args: argparse.Namespace) -> int:
             print(f"Distributed {distributed} overviews", file=sys.stderr)
             return 0
 
-        count, jsonl_file, manifest_path = build_batch_requests(work_dir, projects)
+        roots = sorted(p.parent.parent for p in (Path.home() / "Projects").glob("*/.claude/overview.conf"))
+        configs = [read_overview_config(root) for root in roots]
+        profiles = [PROFILES[resolve_dispatch_profile(config)] for config in configs]
+        # llmx batch only supports Gemini. Keep subscription jobs on Codex.
+        if not profiles:
+            print("No overviews to generate", file=sys.stderr)
+            return 0
+        if all(profile.auth == "subscription" for profile in profiles):
+            if args.mode == "submit-only":
+                print("Subscription overviews run synchronously. Omit --submit-only.", file=sys.stderr)
+                return 1
+            failures = 0
+            for config in configs:
+                commit_hash = current_commit_hash(config.project_root)
+                for overview_type in config.types:
+                    failures += generate_one(
+                        project_root=config.project_root, config=config, overview_type=overview_type,
+                        commit_hash=commit_hash, dry_run=args.mode == "dry-run",
+                    )
+            return int(bool(failures))
+        if len(set(profiles)) != 1 or profiles[0].provider != "google":
+            print("Async batch requires one Gemini model. Use live per project.", file=sys.stderr)
+            return 1
+        count, jsonl_file, manifest_path = build_batch_requests(work_dir, configs)
         if count == 0:
             print("No overviews to generate", file=sys.stderr)
             return 0
@@ -424,7 +444,8 @@ def batch_mode(args: argparse.Namespace) -> int:
         llmx_root = Path.home() / "Projects" / "llmx"
         results_file = work_dir / "results.jsonl"
         proc = subprocess.run(
-            batch_submit_command(jsonl_file, wait=args.mode == "submit-wait", output_file=results_file if args.mode == "submit-wait" else None),
+            batch_submit_command(jsonl_file, model=profiles[0].model, wait=args.mode == "submit-wait",
+                                 output_file=results_file if args.mode == "submit-wait" else None),
             cwd=llmx_root,
             capture_output=True,
             text=True,

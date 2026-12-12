@@ -4,11 +4,9 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 
-# Default model for overview generation (code-structure summarization — a
-# cheap, high-volume job, so the cheap tier is correct). Single source of truth
-# for both the live path (per-project config) and the cross-project batch path.
-# Subscription GPT via codex-cli ($0); chosen 2026-07-14 when Gemini was critique-only.
-DEFAULT_OVERVIEW_MODEL = "gpt-6.3-astra"
+from .llm_dispatch import PROFILES
+
+DEFAULT_OVERVIEW_MODEL = PROFILES["fast_extract"].model
 
 
 @dataclass(frozen=True)
