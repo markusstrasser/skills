@@ -77,14 +77,14 @@ class ModelReviewDispatchTest(unittest.TestCase):
             if args[1] == 'info':
                 payload = {}
             elif args[1] == 'probe':
-                self.assertIn('gpt-6.2-astra', args)
+                self.assertIn('gpt-6.3-astra', args)
                 payload = {'verdict': 'available'}
             elif '--auth' in args:
                 self.assertIn('--dry-run', args)
                 self.assertIn('anthropic-direct', args)
                 payload = {'auth': 'api', 'provider': 'anthropic-direct', 'transport': 'anthropic-direct-api', 'model': 'claude-opus-5-5'}
             else:
-                self.assertIn('gpt-6.2-astra', args)
+                self.assertIn('gpt-6.3-astra', args)
                 payload = {'auth': 'subscription', 'transport': 'codex-cli'}
             return subprocess.CompletedProcess(args, 0, json.dumps(payload), '')
         with patch('shutil.which', return_value='/fake/llmx'), patch.object(subprocess, 'run', side_effect=fake_run):
@@ -170,7 +170,7 @@ class ModelReviewDispatchTest(unittest.TestCase):
         # Both models called
         models_called = {c["model"] for c in call_log}
         self.assertIn(model_review.GEMINI_PRIMARY_MODEL, models_called)
-        self.assertTrue(any("gpt-6.2-astra" in m for m in models_called), models_called)
+        self.assertTrue(any("gpt-6.3-astra" in m for m in models_called), models_called)
 
     def test_dispatch_preserves_same_model_profiles(self) -> None:
         """Astra correctness must not inherit formal's API billing and high effort."""
@@ -190,7 +190,7 @@ class ModelReviewDispatchTest(unittest.TestCase):
             )
 
         self.assertEqual(len(calls), 2)
-        self.assertEqual({c["model"] for c in calls}, {"gpt-6.2-astra"})
+        self.assertEqual({c["model"] for c in calls}, {"gpt-6.3-astra"})
         self.assertEqual(
             {(c["auth"], c["reasoning_effort"]) for c in calls},
             {("subscription", "medium"), ("api", "high")},
@@ -1537,13 +1537,13 @@ class ModelReviewMainTest(unittest.TestCase):
             patch.object(model_review, "run_preflight", return_value=1) as preflight,
             patch.object(model_review.sys, "argv", [
                 "model-review.py", "--preflight", "--axes", "arch,correctness",
-                "--preflight-subscription-model", "gpt-6.2-astra",
+                "--preflight-subscription-model", "gpt-6.3-astra",
             ]),
         ):
             self.assertEqual(model_review.main(), 1)
         preflight.assert_called_once_with(
             Path.cwd().resolve(), include_grok=False, include_gemini=True,
-            subscription_model="gpt-6.2-astra",
+            subscription_model="gpt-6.3-astra",
         )
 
     def test_grok_preflight_failure_blocks_before_review_dispatch(self) -> None:
@@ -2072,10 +2072,10 @@ class PremiseScoutTest(unittest.TestCase):
             self.assertEqual(cmd[:2], ["/usr/bin/codex", "exec"])
             self.assertEqual(cmd[cmd.index("-s") + 1], "read-only")
             self.assertEqual(cmd[cmd.index("-C") + 1], str(project.resolve()))
-            self.assertEqual(cmd[cmd.index("-m") + 1], "gpt-6.2-astra")
+            self.assertEqual(cmd[cmd.index("-m") + 1], "gpt-6.3-astra")
             self.assertIn("model_reasoning_effort=low", cmd)
             data = json.loads(result.json_path.read_text())
-            self.assertEqual(data["served_model"], "gpt-6.2-astra")
+            self.assertEqual(data["served_model"], "gpt-6.3-astra")
             self.assertEqual(data["reasoning_effort"], "low")
             self.assertEqual(data["usage"], usage)
             self.assertIn("Premises checked", result.markdown_path.read_text())
@@ -2109,7 +2109,7 @@ class PremiseScoutTest(unittest.TestCase):
             self.assertIn("model_reasoning_effort=high", calls[1])
             data = json.loads(result.json_path.read_text())
             self.assertEqual(data["served_model"], "gpt-6.2-sol")
-            self.assertEqual([a["model"] for a in data["attempts"]], ["gpt-6.2-astra", "gpt-6.2-sol"])
+            self.assertEqual([a["model"] for a in data["attempts"]], ["gpt-6.3-astra", "gpt-6.2-sol"])
 
     def test_premise_scout_does_not_fall_back_on_other_failures(self) -> None:
         calls: list[list[str]] = []
@@ -2391,12 +2391,12 @@ class PreflightTest(unittest.TestCase):
                 patch("shutil.which", return_value="/usr/bin/llmx"),
                 patch.object(subprocess, "run", side_effect=fake_run),
             ):
-                rc = model_review.run_preflight(Path(temp_dir), subscription_model="gpt-6.2-astra")
+                rc = model_review.run_preflight(Path(temp_dir), subscription_model="gpt-6.3-astra")
             self.assertEqual(rc, 0 if exit_code == 0 else 1)
             dry = next(args for args in calls if args[1] == "chat")
             live = next(args for args in calls if args[1] == "probe")
-            self.assertEqual(dry[dry.index("-m") + 1], "gpt-6.2-astra")
-            self.assertEqual(live[live.index("--model") + 1], "gpt-6.2-astra")
+            self.assertEqual(dry[dry.index("-m") + 1], "gpt-6.3-astra")
+            self.assertEqual(live[live.index("--model") + 1], "gpt-6.3-astra")
             self.assertEqual(live[live.index("--provider") + 1], "openai")
             self.assertNotIn("claude-opus-5-5", [item for args in calls for item in args])
 

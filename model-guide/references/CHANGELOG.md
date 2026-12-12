@@ -1,5 +1,9 @@
 # Model Guide Changelog
 
+## 2026-12-11 — GPT-6.3 Astra
+
+Moved active Astra calls to 6.3. Use low for short tasks and medium for agents and full reviews. Keep GPT-6.2 Sol for cost-sensitive work. [Benchmark comparison](BENCHMARKS.md) covers independent effort tiers and local subscription checks. Historical runs keep their original IDs.
+
 ## 2026-12-06 - Cross-lab design falsification (`gpt-6.2-astra -e high`), Opus 5.5 bio-classifier false positives, and Opus 5 `--lean` preamble
 
 Added directional single-project workload notes from the `genome-engine` 34-audit sweep and greenfield design review (n=1 repo per Principle 8; no roster or principle changes):

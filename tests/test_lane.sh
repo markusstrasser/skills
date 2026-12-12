@@ -306,9 +306,9 @@ wait_for_file "$LANE_HOME/codexargs.done"
 expected_codex=$(printf '%s\n' \
   exec \
   -m \
-  gpt-6.2-astra \
+  gpt-6.3-astra \
   -c \
-  'model_reasoning_effort="high"' \
+  'model_reasoning_effort="medium"' \
   -c \
   'service_tier="default"' \
   -c \
@@ -365,9 +365,9 @@ rm "$REPO/.uv-cache"
 expected_uvcache=$(printf '%s\n' \
   exec \
   -m \
-  gpt-6.2-astra \
+  gpt-6.3-astra \
   -c \
-  'model_reasoning_effort="high"' \
+  'model_reasoning_effort="medium"' \
   -c \
   'service_tier="default"' \
   -c \
@@ -397,9 +397,9 @@ SLOT_REAL=$(cd "$TEST_TMP/cpu-slots" && pwd -P)
 expected_slot=$(printf '%s\n' \
   exec \
   -m \
-  gpt-6.2-astra \
+  gpt-6.3-astra \
   -c \
-  'model_reasoning_effort="high"' \
+  'model_reasoning_effort="medium"' \
   -c \
   'service_tier="default"' \
   -c \
@@ -430,9 +430,9 @@ ROOT_B=$(cd "$TEST_TMP/repo-roots/b" && pwd -P)
 expected_roots=$(printf '%s\n' \
   exec \
   -m \
-  gpt-6.2-astra \
+  gpt-6.3-astra \
   -c \
-  'model_reasoning_effort="high"' \
+  'model_reasoning_effort="medium"' \
   -c \
   'service_tier="default"' \
   -c \
@@ -462,8 +462,8 @@ FULL_PROMPT="Do the fake task.
 
 Git state belongs to the parent: edit files and run checks, but do not stage, commit, merge, stash or switch branches. Do not stop or kill processes you did not start. End by listing every path you changed."
 HOOKS="$LANE_HOME/codex-git-hooks"
-expected_full=$(printf '%s\n' exec -m gpt-6.2-astra \
-  -c 'model_reasoning_effort="high"' \
+expected_full=$(printf '%s\n' exec -m gpt-6.3-astra \
+  -c 'model_reasoning_effort="medium"' \
   -c 'service_tier="default"' \
   -c 'shell_environment_policy.set.LANE_WORKER="1"' \
   -c 'shell_environment_policy.set.LANE_NAME="codexfull"' \
@@ -527,8 +527,8 @@ assert_eq "gpt-6.2-sol" "$(worker_setting "$LANE_HOME/codexoverride.json" codex_
 assert_eq "high" "$(worker_setting "$LANE_HOME/codexoverride.json" codex_effort)" "recorded codex effort"
 assert_eq "$TEST_TMP/slots:$TEST_TMP/extra root" "$(worker_setting "$LANE_HOME/codexoverride.json" codex_add_dirs)" "recorded writable roots"
 assert_eq "1" "$(worker_setting "$LANE_HOME/codexoverride.json" codex_network)" "recorded network"
-assert_eq "gpt-6.2-astra" "$(worker_setting "$LANE_HOME/codexargs.json" codex_model)" "recorded default codex model"
-assert_eq "high" "$(worker_setting "$LANE_HOME/codexargs.json" codex_effort)" "recorded default codex effort"
+assert_eq "gpt-6.3-astra" "$(worker_setting "$LANE_HOME/codexargs.json" codex_model)" "recorded default codex model"
+assert_eq "medium" "$(worker_setting "$LANE_HOME/codexargs.json" codex_effort)" "recorded default codex effort"
 assert_eq "0" "$(worker_setting "$LANE_HOME/codexargs.json" codex_network)" "recorded default network"
 
 echo "test: resume effort override wins and becomes the recorded setting"
@@ -1123,8 +1123,8 @@ wait_for_absent "$LANE_HOME/first.review.lock"
 assert_eq "EXIT=0" "$(<"$LANE_HOME/first.review.done")" "background review marker"
 assert_eq "DONE:0" "$(review_for first)" "completed review state"
 background_args="$LANE_CAPTURE/background.args"
-assert_eq "gpt-6.2-astra" "$(arg_after -m "$background_args")" "default review model"
-assert_eq "high" "$(arg_after -e "$background_args")" "default review effort"
+assert_eq "gpt-6.3-astra" "$(arg_after -m "$background_args")" "default review model"
+assert_eq "medium" "$(arg_after -e "$background_args")" "default review effort"
 assert_eq "$LANE_HOME/first.review.md" "$(arg_after -o "$background_args")" "default review output"
 
 echo "test: background review preserves a nonzero llmx exit code"

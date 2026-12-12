@@ -37,7 +37,7 @@ _LLMX_SUBSCRIPTION_MODELS = {
     "claude-haiku-5-5",
     "claude-opus-5",
     "claude-opus-5-5",
-    "gpt-6.2-astra",
+    "gpt-6.3-astra",
     "gpt-6.2-sol",
     "grok-4.7",
 }

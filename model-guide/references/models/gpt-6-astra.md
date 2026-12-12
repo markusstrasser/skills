@@ -1,4 +1,4 @@
-> Historical reference. Current routing uses [GPT-6.2 Astra](gpt-6.2-astra.md).
+> Historical reference. Current routing uses [GPT-6.3 Astra](gpt-6.3-astra.md).
 
 # GPT-6 Astra — default GPT
 

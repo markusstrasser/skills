@@ -79,7 +79,7 @@ PROFILES: dict[str, DispatchProfile] = {
         name="fast_extract",
         intent="Low-cost extraction, triage, and short synthesis",
         provider="openai",
-        model="gpt-6.2-astra",
+        model="gpt-6.3-astra",
         timeout=300,
         reasoning_effort="low",
         auth="subscription",
@@ -110,7 +110,7 @@ PROFILES: dict[str, DispatchProfile] = {
         name="formal_review",
         intent="Formal or quantitative GPT-backed review",
         provider="openai",
-        model="gpt-6.2-astra",
+        model="gpt-6.3-astra",
         timeout=600,
         # 2026-06-10: formal is the GPT reasoning axis for reviews — operator
         # policy is "medium most cases, high for deep/formal". `gpt_general`
@@ -124,7 +124,7 @@ PROFILES: dict[str, DispatchProfile] = {
         intent="General-purpose GPT-backed dispatch",
         provider="openai",
         # 2026-09-05: everyday GPT follows the operator Codex default (Astra).
-        model="gpt-6.2-astra",
+        model="gpt-6.3-astra",
         timeout=600,
         reasoning_effort="medium",
         # Subscription via codex-cli ($0 on the ChatGPT plan); API metering is opt-in.
@@ -138,7 +138,7 @@ PROFILES: dict[str, DispatchProfile] = {
         name="mechanical_review",
         intent="Low-effort GPT mechanical/lint audit",
         provider="openai",
-        model="gpt-6.2-astra",
+        model="gpt-6.3-astra",
         timeout=300,
         reasoning_effort="low",
         # 2026-07-14: subscription lane (codex-cli, $0) — see gpt_general.
@@ -158,7 +158,7 @@ PROFILES: dict[str, DispatchProfile] = {
         name="cheap_tick",
         intent="Low-cost maintenance or cycle tick synthesis",
         provider="openai",
-        model="gpt-6.2-astra",
+        model="gpt-6.3-astra",
         timeout=300,
         reasoning_effort="low",
         auth="subscription",
@@ -170,7 +170,7 @@ PROFILES: dict[str, DispatchProfile] = {
         provider="openai",
         # NOTE the context drop 900K→120K: callers already size-cap via
         # `just observe-context`; chunk rather than stuff.
-        model="gpt-6.2-astra",
+        model="gpt-6.3-astra",
         timeout=300,
         reasoning_effort="low",
         auth="subscription",
@@ -251,7 +251,7 @@ PROFILES: dict[str, DispatchProfile] = {
         name="premise_scout",
         intent="VOI premise scout: grep/read repo to falsify design premises",
         provider="openai",
-        model="gpt-6.2-astra",
+        model="gpt-6.3-astra",
         timeout=300,
         reasoning_effort="low",
         auth="subscription",
@@ -293,8 +293,8 @@ PROFILES: dict[str, DispatchProfile] = {
 # Retired profile names refuse with a successor instead of "unknown profile".
 _COMPOSER_RETIRED = (
     "Cursor Composer 2.5 retired 2026-10-07 as outdated; use `fast_extract` "
-    "(gpt-6.2-astra, low effort, codex-cli subscription) for packet screens; repo-grounded "
-    "premise checks run as `codex exec -s read-only -C <repo> -m gpt-6.2-astra` (the /critique "
+    "(gpt-6.3-astra, low effort, codex-cli subscription) for packet screens; repo-grounded "
+    "premise checks run as `codex exec -s read-only -C <repo> -m gpt-6.3-astra -c model_reasoning_effort=low` (the /critique "
     "premise scout)"
 )
 RETIRED_PROFILES = {
@@ -306,7 +306,7 @@ MODEL_TO_PROFILE = {
     "gemini-3.1-flash-lite-preview": "observe_bulk",
     "gemini-4-neon": "deep_review",  # 2026-11-25: deep_review runs Neon; a Carbon, Argon or Flash pin must not map here silently
     "gemini-3.1-pro-preview": "legacy_pro_review",  # demoted 2026-05-24
-    "gpt-6.2-astra": "formal_review",
+    "gpt-6.3-astra": "formal_review",
     "gpt-6.2-sol": "formal_review",
     "claude-opus-5": "claude_review",
     "glm-5.2": "glm_review",

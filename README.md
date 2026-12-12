@@ -41,7 +41,7 @@ All three tools discover skills via user-level symlinks pointing here:
 | `manim-animations` | Create mathematical animations using Manim. Use when the user mentions animations, mathematical visualizations, 3Blue1Brown-style videos, explaining math concepts visually, animating equations, or working with manim files. |
 | `ml-ladder` | Before and during training or evaluating a learner: a preflight block (the harness ran, trivial policies on the exact panel, the smallest version, held-out really held out, one episode watched) with a checker, and which lever to change when a run fails or stalls. Built from our own dated incidents. |
 | `modal` | Modal serverless Python. Writing/debugging Modal scripts, deploying, or choosing GPU/resource configs. |
-| `model-guide` | Frontier model selection and prompting for Claude Opus 5.5, Fable 5.2, GPT-6.2 Sol/Astra, Gemini 4, Grok 4.7. |
+| `model-guide` | Choose model and effort: cheapest frontier model that passes the verifier, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.5, GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI, SubQ Savant/Snap). Flags: /llmx-guide. |
 | `observe` | Session/tool/hook health, retros, codebase audits, and 10x leverage sweeps (4 modes: `health`, `retro`, `audit`, `lever`). |
 | `research` | 'find papers about', 'research X', 'what's known about'. One-shot research with source grading. /research-ops for cycles/compile/diff. |
 | `research-ops` | Use when: 'run research cycle', 'compile memos into article', 'what's not in training data', 'dispatch parallel audit'. Autonomous research loops, knowledge compilation, training-data diff. For one-shot research questions use /research. |

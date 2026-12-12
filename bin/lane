@@ -57,7 +57,7 @@ usage:
        read denials to the default credential paths. Terminal commands use Antigravity's sandbox. See bin/lane-agy.)
       (agy worker: exit 86 means usage quota exhausted; capacity retries use LANE_AGY_CAPACITY_WAIT_S, default 1200, then exit 85)
       (agy worker: lane resume continues the recorded conversation; use --keep-checkout to resume after a success)
-      (codex worker: LANE_CODEX_MODEL=<m> LANE_CODEX_EFFORT=<e> env override the defaults, gpt-6.2-astra at high effort)
+      (codex worker: LANE_CODEX_MODEL=<m> LANE_CODEX_EFFORT=<e> env override the defaults, gpt-6.3-astra at medium effort)
       (codex worker: LANE_CODEX_ADD_DIRS=<a:b> adds writable roots; LANE_CODEX_NETWORK=1 enables network; git metadata stays read-only, so the parent merges and commits)
       (codex worker: LANE_CODEX_SANDBOX=<mode>, else `git config lane.codexSandbox <mode>` in the repo, picks codex's sandbox: workspace-write (default), read-only or danger-full-access)
       (codex worker: each `git config --add lane.codexAddDir <absolute dir>` in the repo adds a writable root to every codex lane)
@@ -247,8 +247,8 @@ import sys
 # Model and effort always reach the worker's command line. An empty effort used to mean "whatever the CLI has
 # saved", and that value is written by interactive sessions (Claude Code /effort, the Codex app's pickers).
 defaults = {
-    "codex_model": "gpt-6.2-astra",
-    "codex_effort": "high",
+    "codex_model": "gpt-6.3-astra",
+    "codex_effort": "medium",
     "codex_add_dirs": "",
     "codex_network": "0",
     # Empty: the repo's lane.codexSandbox, else workspace-write, resolved at launch (resolve_codex_sandbox).
@@ -2039,8 +2039,8 @@ cmd_review() {
   [ "$#" -ge 1 ] || die "review requires a name"
   local name="$1"
   shift
-  local model="gpt-6.2-astra"
-  local effort="high"
+  local model="gpt-6.3-astra"
+  local effort="medium"
   local focus=""
   local out="$LANE_HOME/$name.review.md"
   local bg="false"

@@ -4,29 +4,11 @@ Project-agnostic. Applies to ANY one-off LLM call or subagent config: extraction
 classification, judging, a quick agentic task. Measured 2026-06-16; contract-tested by
 `../tests/test_cli_contracts.py` (run after a CLI update).
 
-## The cost trap: reasoning tokens BILL AS OUTPUT
-Thinking models (Gemini, GPT, Opus, Grok, DeepSeek) emit reasoning tokens that
-**count as output tokens on the bill** — and gemini-flash "thinks" even at
-`reasoning_effort=null` (~4–5K reasoning/call ≈ 45% of output). **Any cost estimate that
-sums only `completion_tokens` is ~40× low** (a real probe reported $1.16 for a run that
-tracked ~$40–78). Always count `completion + reasoning`. And: **`-e low` is usually
-cheaper AND better for structured work** — measured gemini-flash `-e low` beat default
-thinking on quality (1.17×), cost (4×), and speed (4×); default over-reasoning *hurt*.
-Set `-e low` for extraction/classification; reserve high effort for open synthesis.
+## Measuring cost per task
 
-## Don't rebuild usage capture — llmx already logs it (incl. reasoning tokens + caller)
-Before writing any per-call cost/usage dispatcher, know this exists: `llmx/usage_log.py`
-records every **API-transport** call to `~/.claude/llmx-usage.jsonl` — prompt / completion /
-**reasoning** / cached tokens **+ the caller** (which script/skill invoked it = cost attribution
-per memo/job, for free). `python ~/Projects/llmx/scripts/usage_summary.py --by caller` rolls it
-up to estimated **$** (a PRICING table; `out = completion + reasoning`, so reasoning is billed
-correctly). So "cost per X" needs **no new dispatcher** — read the log. Two real caveats, both
-fix-in-place not fork: (1) **CLI / subscription transports (codex-cli, claude-cli, cursor) log
-NULL tokens** — those CLIs don't return a usage object, so only API transports (gemini paid API,
-openai-api direct) are metered; a subscription run shows calls with empty token fields. (2) the
-PRICING table is a **hardcoded constant that goes stale** (shows `+?` for unpriced models) — update
-it in `usage_summary.py`, don't build a parallel pricer. A bespoke OpenAI-only dispatcher would
-miss gemini/claude AND duplicate the capture llmx already does AND lose the caller attribution.
+Use `llmx usage` and `~/.claude/llmx-usage.jsonl`. Codex subscription calls can report input, cached input, output and reasoning from the rollout. Missing usage is unknown. The subscription has no per-call API bill.
+
+For API estimates use `llmx.usage_report.output_tokens` and `est_cost`. GPT output includes reasoning. Adding reasoning again overstates cost. For other providers use the recorded `completion_includes_reasoning` contract. Cached input is part of total input. Compare the same tasks and record failures and retries.
 
 ## One-offs want a RAW MESSAGES call, NOT an agent
 An *agent* CLI (codex exec, claude/cursor default mode) carries a large harness system
@@ -54,7 +36,7 @@ Reach for an agent only when the task genuinely needs tools/multi-step.
 
 ## Subscription routing gotchas (llmx)
 - Verify the billing route with `llmx chat --dry-run --subscription -m <requested-model> "<task>"`; expect the intended subscription CLI transport before a live call. The earlier silent-fallback report is retained in [dispatch history](codex-dispatch-history.md), not treated as the current contract.
-- `composer-2.5` / `composer-2.5-fast` were **retired 2026-10-07**; llmx refuses them with exit 2 and names the successor, `gpt-6.2-astra` at low effort (`llmx chat --subscription -m gpt-6.2-astra -e low`).
+- `composer-2.5` / `composer-2.5-fast` were **retired 2026-10-07**; llmx refuses them with exit 2 and names the successor, `gpt-6.3-astra` at low effort (`llmx chat --subscription -m gpt-6.3-astra -e low`).
 - **gemini has NO sub route** (free CLI retired 2026-05-31) — always paid API (cheap with `-e low`/`--flex`).
 - **Subsidy map:** ChatGPT (codex) + Claude (OAuth) subs are *subsidized* (~$0 marginal). **Cursor's pool is METERED** at each model's rate — "sub" but not free.
 

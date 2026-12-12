@@ -1,7 +1,43 @@
 # Frontier Model Benchmarks
 
-**Last updated:** 2026-11-18
-**Active scope:** Claude Opus 5.5 (primary since 2026-09-22), Fable 5.2 (replaced 5.1 on 2026-11-10; 5.1 columns stay as vendor baselines), Claude Opus 5 (exact-ID lanes), GPT-6.2 Astra and Sol, Grok 4.7 (vendor launch table in [grok-4-7.md](models/grok-4-7.md)). Retired models' tables were removed 2026-09-25; git history keeps them. Comparisons to retired models remain only where a vendor used them as a baseline for a current model.
+**Last updated:** 2026-12-11
+**Active scope:** Claude Opus 5.5 (primary since 2026-09-22), Fable 5.2 (replaced 5.1 on 2026-11-10; 5.1 columns stay as vendor baselines), Claude Opus 5 (exact-ID lanes), GPT-6.3 Astra and GPT-6.2 Sol, Grok 4.7 (vendor launch table in [grok-4-7.md](models/grok-4-7.md)). Retired models' tables were removed 2026-09-25; git history keeps them. Comparisons to retired models remain only where a vendor used them as a baseline for a current model.
+
+## GPT-6.3 Astra and GPT-6.2 Sol (2026-12-11)
+
+[Artificial Analysis](https://artificialanalysis.ai/providers/openai/) reports the following Intelligence Index scores and averages for Standard service. These are independent aggregate results. Specific tasks can rank differently.
+
+| Model | Effort | Index | USD/task | Minutes/task |
+|---|---|---:|---:|---:|
+| Sol 6.2 | low | 41 | 0.18 | 1.8 |
+| Astra 6.3 | low | 43 | 0.39 | 0.9 |
+| Sol 6.2 | medium | 52 | 0.41 | 4.1 |
+| Sol 6.2 | high | 55 | 0.56 | 6.3 |
+| Astra 6.3 | medium | 57 | 1.01 | 2.2 |
+| Sol 6.2 | max | 57 | 1.01 | 12.4 |
+| Astra 6.3 | high | 61 | 1.95 | 4.0 |
+
+Astra low is fast. Sol medium buys nine more index points at nearly the same cost. Astra medium matches Sol max on rounded score and cost in about one sixth of the time. Use Astra medium for coding agents and full reviews. Use low for bounded work where a cheap check catches errors.
+
+### Local subscription checks
+
+Two low-effort runs of Spaced's `scripts/eval-judge.ts`, one per model, used the same 22 real card edits and 42 synthetic cases in batches of 40 and 24. Both scored 64/64 with zero false approvals and no missing verdicts. Ten other synthetic edits stayed outside the judge.
+
+| Model | Input | Cached subset | Output | Wall seconds | Uncached API equivalent |
+|---|---:|---:|---:|---:|---:|
+| Astra 6.3 | 37,436 | 0 | 773 | 28.7 | $0.3304 |
+| Sol 6.2 | 41,313 | 11,520 | 823 | 25.1 | $0.0909 |
+
+On five short `llmx chat --subscription --lean` tasks (deduplication, validation, code equivalence, tiered pricing and scheduling), all four settings passed once. Each saw 22,945 total input tokens across five calls. Output totals include reasoning once.
+
+| Model | Effort | Output | Reasoning subset | Uncached API equivalent per task |
+|---|---|---:|---:|---:|
+| Astra 6.3 | low | 199 | 83 | $0.0383 |
+| Astra 6.3 | medium | 329 | 211 | $0.0393 |
+| Sol 6.2 | low | 234 | 122 | $0.0096 |
+| Sol 6.2 | high | 330 | 214 | $0.0098 |
+
+[Standard API prices](https://developers.openai.com/api/docs/pricing) applied to Codex token counts with cache discounts removed make the input comparison consistent. CLI context contributes to input. These runs incurred no metered charges. A direct API request may use a different prompt and cache mix. The small checks cannot establish equivalence on repository work.
 
 ## GPT-6.2 Astra and Sol launch (2026-11-17)
 

@@ -1,6 +1,6 @@
 ---
 name: model-guide
-description: "Choose model and effort: cheapest frontier model that passes the verifier, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.5, GPT-6.2 Sol/Astra, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI, SubQ Savant/Snap). Flags: /llmx-guide."
+description: "Choose model and effort: cheapest frontier model that passes the verifier, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.5, GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI, SubQ Savant/Snap). Flags: /llmx-guide."
 user-invocable: true
 argument-hint: '[task description or model name]'
 effort: low
@@ -23,9 +23,9 @@ Choose a model and effort from the principles below, then read the model's refer
 9. **Route classifier niches by exact id.** Opus 5.5 re-routes most cyber work to Opus 4.8 and declines dual-use biology: send that work to `claude-opus-5` by exact id.
 10. **Work the principal verifies (taste, voice, conviction) stays with the operator.** Models draft and critique; a model judge does not make taste verifiable.
 
-## Roster (Pareto frontier, 2026-11-18; why each is on the frontier: [roster.md](references/roster.md))
+## Roster (Pareto frontier, 2026-12-11; why each is on the frontier: [roster.md](references/roster.md))
 
-**Newest picks:** `gpt-6.2-sol`, `gpt-6.2-astra`, `claude-opus-5-5` (OpenAI picks updated 2026-11-18). Gemini is back on the default menu since 2026-12-01 (operator: "gemini is on the default again if needed"): `gemini-4-neon` at `xhigh` via agy subscription quota (`lane --worker agy`, `llmx -p agy`) is the pick for generative basin escape, redesigns, deletion/simplification and breakthrough research (gemini.md); pair it with an Astra `max` adversarial check before merge, and keep Astra/Opus for agentic coding and terminal work. Claude tiers `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5` (2026-11-10). Pin an older id only when an eval or a classifier niche (principle 9) requires it.
+**Newest picks:** `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-opus-5-5` (OpenAI picks updated 2026-12-11). Gemini is back on the default menu since 2026-12-01 (operator: "gemini is on the default again if needed"): `gemini-4-neon` at `xhigh` via agy subscription quota (`lane --worker agy`, `llmx -p agy`) is the pick for generative basin escape, redesigns, deletion/simplification and breakthrough research (gemini.md); pair it with an Astra `max` adversarial check before merge, and keep Astra/Opus for agentic coding and terminal work. Claude tiers `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5` (2026-11-10). Pin an older id only when an eval or a classifier niche (principle 9) requires it.
 
 | Model | Role | Transport |
 |---|---|---|
@@ -34,8 +34,8 @@ Choose a model and effort from the principles below, then read the model's refer
 | [claude-opus-5](references/models/claude-opus-5.md) | Cyber and dual-use biology work; lanes pinned to it | Subscription, exact id only |
 | [claude-sonnet-5-5](references/models/claude-sonnet-5-5.md) | Cost tier: gated coding, no-gate mechanical work, injection-heavy input | Subscription: `sonnet` alias, Agent tool, `llmx --subscription` |
 | claude-haiku-5-5 | Cheapest Claude: classification, routing, extraction, hook judges ($0.10/$0.50 under 100K prompt tokens, $0.50/$2.50 above; adaptive thinking, default `medium`) | Subscription: `haiku` alias, `llmx --subscription` |
-| [gpt-6.2-astra](references/models/gpt-6.2-astra.md) | Default GPT: headless cheap lane at `low` (incl. `/critique` & `/diff-review` scouts), Codex implementation, cross-lab adversarial auditor (`xhigh`/`max`), quantitative hillclimbing (best orchestrated by Neon over locked evals + an explicit moonshot thread) | codex-cli subscription (`llmx --subscription`, `codex exec`) |
-| [gpt-6.2-sol](references/models/gpt-6.2-sol.md) | Everyday coding (`high`), extraction and measurement with a verifier, Astra's subscription fallback (never the sole model on conceptual work: design, simplification audits, architecture, research synthesis go to Astra `xhigh` or Neon + Astra `max`), and cheap parallel `xhigh` companion audit alongside Astra with a complementary focus (contract/hold propagation, negative-branch/symmetry/coordinate invariants, OS/lifecycle edges; ~19% overlap) | Codex subscription + API |
+| [gpt-6.3-astra](references/models/gpt-6.3-astra.md) | Default GPT. Use `low` for bounded chat, extraction and scouts, `medium` for coding agents and full reviews, `high` or above for formal checks and consequential audits. | Codex subscription or API |
+| [gpt-6.2-sol](references/models/gpt-6.2-sol.md) | Metered bulk extraction at `low`, cost-sensitive reasoning with a verifier at `medium`, premise scout fallback at `high`. Keep a second reviewer for conceptual work. [Task costs](references/BENCHMARKS.md) | Codex subscription or API |
 | [grok-4.7](references/models/grok-4-7.md) | Not a reviewer since 2026-10-30 (Markus: reviews run on Astra or Opus; Cursor subscription unverified). Was: opt-in read-only repo critique axis; Grok Build headless | cursor-agent `grok-4.7-<effort>[-fast]`; `grok` CLI; xAI API unverified |
 | [gemini-4-carbon](references/models/gemini.md) | Default Gemini since 2026-11-11 (operator): the one Gemini call per critique (`arch`), never the sole reviewer; unmeasured here, Argon was a weak agentic coder | Metered API (`GEMINI_API_KEY_METERED`) |
 | [gemini-4-neon](references/models/gemini.md) | Released 2026-11-18; the critique `arch` axis and `deep_review` profile since 2026-11-25 (operator: cheaper, equal on the paired run in gemini.md). $3/$15, no December rise | Metered API (`GEMINI_API_KEY_METERED`) |
@@ -46,12 +46,12 @@ Choose a model and effort from the principles below, then read the model's refer
 
 Older / pinned only: `gemini-3.8-flash` (still llmx's default for `-p google`, vision and batch: pass `-m gemini-4-carbon`), `gemini-4-argon` (superseded by Carbon), `gemini-4-hydrogen` (fast everyday model, registered 2026-11-20, not routed), `gemini-3.1-pro-preview`, `gemini-3.5/3.1-flash-lite` (priced, not routed). llmx refuses `-p deepinfra` (retired 2026-10-26).
 
-Retired 2026-09-25 (operator: allowlists hold the Pareto frontier only): every model not in this table; git history keeps their old guidance. Retired 2026-10-07 (operator: "outdated"): composer-2.5 and composer-2.5-fast; successor gpt-6.2-astra at `low` effort, with gpt-6.2-sol at `high` when Astra's plan limit binds. Retired 2026-11-10 (dominated: successor is cheaper or same price): `claude-fable-5-1` → `claude-fable-5-2`, `claude-sonnet-5` → `claude-sonnet-5-5`, `claude-haiku-4-5` → `claude-haiku-5-5`.
+Retired 2026-09-25 (operator: allowlists hold the Pareto frontier only): every model not in this table; git history keeps their old guidance. Retired 2026-10-07 (operator: "outdated"): composer-2.5 and composer-2.5-fast; successor gpt-6.3-astra at `low` effort, with gpt-6.2-sol at `high` when Astra's plan limit binds. Retired 2026-11-10 (dominated: successor is cheaper or same price): `claude-fable-5-1` → `claude-fable-5-2`, `claude-sonnet-5` → `claude-sonnet-5-5`, `claude-haiku-4-5` → `claude-haiku-5-5`.
 
 ## Settled operator decisions
 
 - Claude runs on the subscription only; the metered API requires an explicit request.
-- Architecture, design and high-reasoning critique use Opus `max` plus GPT-6.2 Astra, with the current Astra version tracking the release. **Open:** whether Sonnet 5.5 changes that verdict is the operator's call ([details](references/models/claude-sonnet-5-5.md)).
+- Architecture, design and high-reasoning critique use Opus `max` plus GPT-6.3 Astra, with the current Astra version tracking the release. **Open:** whether Sonnet 5.5 changes that verdict is the operator's call ([details](references/models/claude-sonnet-5-5.md)).
 - Allowlists hold the Pareto frontier only (2026-09-25). llmx refuses retired ids with the successor named.
 - Gemini is an ordinary metered provider (critique-only gate lifted 2026-10-14).
 - DeepSeek runs on LithosAI only (2026-10-26); DeepInfra is retired.

@@ -1,23 +1,23 @@
 # Codex CLI dispatch
 
-Checked against installed `codex exec --help` on 2026-09-05. Use [model-guide](../../model-guide/SKILL.md) for model/effort choice and current Astra prompting. The removed `--full-auto` and `--cwd` flags are not valid invocation options.
+Checked against installed `codex exec --help` on 2026-12-11. Use [model-guide](../../model-guide/SKILL.md) for model/effort choice and current Astra prompting. The removed `--full-auto` and `--cwd` flags are not valid invocation options.
 
 ## Pick the actual work boundary
 
 ```bash
 # Analysis: read the workspace and return a report; the CLI captures final text.
-codex exec -s read-only -C /path/to/project -o findings.md 'Review the named files. Return the findings as your final message.'
+codex exec -m gpt-6.3-astra -c model_reasoning_effort=low -s read-only -C /path/to/project -o findings.md 'Review the named files. Return the findings as your final message.'
 
 # Authorized edits: confine shell writes to the selected worktree.
-codex exec -s workspace-write -C /path/to/worktree -c model_reasoning_effort=medium 'Implement the approved change and run its relevant checks.'
+codex exec -m gpt-6.3-astra -s workspace-write -C /path/to/worktree -c model_reasoning_effort=medium 'Implement the approved change and run its relevant checks.'
 
 # Existing structured-output consumer.
-codex exec -s read-only --output-schema schema.json 'Extract the requested records.'
+codex exec -m gpt-6.3-astra -c model_reasoning_effort=low -s read-only --output-schema schema.json 'Extract the requested records.'
 ```
 
 `exec` is non-interactive. `-s` chooses shell sandbox scope; it does not itself authorize spending, MCP side effects or bypassing configured approvals. Use `-C`/`--cd` for the working root. Keep user/project execpolicy rules and approval controls unless the actual task explicitly authorizes an applicable change.
 
-Omit `-m` to use the configured model; pass it only for an intended override. Astra accepts the full effort names supported by the actual runtime; do not use the old `med` abbreviation. Verify model/effort in the dispatch record when the model identity is part of an evaluation.
+Pin `-m` and `model_reasoning_effort` for headless calls. Astra accepts the full effort names supported by the actual runtime; do not use the old `med` abbreviation. Verify model/effort in the dispatch record when the model identity is part of an evaluation.
 
 ## Configuration and overhead
 

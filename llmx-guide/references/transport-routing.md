@@ -87,10 +87,10 @@ Both approaches work:
 
 ```bash
 # Using -s flag with the API transport
-llmx -p openai -m gpt-6.2-astra --timeout 600 -s "You are reviewing code. Be concrete." "Review this design"
+llmx -p openai -m gpt-6.3-astra --timeout 600 -s "You are reviewing code. Be concrete." "Review this design"
 
 # Inline system tags (equivalent prompt text)
-cat <<'EOF' | llmx chat -p openai -m gpt-6.2-astra --timeout 600
+cat <<'EOF' | llmx chat -p openai -m gpt-6.3-astra --timeout 600
 <system>
 You are reviewing code. Be concrete. Reference specific files and tradeoffs.
 </system>
@@ -111,7 +111,7 @@ Neither CLI truncates user input (verified from source code). Input goes directl
 | Gemini CLI | 1M tokens (~4MB) | ~200KB before slowdown | No — 400 error if exceeded |
 | Codex CLI | 272K-848K tokens | ~200KB+ | No — auto-compacts history |
 | API (Gemini) | 1M tokens | Full window | No |
-| API (GPT-6.2 Sol / Astra) | 1.05M tokens | Full window | No |
+| API (GPT-6.2 Sol / GPT-6.3 Astra) | 1.05M tokens | Full window | No |
 
 **Tested:** 80KB code batches via both CLIs work reliably. 200KB causes timeouts on thinking models.
 
@@ -162,7 +162,7 @@ When dispatching from an agent context:
 llmx -p google -f .claude/overviews/source-overview.md "What files handle authentication?"
 
 # Code review with inline system prompt (API by default)
-cat <<'EOF' | llmx -p openai -m gpt-6.2-astra -o review.md
+cat <<'EOF' | llmx -p openai -m gpt-6.3-astra -o review.md
 <system>You are reviewing code. Be concrete. Reference specific files.</system>
 
 $(cat src/main.py)
@@ -178,24 +178,8 @@ done
 
 `-s` also works with CLI transports because llmx folds system text into the prompt as `<system>` XML.
 
-### Codex CLI Reasoning Default
+### Codex CLI reasoning defaults
 
-`llmx -p codex-cli` inherits Codex CLI's own reasoning default. llmx does **not** pass a reasoning-effort flag to `codex exec`.
+llmx pins the model and effort independently of the interactive picker. Astra uses `low` for chat and `medium` for agents. Sol uses `medium` for chat and `high` for agents. An explicit `-e` wins. Check with `llmx chat --subscription --dry-run -m gpt-6.3-astra "test"`.
 
-Set the Codex CLI default in `~/.codex/config.toml`:
-
-```toml
-model = "gpt-6.2-astra"
-model_reasoning_effort = "xhigh"
-```
-
-One-off override:
-
-```bash
-codex exec -c 'model_reasoning_effort="xhigh"' "question"
-```
-
-Practical implication:
-
-- `llmx -p codex-cli ...` on a machine with `model_reasoning_effort = "xhigh"` uses Codex CLI at `xhigh`
-- If llmx falls back to the OpenAI API, llmx's own default is `high` unless you pass `--reasoning-effort`
+For direct launches, pin both settings as in [Codex dispatch](codex-dispatch.md).
