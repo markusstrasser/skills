@@ -1,5 +1,9 @@
 # Model Guide Changelog
 
+## 2026-12-14 — Gemini back on the agy subscription
+
+Gemini calls go through agy on the subscription (`llmx -p agy`, `lane --worker agy`). The metered API (`-p google`) needs an explicit request. The critique dispatcher already defaults to agy (`--gemini-api` opts into the API), so no code changed.
+
 ## 2026-12-11 — GPT-6.3 Astra
 
 Moved active Astra calls to 6.3. Use low for short tasks and medium for agents and full reviews. Keep GPT-6.2 Sol for cost-sensitive work. [Benchmark comparison](BENCHMARKS.md) covers independent effort tiers and local subscription checks. Historical runs keep their original IDs.
