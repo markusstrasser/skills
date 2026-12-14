@@ -44,3 +44,5 @@ Append-only incident history. Entries describe the observed run and may be stale
 - **[2026-10-14] RESOLVED Marker Gemini cleanup ran with a dead key:** every October marker-modal parse logged API_KEY_INVALID and kept Marker's non-LLM text under a `gemini-3_8-flash` parser id. The Modal secret was renewed after the operator lifted the Gemini critique-only policy; the affected parses were re-parsed.
 
 - **[2026-11-02] [2026-11-02] mcp__research__fetch_paper on doi 10.1093/brain/awz372 (Brain 2020, NOTCH2NLC ETM6) hung 8+ min with no answer and no timeout (genomics lane eh-pstop-science, call 15:30:01 KST); the lane was stopped by hand. fetch_paper needs a per-call wall-clock bound that fails loud with the sources tried; until then bound the read with scite read_fulltext as the fallback.**
+
+- **[2026-12-14] Frontiers article URLs triggered a false rejection in verify_citations.py. DOI_RE included the trailing /full route in the identifier. The DOI on the publisher page matched PubMed and resolved through doi.org. Citing the canonical DOI URL resolved one of one papers on rerun.**
