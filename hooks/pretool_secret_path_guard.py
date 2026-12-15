@@ -62,15 +62,15 @@ PROTECTED_PATHS: tuple[str, ...] = SECRET_PATHS + HOLDOUT_PATHS
 
 # A glob metacharacter directly in the `.config` child segment: `.config/sec*`, `.config/*`,
 # `.config/s?crets`, `.config/[s]ecrets`. `.config/gh/*` does NOT match (child is `gh`).
-_CONFIG_CHILD_GLOB = re.compile(r"\.config/[A-Za-z0-9_.-]*[*?\[]")
+_CONFIG_CHILD_GLOB = re.compile(r"\.config/[A-Za-z0-9_.-]*[*?\[]", re.IGNORECASE)
 
 # A glob targeting the `.modal*` dotfile (`~/.modal*`, `.modal.to*`), never matching `modal` CLI.
-_MODAL_DOTFILE_GLOB = re.compile(r"(?<![\w.-])\.modal[A-Za-z0-9_.-]*[*?\[]")
+_MODAL_DOTFILE_GLOB = re.compile(r"(?<![\w.-])\.modal[A-Za-z0-9_.-]*[*?\[]", re.IGNORECASE)
 
 # One-hop indirection: `.config` is named and `secrets/` is later used as a directory
 # (`cd ~/.config && cat secrets/x`). `rg secrets scripts/` has no `secrets/`; a repo's
 # `docs/secrets/` has no `.config`; only both together is refused.
-_INDIRECT_SECRETS_DIR = re.compile(r"(?<![\w.-])secrets/")
+_INDIRECT_SECRETS_DIR = re.compile(r"(?<![\w.-])secrets/", re.IGNORECASE)
 
 
 def offending_secret_path(text: str) -> str | None:
@@ -78,8 +78,9 @@ def offending_secret_path(text: str) -> str | None:
     if not text:
         return None
     text = strip_quoted_heredocs(text)
+    lower = text.lower()
     for token in PROTECTED_PATHS:
-        if token in text:
+        if token.lower() in lower:
             return token
     match = _CONFIG_CHILD_GLOB.search(text)
     if match:
@@ -87,7 +88,7 @@ def offending_secret_path(text: str) -> str | None:
     match = _MODAL_DOTFILE_GLOB.search(text)
     if match:
         return match.group(0)
-    if ".config" in text and _INDIRECT_SECRETS_DIR.search(text):
+    if ".config" in lower and _INDIRECT_SECRETS_DIR.search(text):
         return "secrets/"
     return None
 

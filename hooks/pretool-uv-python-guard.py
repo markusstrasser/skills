@@ -355,6 +355,52 @@ def _parse_uvx_command(
     return has_with, None
 
 
+def _has_ancestor_pyproject(start: Path | None) -> bool:
+    """True when `start` or an ancestor directory (up to $HOME) holds a `pyproject.toml`."""
+    if start is None:
+        return True  # unknown cwd: preserve conservative rewrite behavior
+    try:
+        cur = start.resolve()
+        home = Path.home().resolve()
+    except OSError:
+        return True
+    for directory in (cur, *cur.parents):
+        if (directory / "pyproject.toml").is_file():
+            return True
+        if directory == home:
+            break
+    return False
+
+
+def _script_target_subproject(
+    tokens: list[tuple[int, int, str]],
+    head_idx: int,
+    cwd: Path | None,
+) -> Path | None:
+    """If bare python runs a `.py` path inside a subdir with `pyproject.toml`, return its parent."""
+    if cwd is None:
+        return None
+    for _, _, raw in tokens[head_idx + 1 :]:
+        tok = _unquote(raw)
+        if not tok or tok == "--":
+            continue
+        if tok.startswith("-"):
+            if tok in ("-c", "-m"):
+                return None
+            continue
+        if tok.endswith(".py") and "$" not in tok:
+            p = Path(os.path.expanduser(tok))
+            resolved = p if p.is_absolute() else (cwd / p)
+            try:
+                parent = resolved.resolve().parent
+            except OSError:
+                return None
+            if _has_ancestor_pyproject(parent):
+                return parent
+        return None
+    return None
+
+
 def _subproject_for_pythonpath(
     pythonpath: str,
     cwd: Path | None,
@@ -362,7 +408,7 @@ def _subproject_for_pythonpath(
     """When `cwd` lacks `pyproject.toml`, check if a `PYTHONPATH` entry names a uv subproject."""
     if not pythonpath or cwd is None:
         return None
-    if (cwd / "pyproject.toml").is_file():
+    if _has_ancestor_pyproject(cwd):
         return None
     for entry in pythonpath.split(":"):
         entry = entry.strip()
@@ -455,7 +501,15 @@ def _scan_command(
         if head in _BARE_PY_NAMES and _is_invocation_tokens(tokens, head_idx):
             pp = seg_env.get("PYTHONPATH") or exported_pythonpath
             subproj = _subproject_for_pythonpath(pp, cur_cwd)
-            prefix = f"uv run --project {shlex.quote(subproj)} " if subproj else "uv run "
+            seg_text = cmd[seg_start:seg_end]
+            needs_emb_chain = "emb" in seg_text or "blindspot_miner" in seg_text
+            if not subproj and not needs_emb_chain and cur_cwd is not None and not _has_ancestor_pyproject(cur_cwd):
+                script_parent = _script_target_subproject(tokens, head_idx, cur_cwd)
+                if script_parent is None:
+                    continue
+                prefix = f"uv run --project {shlex.quote(str(script_parent))} "
+            else:
+                prefix = f"uv run --project {shlex.quote(subproj)} " if subproj else "uv run "
             replacements.append((head_start, head_end, f"{prefix}{head_raw}"))
             continue
 

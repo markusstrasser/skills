@@ -26,7 +26,7 @@ Two modes:
 3. **Diagnostic self-controls:** Every new metric/eval requires a **positive control** (native engine signal end-to-end), **negative control** (inactive head/masked support gives exact `0` contrib and finite `0` grad, never `0 * inf = NaN`), and **trivial comparator** (dumb baseline).
 4. **Cadence & budget forecast on tick 1:** Log real optimizer steps (`actor_steps`, `critic_steps`, `rollouts_done`) and project full-run counts on step 1.
 5. **Capacity, routing & utilization gate (day 1):** Log encoder/memory/critic param shares, hardware roofline utilization, per-group grad/attention norms, and live stream stomp share before tuning knobs.
-6. **Cross-Vertical Confounder Sweep (7 verticals):** Before attributing a result to an algo/arch/HP or entering a graveyard kill, audit **Data × Compute × Eval × Affordance × Representation × Infra × Epistemics/Graveyard** via `ml-ladder/scripts/preflight_check.py --check-data-confounders <audit.json> --require-complete` and `just -f ~/Projects/agent-infra/justfile confounder-sweep`, tagging `regime_validity`: `MECHANISTIC | REGIME_BOUND | VOID_CONFOUNDED`.
+6. **Cross-Vertical Confounder Sweep (7 verticals):** Before attributing a result to an algo/arch/HP or entering a graveyard kill, audit **Data × Compute × Eval × Affordance × Representation × Infra × Epistemics/Graveyard** via `ml-ladder/scripts/preflight_check.py --check-data-confounders <audit.json> --require-complete` (and `arena`'s `bots/arena_bots/diag/confounder_check.py` for Arena ML runs), tagging `regime_validity`: `MECHANISTIC | REGIME_BOUND | VOID_CONFOUNDED`.
 7. **Hermetic standalone check:** Run standalone artifacts with `HOME=$(mktemp -d)` and caches disabled so warm `~/.cache` paths cannot mask missing deps.
 
 ### 2. Five-Stage Anti-Local-Optimum Escalation Ladder
@@ -68,14 +68,6 @@ Ask honestly across this session's concrete evidence (not speculation):
 
 1. **Sync durable truth:** Update only the owning docs whose behavior changed this session (`CLAUDE.md`, `<repo>/.claude/mission-state.md` Graveyard/Next Priorities, `improvement-log.md`, or topic memory file + one `MEMORY.md` pointer line). Delete stale statements rather than appending contradictions.
 2. **Hygiene & checkpoint:** Check `git status` for stranded uncommitted edits; update your session-stamped checkpoint if work continues, or delete ONLY your own session checkpoint if all tasks finished.
-
-### 3. Tier-1 Close Digest Verify & Ack (when present) <- Procedural
-
-If a Tier-1 close digest exists (or was nudged at `SessionStart`), run the cross-harness verify-and-ack flow (full CLI, `operator_dx_reflex` schema, hindsight queue, and backpressure gate in `references/close-digest-mechanics.md`):
-
-1. **Load digest:** `uv run --project ~/Projects/agent-infra python3 ~/Projects/agent-infra/scripts/reflect_session_close.py --latest-digest "${CLAUDE_SESSION_ID:-}"` (if exit 1, run `--drain` once and retry; still none → skip Step 3). Never ack blindly from shared `.claude/current-session-id` when peers are active.
-2. **Verify one load-bearing claim:** Re-run or inspect primary receipts/tests for `verify_hint` (never trust proxy narrations).
-3. **Record at most ONE structural capture + `--ack <SESSION_ID>`** (append `--hindsight` only for real `DERIVABLE` / `NON-DERIVABLE` judgments).
 
 ### Vetoes
 

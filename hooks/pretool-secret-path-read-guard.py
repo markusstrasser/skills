@@ -19,7 +19,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pretool_secret_path_guard import offending_secret_path, reason  # noqa: E402
 
-_PATH_KEYS = ("file_path", "path", "pattern", "glob", "notebook_path")
+_PATH_KEYS_BY_TOOL = {
+    "Read": ("file_path", "path", "notebook_path"),
+    "read_file": ("file_path", "path", "notebook_path"),
+    # Grep's `pattern` is a content regex (not a file path), so searching CLAUDE.md
+    # for the word "step6-judge" must not false-block; `path` and `glob` are file paths.
+    "Grep": ("file_path", "path", "glob", "notebook_path"),
+    "Glob": ("path", "pattern", "glob"),
+}
+_DEFAULT_PATH_KEYS = ("file_path", "path", "glob", "notebook_path")
 
 
 def main() -> int:
@@ -31,7 +39,8 @@ def main() -> int:
     tool_input = envelope.get("tool_input") or {}
     if not isinstance(tool_input, dict):
         return 0
-    text = "\n".join(str(tool_input.get(key) or "") for key in _PATH_KEYS)
+    keys = _PATH_KEYS_BY_TOOL.get(tool, _DEFAULT_PATH_KEYS)
+    text = "\n".join(str(tool_input.get(key) or "") for key in keys)
     token = offending_secret_path(text)
     if token is None:
         return 0

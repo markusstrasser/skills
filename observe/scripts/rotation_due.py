@@ -27,7 +27,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-LEDGER = Path.home() / "Projects" / "agent-infra" / "maintenance-actions.jsonl"
+LEDGER = Path.home() / ".claude" / "maintenance-actions.jsonl"
 
 # task-key -> (cadence_days, how)  — the table of record for rotation cadence.
 ROTATION: dict[str, tuple[int, str]] = {

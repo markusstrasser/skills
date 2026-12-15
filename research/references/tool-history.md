@@ -236,3 +236,9 @@ Gotchas moved here from `~/.claude/rules/research-tool-gotchas.md`, for a return
 
 - **Perplexity needs specific trial names for clinical data** — broad queries lack exact numbers. Two rounds: broad first, then narrow with exact trial/journal names.
 - **Perplexity batch ceiling: N ≤ 10 safe; N ≥ 25 risky** (rubber-stamps user-supplied numerical specifics at scale).
+
+## Additional third-party gotchas moved from `~/.claude/rules/research-tool-gotchas.md` (2026-12-15)
+
+- **PubMed via S2 — allele-specific queries fail:** S2 keyword matching is noisy for pharmacogenomics allele names (e.g. `CYP3A4*22`). Use Exa for PGx queries.
+- **Heavy JS docs (Mintlify/Next.js) resist scraping MCPs:** `curl | perl | rg` is more reliable than `WebFetch` for these sites.
+- **Researcher subagent turn cap:** `maxTurns: 40` is defined in `~/.claude/agents/researcher.md`; give bounded questions so checkpoints land before the cap.

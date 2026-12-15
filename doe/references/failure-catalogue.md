@@ -405,4 +405,4 @@ teacher ceilings, heavy zero-variance stomp streams, starved/unreachable feature
 uncontrolled weak-prior anchors, single-cutoff kills of capacity-coupled/high-variance levers, and
 missing `regime_validity` tags (default thresholds in `data_audit_lib.py` are initial operational
 screens calibrated from this incident, not universal laws). Mitigated by `doe/SKILL.md` §4c,
-`ml-ladder/SKILL.md` §1.0, `rsi/SKILL.md` §1.6, and `agent-infra/scripts/confounder_sweep.py`.
+`ml-ladder/SKILL.md` §1.0, `rsi/SKILL.md` §1.6, and `arena/bots/arena_bots/diag/confounder_check.py`.

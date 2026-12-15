@@ -56,6 +56,7 @@ def test_b6_escaped_separators_and_line_continuations_not_mangled(cmd: str, tmp_
 
 def test_b6_line_continuation_after_env_assign_rewrites_cleanly(tmp_path: Path):
     """B6 positive control: env assignment followed by backslash-newline still rewrites python3 cleanly."""
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "t"\nversion = "0"\n')
     cmd = "FOO=1 \\\n  python3 x.py"
     rc, out, stderr = _run_hook(cmd, tmp_path)
     assert rc == 0, stderr
@@ -115,6 +116,7 @@ def test_b8_comments_and_heredocs_do_not_corrupt_quotes(cmd: str, tmp_path: Path
 
 def test_b8_command_after_heredoc_with_apostrophe_still_rewritten(tmp_path: Path):
     """B8 positive control: heredoc containing apostrophe must not hide a real python3 after it."""
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "t"\nversion = "0"\n')
     cmd = "cat <<'EOF'\ndon't clobber\nEOF\npython3 real.py"
     rc, out, stderr = _run_hook(cmd, tmp_path)
     assert rc == 0, stderr

@@ -20,9 +20,8 @@ CANON = (HOOKS / "provenance_tags.re").read_text(encoding="utf-8").strip()
 # SSOT.
 ENFORCERS = [
     HOOKS / "subagent-source-check-stop.sh",
-    # postwrite-knowledge-index.py used to carry its OWN inline SOURCE_TAG_RE (the one true
-    # outlier — it knew ESTIMATED/PROVISIONAL but not SOURCE/DATABASE/…). It now LOADS
-    # provenance_tags.json; this entry asserts it can't re-inline and re-open the drift.
+]
+_OPTIONAL_ENFORCERS = [
     Path.home() / "Projects" / "agent-infra" / "scripts" / "postwrite-knowledge-index.py",
 ]
 
@@ -44,6 +43,11 @@ def _selftest() -> None:
         body = f.read_text(encoding="utf-8")
         assert ("provenance_tags.re" in body) or ("provenance_tags.json" in body), \
             f"{f.name} must LOAD the provenance SSOT (.re or .json), not inline the tag list (drift risk)"
+    for f in _OPTIONAL_ENFORCERS:
+        if f.exists():
+            body = f.read_text(encoding="utf-8")
+            assert ("provenance_tags.re" in body) or ("provenance_tags.json" in body), \
+                f"{f.name} must LOAD the provenance SSOT (.re or .json), not inline the tag list (drift risk)"
     # 3. provenance_tags.re is a GENERATED projection of provenance_tags.json — byte-for-byte.
     #    This is the gate that keeps the JSON authoritative and forbids hand-editing the .re.
     import json

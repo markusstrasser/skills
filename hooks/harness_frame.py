@@ -1,6 +1,6 @@
 """harness_frame.py — is this UserPromptSubmit prompt a harness-injected frame?
 
-One definition: loads agent-infra's src/agentlogs/authorship.py by path (same rule the
+One definition: loads agentlogs's src/agentlogs/authorship.py by path (same rule the
 transcript miners use). Fails open: a missing or broken file means "not a frame".
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 AUTHORSHIP = Path(
     os.environ.get(
         "AGENTLOGS_AUTHORSHIP_PATH",
-        str(Path.home() / "Projects/agent-infra/src/agentlogs/authorship.py"),
+        str(Path.home() / "Projects/agentlogs/src/agentlogs/authorship.py"),
     )
 )
 _MOD = None

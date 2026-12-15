@@ -86,6 +86,13 @@ def test_no_wired_hook_reads_the_variables_claude_code_never_sets():
         "pretool-skill-log.sh", "posttool-skill-log.sh",  # read CLAUDE_CODE_SESSION_ID first
         "pretool-companion-remind.sh",  # un-wired oracle
         "pretool-bash-dispatch.py",  # falls back to the PID, which is the scope it wants
+        "agy_hook_shim.py",  # agy wrapper; sets CLAUDE_SESSION_ID for child hook compat
+        "agy-session-bridge.py",  # agy bridge; reads payload session_id first
+        "pretool-circuit-breaker.py",  # multi-harness (claude/agy); reads payload session_id first
+        "session-state-refresh.py",  # CLI + hook; reads payload session_id before env fallback
+        "codex_hook_compat.py",  # Codex hook compatibility test runner (not a wired Claude hook)
+        "hooks_smoke.py",  # hook smoke test harness (sets CLAUDE_SESSION_ID in synthetic env)
+        "transcript-telemetry-alarm.py",  # Stop hook; reads payload session_id first
     }
     offenders = []
     for path in sorted(HOOKS_DIR.glob("*")):

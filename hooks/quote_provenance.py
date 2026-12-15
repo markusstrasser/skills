@@ -6,8 +6,8 @@ prompt or SendMessage body attributes to the user in quotation marks and looks
 for it in what the user actually wrote this session. Unmatched quotes produce
 an advisory note; nothing is blocked.
 
-User-authored text comes from agent-infra's single definition
-(scripts/common/transcript_text.py), loaded by path; compaction summaries also
+User-authored text comes from the single definition in
+skills/hooks/transcript_text.py, loaded by path; compaction summaries also
 count, since they carry the user's pre-compaction messages. A quote whose line
 cites a source (file, session id, date, memory) is taken as sourced elsewhere.
 """
@@ -24,8 +24,7 @@ import json
 import re
 from pathlib import Path
 
-# Sibling checkout (~/Projects/skills/hooks → ~/Projects/agent-infra), not $HOME: hermetic tests swap HOME.
-TRANSCRIPT_TEXT = Path(__file__).resolve().parents[2] / "agent-infra/scripts/common/transcript_text.py"
+TRANSCRIPT_TEXT = Path(__file__).resolve().parent / "transcript_text.py"
 
 _WHO = r"(?:the\s+)?(?:user|operator|markus|human|principal)"
 _VERB = (

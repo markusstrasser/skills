@@ -5,7 +5,7 @@ description: "Use when: Modal launch/deploy/run/debug, `from modal import`, pre-
 
 # Modal jobs
 
-Single-machine CPU or T4/L4 GPU jobs on public data that need no pinned container image should run on prepaid Colab units first: read `~/Projects/agent-infra/docs/colab-compute.md` before launching on Modal.
+Single-machine CPU or T4/L4 GPU jobs on public data that need no pinned container image should run on prepaid Colab units first: read [colab-compute.md](references/colab-compute.md) before launching on Modal.
 
 ## Version baseline · 2026-12-08
 

@@ -26,7 +26,7 @@ Review the changed files, validate findings against actual source code, and impl
 ## Step 1: Determine Target
 
 ```bash
-SCOUT="$HOME/Projects/agent-infra/scripts/code-review-scout.py"
+SCOUT="$HOME/Projects/skills/diff-review/scripts/code-review-scout.py"
 ```
 
 Parse `$ARGUMENTS` as a git ref range or explicit files, plus an optional depth preset
@@ -42,7 +42,7 @@ or `--module` when the changed files fill one directory. Select the depth preset
 concrete risk.
 
 ```bash
-cd ~/Projects/agent-infra && uv run python3 "$SCOUT" <repo path> \
+python3 "$SCOUT" <repo path> \
   --file <changed file 1> --file <changed file 2> --focus $FOCUS --provider openai --workers 2
 ```
 
@@ -65,7 +65,7 @@ If the scout finds zero new findings, report that and stop. Don't fabricate work
 ## Step 3: Read Findings
 
 ```bash
-FINDINGS="$HOME/Projects/agent-infra/artifacts/code-review/$PROJECT/$(date +%Y-%m-%d).jsonl"
+FINDINGS="$HOME/.cache/code-review/$PROJECT/$(date +%Y-%m-%d).jsonl"
 ```
 
 Read the JSONL file. Count findings by severity:

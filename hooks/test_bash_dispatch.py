@@ -119,6 +119,7 @@ def sandbox(tmp_path):
     (home / ".claude").mkdir(parents=True)
     cwd = tmp_path / "work"
     cwd.mkdir()
+    (cwd / "pyproject.toml").write_text('[project]\nname = "work"\nversion = "0.1.0"\n')
     env = dict(os.environ)
     env["HOME"] = str(home)
     env.pop("HOOK_TRIGGER_LOG", None)  # conftest's redirect; an isolated HOME has its own log
@@ -449,12 +450,12 @@ def test_shell_command_index_skips_command_query_modes(option):
 
 def test_backgrounded_python_skips_pyunbuffered_inject_after_env_layer_collapse(sandbox):
     """pyunbuffered-inject retired 2026-12-06: agent-zsh-safe.sh exports PYTHONUNBUFFERED=1."""
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "cd /tmp && python3 script.py", "run_in_background": True}}
+    envelope = {"tool_name": "Bash", "tool_input": {"command": "cd . && python3 script.py", "run_in_background": True}}
     oracle, disp = _both(envelope, sandbox)
     assert oracle["exit_code"] == 0
     assert disp["exit_code"] == 0
     assert "PYTHONUNBUFFERED=1" not in disp["final_command"]
-    assert oracle["final_command"] == disp["final_command"] == "cd /tmp && uv run python3 script.py"
+    assert oracle["final_command"] == disp["final_command"] == "cd . && uv run python3 script.py"
 
 
 def test_bare_python_rewrites_to_uv_run_both(sandbox):
@@ -2174,8 +2175,8 @@ def _extract_rewritten_cmd(proc: subprocess.CompletedProcess) -> str:
 
 def test_uv_python_guard_standalone_auto_mode_exits_2_with_exact_rewrite(sandbox):
     """I79: standalone uv-python-guard must exit 2 (never updatedInput) in auto mode."""
-    cmd = "cd /tmp && python3 -c 'import sys'"
-    want = "cd /tmp && uv run python3 -c 'import sys'"
+    cmd = "cd . && python3 -c 'import sys'"
+    want = "cd . && uv run python3 -c 'import sys'"
     proc = _run_hook_raw(UV_PYTHON_GUARD, _auto_bash(cmd, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
     extracted = _extract_rewritten_cmd(proc)
     assert extracted == want, repr(extracted)
@@ -2413,3 +2414,59 @@ def test_uv_python_guard_agy_resource_guard_newline_env_and_bash_c(sandbox, tmp_
     )
     assert disp_np["exit_code"] == 0
     assert disp_np["final_command"] == "PYTHONPATH=bots uv run --no-project python3 analyze.py"
+
+
+def test_harness_arg_skips_worktree_cd_guard_on_agy_and_codex(sandbox, tmp_path):
+    """Explicit --harness agy|codex skips worktree-cd-guard while claude default still wraps."""
+    cmd = "cd /Users/alien/Projects/arena/.claude/worktrees/wt1 && git status"
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": sandbox["cwd"]})
+
+    # Claude (default): wraps in subshell
+    p_claude = subprocess.run(
+        [sys.executable, str(DISPATCHER)],
+        input=payload,
+        text=True,
+        capture_output=True,
+        env=sandbox["env"],
+        cwd=sandbox["cwd"],
+    )
+    assert p_claude.returncode == 0
+    assert "updatedInput" in p_claude.stdout
+
+    # agy & codex: skipped via explicit --harness arg (cannot leak via env)
+    for harness in ("agy", "codex"):
+        p_h = subprocess.run(
+            [sys.executable, str(DISPATCHER), "--harness", harness],
+            input=payload,
+            text=True,
+            capture_output=True,
+            env=sandbox["env"],
+            cwd=sandbox["cwd"],
+        )
+        assert p_h.returncode == 0, (harness, p_h.stderr)
+        assert "updatedInput" not in p_h.stdout, (harness, p_h.stdout)
+
+
+def test_uv_python_guard_parent_walk_skips_non_pyproject_dirs(sandbox, tmp_path):
+    """Bare python3 passes outside any pyproject.toml tree, and still rewrites inside subdirs."""
+    plain = tmp_path / "plain_dir"
+    plain.mkdir()
+    d_plain = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": "python3 -c 'import json; print(1)'"}, "cwd": str(plain)},
+        dict(sandbox["env"]),
+        str(plain),
+    )
+    assert d_plain["exit_code"] == 0
+    assert d_plain["final_command"] == "python3 -c 'import json; print(1)'"
+
+    proj = tmp_path / "py_proj"
+    sub = proj / "scripts"
+    sub.mkdir(parents=True)
+    (proj / "pyproject.toml").write_text("[project]\nname='p'\nversion='0.1.0'\n")
+    d_sub = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": "python3 foo.py"}, "cwd": str(sub)},
+        dict(sandbox["env"]),
+        str(sub),
+    )
+    assert d_sub["exit_code"] == 0
+    assert d_sub["final_command"] == "uv run python3 foo.py"

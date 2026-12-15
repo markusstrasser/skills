@@ -15,7 +15,7 @@ import pytest
 HOOKS_DIR = Path(__file__).resolve().parent
 HOOK = HOOKS_DIR / "pretool-secret-output-guard.py"
 DISPATCHER = HOOKS_DIR / "pretool-bash-dispatch.py"
-CODEX_SHIM = Path("/Users/alien/Projects/agent-infra/scripts/codex_hook_shim.py")
+CODEX_SHIM = HOOKS_DIR / "codex_hook_shim.py"
 INCIDENT_COMMAND = "/opt/homebrew/bin/b2 version && /opt/homebrew/bin/b2 account get"
 
 

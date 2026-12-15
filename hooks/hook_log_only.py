@@ -85,7 +85,7 @@ def _hook_dirs() -> list[Path]:
     env = os.environ.get("HOOK_LOG_ONLY_DIRS")
     if env:
         return [Path(d) for d in env.split(os.pathsep) if d]
-    return [HERE, Path.home() / "Projects" / "agent-infra" / "scripts" / "hooks"]
+    return [HERE]
 
 
 def _manifest_names() -> set[str]:

@@ -259,9 +259,29 @@ def test_read_twin_passes_ordinary_reads(tmp_path):
         {"tool_name": "Read", "tool_input": {"file_path": "/Users/alien/.config/gh/hosts.yml"}},
         {"tool_name": "Read", "tool_input": {"file_path": "/Users/alien/Projects/skills/modal/SKILL.md"}},
         {"tool_name": "Read", "tool_input": {"file_path": "/Users/alien/.claude/CLAUDE.md"}},
+        {
+            "tool_name": "Grep",
+            "tool_input": {
+                "pattern": "step6-judge",
+                "path": "/Users/alien/Projects/genome-engine/CLAUDE.md",
+            },
+        },
     ):
         proc = _run(READ_GUARD, envelope, tmp_path)
         assert proc.returncode == 0, (envelope, proc.stderr)
+
+
+def test_case_insensitive_apfs_protection(tmp_path):
+    assert offending_secret_path("cat ~/.MODAL.TOML") == ".modal.toml"
+    assert offending_secret_path("cat /tmp/judge.md") == "JUDGE.md"
+    assert offending_secret_path("ls /tmp/STEP6-JUDGE/foo") == "step6-judge"
+    proc = _run(
+        READ_GUARD,
+        {"tool_name": "Read", "tool_input": {"file_path": "/Users/alien/.MODAL.TOML"}},
+        tmp_path,
+    )
+    assert proc.returncode == 2, proc.stderr
+    assert "protected secret store" in proc.stderr
 
 
 def test_read_twin_fails_open_on_malformed_input(tmp_path):

@@ -46,6 +46,6 @@ free_gib=$((free_kib / 1048576))
   echo "DISK LOW: $free_gib GiB free on the volume holding $path, under the $min GiB floor; refusing $what."
   echo "Reclaim first; each command below only lists or archives losslessly until told to apply:"
   for hint in ${hints[@]+"${hints[@]}"}; do echo "  $hint"; done
-  echo "  uv run --project ~/Projects/agent-infra --no-sync python3 ~/Projects/agent-infra/scripts/worktree_gc.py suggest --all-projects"
+  echo "  python3 ~/dotfiles/scripts/worktree_gc.py suggest --all-projects"
 } >&2
 exit 75

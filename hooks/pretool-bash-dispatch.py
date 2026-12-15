@@ -3313,7 +3313,19 @@ def _log_only_names() -> dict:
         return {}
 
 
+def _parse_harness_arg(argv: list[str] | None = None) -> str:
+    """Explicit `--harness <claude|agy|codex>` passed by direct shims (never inherited env vars)."""
+    args = sys.argv[1:] if argv is None else argv
+    for i, arg in enumerate(args):
+        if arg == "--harness" and i + 1 < len(args):
+            return args[i + 1].strip().lower() or "claude"
+        if arg.startswith("--harness="):
+            return arg.split("=", 1)[1].strip().lower() or "claude"
+    return "claude"
+
+
 def main() -> None:
+    harness = _parse_harness_arg()
     raw_payload = sys.stdin.read()
     try:
         envelope = json.loads(raw_payload) if raw_payload.strip() else {}
@@ -3330,6 +3342,10 @@ def main() -> None:
     log_only = _log_only_names()
 
     for gate in MANIFEST:
+        # `worktree-cd-guard` protects against Claude Code's persistent Bash cwd;
+        # agy and Codex spawn a fresh shell per call (explicit --harness arg only).
+        if gate["name"] == "worktree-cd-guard" and harness in ("agy", "codex"):
+            continue
         cmd_for_if = current_ti.get("command", "") or ""
         if not _if_matches(gate["if"], cmd_for_if):
             continue

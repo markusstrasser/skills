@@ -11,7 +11,6 @@
 #   3. validate-changed-hooks.sh         — staged hook scripts must parse
 #   4. pre-commit-protected-paths.sh     — append-only + immutable-data enforcement
 #   5. pre-commit-deid-guard.sh          — block subject name/sample-ID in research memos (opt-in)
-#   6. pre-commit-codebase-map.sh        — refresh agent codebase maps (fail-open)
 #
 # All are repo-agnostic. Steps 1-3 self-skip when nothing applies; step 4 reads
 # <repo-root>/.precommit-guards.env; step 5 self-skips unless <repo-root>/.deid-guard.env
@@ -20,7 +19,7 @@
 # specifically covers the auto-`[wip]` checkpoint, which commits via a bare `git commit`
 # (no --no-verify) and so cannot be guarded by a PreToolUse-on-commit hook alone.
 #
-# Install (agent-infra): `just install-hooks`. Bypass: GIT_ALLOW_GUARD_BYPASS=1.
+# Bypass: GIT_ALLOW_GUARD_BYPASS=1.
 # Exit: 0 pass · 1 block.
 
 set -uo pipefail
@@ -38,13 +37,9 @@ while [ -L "$_src" ]; do
 done
 HOOKS_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 
-for step in pre-commit-no-large-binaries.sh pre-commit-secrets-scan.sh validate-changed-hooks.sh pre-commit-protected-paths.sh pre-commit-deid-guard.sh pre-commit-codebase-map.sh; do
+for step in pre-commit-no-large-binaries.sh pre-commit-secrets-scan.sh validate-changed-hooks.sh pre-commit-protected-paths.sh pre-commit-deid-guard.sh; do
     if [ -x "$HOOKS_DIR/$step" ]; then
-        if [ "$step" = "pre-commit-codebase-map.sh" ]; then
-            "$HOOKS_DIR/$step" || true
-        else
-            "$HOOKS_DIR/$step" || exit 1
-        fi
+        "$HOOKS_DIR/$step" || exit 1
     fi
 done
 exit 0

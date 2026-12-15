@@ -20,7 +20,7 @@ sleep 1
 # contending for the single writer lock, which is how the launchd job ended up
 # starved behind a permanent queue (2026-07-25: 16h with no successful index).
 # Newest-first ordering means a 1-day window reaches the just-closed session first.
-uv run --project ~/Projects/agent-infra agentlogs index \
+"${HOME}/.local/bin/agentlogs" index \
   --since-days 1 --limit-sources 5 --max-run-seconds 60 2>/dev/null
 
 exit 0

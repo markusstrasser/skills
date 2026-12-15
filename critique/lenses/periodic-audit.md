@@ -30,7 +30,7 @@ Opt-in mid-run cross-lab audit for multi-hour or overnight autonomous runs. **Ne
    - If **no** confirmed blocking finding: record `NOOP` in `.model-review/periodic-audit.log` and do **not** wake or interrupt the main session.
    - If a confirmed blocker exists: post a concise ≤6-line alert (file/line/receipt + concrete fix) via the project peer inbox:
      ```bash
-     python3 ~/Projects/agent-infra/scripts/hooks/session-state-refresh.py \
+     python3 ~/Projects/skills/hooks/session-state-refresh.py \
        --post "[periodic-critique] <confirmed blocker + fix>" --to broadcast
      ```
 

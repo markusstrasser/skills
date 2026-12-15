@@ -39,8 +39,7 @@ TOP_N = 5
 CACHE = Path(os.environ.get("RECLAIM_CACHE_DIR", str(Path.home() / ".cache/reclaim")))
 SUGGESTIONS = CACHE / "worktree-suggestions.json"
 SUGGEST_CMD = (
-    "uv run --project ~/Projects/agent-infra --no-sync python3 "
-    "~/Projects/agent-infra/scripts/worktree_gc.py suggest --all-projects "
+    "python3 ~/dotfiles/scripts/worktree_gc.py suggest --all-projects "
     "--lock-max-age-hours 72"
 )
 
