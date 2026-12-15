@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""xread: read public X posts and threads without a login, through FxTwitter.
+"""xread: read public X posts, threads, and X Articles without a login, through FxTwitter.
 
     xread https://x.com/user/status/1962922020704027040
+    xread https://x.com/user/article/2010751592346030461
     xread 1962922020704027040 --json
 
-Prints author, date, stats, text, media, quoted post, community note and the
-author's thread. Exit 1 means the post is unavailable (deleted, protected or
-suspended), so ask for pasted text. Exit 2 means the transport failed, which
-says nothing about the post.
+Prints author, date, stats, text, X Article content, media, quoted post,
+community note and the author's thread. Exit 1 means the post is unavailable
+(deleted, protected or suspended), so ask for pasted text. Exit 2 means the
+transport failed, which says nothing about the post.
 
-Covers single posts and threads only. FxTwitter's search and profile-timeline
-endpoints returned 404 on 2026-11-05. Private data (bookmarks, likes) stays in
-ext/tools/twitter, and paid monitoring in the x-api skill.
+Covers single posts, X Articles, and threads only. FxTwitter's search and
+profile-timeline endpoints returned 404 on 2026-11-05. Private data (bookmarks,
+likes) stays in ext/tools/twitter, and paid monitoring in the x-api skill.
 """
 
 import argparse
@@ -25,7 +26,7 @@ import urllib.request
 
 API = "https://api.fxtwitter.com/2/thread/"
 USER_AGENT = "xread/1.0"
-STATUS_ID = re.compile(r"/status(?:es)?/(\d+)")
+STATUS_ID = re.compile(r"/(?:status(?:es)?|articles?)/(\d+)(?=[/?#]|$)")
 BARE_ID = re.compile(r"\d+")
 TRANSPORT_ATTEMPTS = 3
 
@@ -89,8 +90,182 @@ def note_text(note) -> str:
     return str(note)
 
 
+def _article_media_url(media: dict | None) -> str | None:
+    if not isinstance(media, dict):
+        return None
+    if media.get("url"):
+        return str(media["url"])
+    info = media.get("media_info") or {}
+    if isinstance(info, dict):
+        if info.get("original_img_url"):
+            return str(info["original_img_url"])
+        variants = [
+            v for v in (info.get("variants") or [])
+            if isinstance(v, dict) and v.get("url")
+        ]
+        if variants:
+            best = max(variants, key=lambda v: v.get("bit_rate") or 0)
+            return str(best["url"])
+    return None
+
+
+def _build_entity_map(raw_map) -> dict[str, dict]:
+    if isinstance(raw_map, dict):
+        return {str(k): v for k, v in raw_map.items() if isinstance(v, dict)}
+    if isinstance(raw_map, list):
+        out: dict[str, dict] = {}
+        for entry in raw_map:
+            if not isinstance(entry, dict) or "key" not in entry:
+                continue
+            val = entry.get("value")
+            if isinstance(val, dict):
+                out[str(entry["key"])] = val
+        return out
+    return {}
+
+
+def _apply_inline_links(text: str, entity_ranges: list, entity_map: dict[str, dict]) -> str:
+    spans: list[tuple[int, int, str]] = []
+    for er in entity_ranges:
+        if not isinstance(er, dict):
+            continue
+        entity = entity_map.get(str(er.get("key", "")))
+        if not entity or entity.get("type") != "LINK":
+            continue
+        url = (entity.get("data") or {}).get("url")
+        offset = er.get("offset")
+        length = er.get("length")
+        if not url or not isinstance(offset, int) or not isinstance(length, int) or length <= 0:
+            continue
+        start, end = offset, offset + length
+        if 0 <= start < end <= len(text):
+            spans.append((start, end, str(url)))
+    for start, end, url in sorted(spans, key=lambda s: s[0], reverse=True):
+        label = text[start:end]
+        if label.strip() == url.strip():
+            continue
+        text = f"{text[:start]}[{label}]({url}){text[end:]}"
+    return text
+
+
+def render_article(article: dict) -> list[str]:
+    if not isinstance(article, dict):
+        return []
+    lines: list[str] = []
+    title = (article.get("title") or "").strip()
+    if title:
+        lines.append(f"Article: {title}")
+    subtitle = (article.get("subtitle") or "").strip()
+    if subtitle:
+        lines.append(subtitle)
+    cover_url = _article_media_url(article.get("cover_media")) or article.get("cover_media_img_url")
+    if cover_url:
+        lines.append(f"[cover] {cover_url}")
+
+    media_by_id: dict[str, str] = {}
+    for entity in article.get("media_entities") or []:
+        if not isinstance(entity, dict):
+            continue
+        url = _article_media_url(entity)
+        mid = entity.get("media_id") or entity.get("id")
+        if mid and url:
+            media_by_id[str(mid)] = url
+
+    content = article.get("content")
+    blocks = content.get("blocks") if isinstance(content, dict) else None
+    entity_map = _build_entity_map(content.get("entityMap") if isinstance(content, dict) else None)
+
+    rendered_blocks: list[tuple[str, str]] = []
+    ordered_idx = 0
+    if isinstance(blocks, list) and blocks:
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            btype = str(block.get("type") or "unstyled")
+            if btype != "ordered-list-item":
+                ordered_idx = 0
+            eranges = block.get("entityRanges") or []
+            special_chunks: list[str] = []
+            for er in eranges:
+                if not isinstance(er, dict):
+                    continue
+                entity = entity_map.get(str(er.get("key", "")))
+                if not entity:
+                    continue
+                etype = entity.get("type")
+                edata = entity.get("data") or {}
+                if etype == "DIVIDER":
+                    special_chunks.append("---")
+                elif etype == "MARKDOWN" and edata.get("markdown"):
+                    special_chunks.append(str(edata["markdown"]).rstrip())
+                elif etype == "MEDIA":
+                    for item in edata.get("mediaItems") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        mid = str(item.get("mediaId") or "")
+                        murl = media_by_id.get(mid)
+                        if murl:
+                            caption = (edata.get("caption") or "").strip()
+                            suffix = f" {caption}" if caption else ""
+                            special_chunks.append(f"[media] {murl}{suffix}")
+                elif etype == "TWEET" and edata.get("tweetId"):
+                    special_chunks.append(f"[quoted post] https://x.com/i/status/{edata['tweetId']}")
+
+            if special_chunks:
+                for chunk in special_chunks:
+                    rendered_blocks.append(("atomic", chunk))
+                if btype == "atomic":
+                    continue
+
+            raw_text = str(block.get("text") or "")
+            text = _apply_inline_links(raw_text, eranges, entity_map).strip()
+            if not text:
+                continue
+            if btype == "header-one":
+                rendered_blocks.append((btype, f"# {text}"))
+            elif btype == "header-two":
+                rendered_blocks.append((btype, f"## {text}"))
+            elif btype == "header-three":
+                rendered_blocks.append((btype, f"### {text}"))
+            elif btype == "blockquote":
+                quoted = "\n".join(f"> {ln}" for ln in text.splitlines())
+                rendered_blocks.append((btype, quoted))
+            elif btype == "unordered-list-item":
+                rendered_blocks.append((btype, f"- {text}"))
+            elif btype == "ordered-list-item":
+                ordered_idx += 1
+                rendered_blocks.append((btype, f"{ordered_idx}. {text}"))
+            else:
+                rendered_blocks.append((btype, text))
+
+    body_lines: list[str] = []
+    list_types = {"ordered-list-item", "unordered-list-item"}
+    prev_type: str | None = None
+    for btype, chunk in rendered_blocks:
+        if body_lines and not (btype in list_types and prev_type == btype):
+            body_lines.append("")
+        body_lines.extend(chunk.splitlines())
+        prev_type = btype
+
+    if not body_lines:
+        fallback = article.get("body") or article.get("preview_text") or ""
+        if isinstance(fallback, str) and fallback.strip():
+            body_lines.extend(fallback.strip().splitlines())
+
+    if lines and body_lines:
+        lines.append("")
+    lines.extend(body_lines)
+    return lines
+
+
 def render_post(post: dict, indent: str = "") -> list[str]:
-    lines = [header(post), post.get("url", ""), post.get("text", "")]
+    lines = [header(post), post.get("url", "")]
+    text = post.get("text", "")
+    if text:
+        lines.append(text)
+    article = post.get("article")
+    if isinstance(article, dict) and article:
+        lines += render_article(article)
     lines += media_lines(post)
     if post.get("community_note"):
         lines.append(f"Community note: {note_text(post['community_note'])}")
@@ -98,7 +273,15 @@ def render_post(post: dict, indent: str = "") -> list[str]:
     if quote:
         lines.append("Quoted post:")
         lines += render_post(quote, indent="> ")
-    return [f"{indent}{text}" for line in lines for text in str(line).splitlines()]
+    out: list[str] = []
+    for line in lines:
+        s = str(line)
+        if s == "":
+            out.append(indent.rstrip())
+            continue
+        for sub in s.splitlines():
+            out.append(f"{indent}{sub}")
+    return out
 
 
 def render(payload: dict) -> str:
@@ -117,8 +300,8 @@ def render(payload: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Read public X posts and threads without a login.")
-    parser.add_argument("targets", nargs="+", help="post URL or numeric id")
+    parser = argparse.ArgumentParser(description="Read public X posts, threads, and Articles without a login.")
+    parser.add_argument("targets", nargs="+", help="post/article URL or numeric id")
     parser.add_argument("--json", action="store_true", help="print the raw FxTwitter response")
     args = parser.parse_args(argv)
 
