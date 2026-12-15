@@ -9,17 +9,18 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-GUARD = Path(__file__).resolve().parent / "pretool-streaming-cli-guard.sh"
+GUARD = Path(__file__).resolve().parent / "pretool_streaming_cli_guard.py"
 
 
 def _run(command: str) -> subprocess.CompletedProcess[str]:
     envelope = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
     return subprocess.run(
-        ["bash", str(GUARD)], input=envelope, capture_output=True, text=True, timeout=30
+        [sys.executable, str(GUARD)], input=envelope, capture_output=True, text=True, timeout=30
     )
 
 
@@ -175,7 +176,7 @@ def test_argument_text_and_finite_commands_pass(command: str) -> None:
 )
 def test_invalid_hook_input_keeps_fail_open_contract(payload: str) -> None:
     result = subprocess.run(
-        ["bash", str(GUARD)], input=payload, capture_output=True, text=True, timeout=30
+        [sys.executable, str(GUARD)], input=payload, capture_output=True, text=True, timeout=30
     )
     assert result.returncode == 0
     assert result.stderr == ""
