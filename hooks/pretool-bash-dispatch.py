@@ -771,8 +771,11 @@ def gate_git_add_all_guard(raw_payload: str) -> GateResult:
         return GateResult(0, "", "")
     msg = (
         "BLOCK: `git add -A` / `git add .` / `git add --all` are banned "
-        "(global <git_rules>) — they sweep in untracked scratch/temp files. "
-        "Stage specific files (`git add path/to/file`) or use `git add -p`.\n"
+        "(global <git_rules>) — they sweep in untracked scratch/peer files.\n"
+        "Use one of these exact non-interactive commands instead:\n"
+        '  1. Commit explicit paths directly (preferred): git commit -m "[scope] Imperative change" -- <path1> <path2>\n'
+        "  2. Or list modified files first, then stage explicit paths: git status -s && git add <path1> <path2>\n"
+        "(Do not retry with `-A`, `--all`, or `.`.)\n"
     )
     _log_trigger("git-add-all-guard", "block", cmd[:80], cmd)
     return GateResult(2, msg, "")
@@ -1280,6 +1283,7 @@ def gate_destructive_git_ref(raw_payload: str) -> GateResult:
 # substring check below IS the cheap gate) ----------------------------------
 
 _STASH_READONLY_SUBCMDS = {"list", "show"}
+_STASH_REF_RE = re.compile(r"^(?:refs/)?stash@\{\d+\}$")
 
 
 def _git_stash_call(seg: str):
@@ -1304,20 +1308,31 @@ def _git_stash_call(seg: str):
     return True, parts[j + 1 :]
 
 
-def _git_stash_is_safe(args) -> bool:
-    """Two allowed shapes, everything else is peer-gated — see
-    pretool-git-stash-guard.sh's is_safe_pathlimited_push() for the full
-    rationale (kept in sync; that file is this function's on-disk twin)."""
-    if args is None:
-        return False
-    if not args:
-        return False  # bare `git stash` == `git stash push` on the WHOLE tree
+def _git_stash_classify(args) -> str:
+    """Mirrors pretool-git-stash-guard.sh's classify_stash():
+    'safe' | 'always_block_pop_apply' | 'peer_gated'.
+    """
+    if args is None or not args:
+        return "peer_gated"
     sub = args[0]
     if sub in _STASH_READONLY_SUBCMDS:
-        return True
-    if sub not in ("push", "save"):
-        return False
-    return "--" in args[1:]
+        return "safe"
+    if sub in ("push", "save"):
+        if "--" in args[1:]:
+            dd = args.index("--", 1)
+            if any(tok.strip() for tok in args[dd + 1 :]):
+                return "safe"
+        return "peer_gated"
+    if sub in ("pop", "apply"):
+        positionals = [tok for tok in args[1:] if not tok.startswith("-")]
+        if any(_STASH_REF_RE.fullmatch(tok) for tok in positionals):
+            return "safe"
+        return "always_block_pop_apply"
+    return "peer_gated"
+
+
+def _git_stash_is_safe(args) -> bool:
+    return _git_stash_classify(args) == "safe"
 
 
 def gate_git_stash_guard(raw_payload: str) -> GateResult:
@@ -1330,12 +1345,30 @@ def gate_git_stash_guard(raw_payload: str) -> GateResult:
     if not cmd or "stash" not in cmd:
         return GateResult(0, "", "")
     segments = re.split(r"&&|\|\||;|\||\n", cmd)
-    offending = False
+    verdict = "safe"
     for seg in segments:
         hit, args = _git_stash_call(seg)
-        if hit and not _git_stash_is_safe(args):
-            offending = True
+        if not hit:
+            continue
+        cls = _git_stash_classify(args)
+        if cls == "always_block_pop_apply":
+            verdict = "always_block_pop_apply"
             break
+        if cls == "peer_gated":
+            verdict = "peer_gated"
+
+    if verdict == "always_block_pop_apply":
+        _log_trigger("git-stash-guard", "block", f"bare_pop_apply cmd={cmd[:80]}", cmd)
+        msg = (
+            "BLOCK: bare `git stash pop` / `git stash apply` without an explicit `stash@{N}` "
+            "ref is banned (global <git_rules>) — `refs/stash` is shared across ALL linked "
+            "worktrees of a repository, so a bare pop/apply silently pops or conflicts with a "
+            "peer worktree's stash entry even when no peer shares your current directory.\n\n"
+            "Use this exact safe sequence instead:\n"
+            "  1. Inspect entries first: `git stash list` (and `git stash show -p stash@{N}`)\n"
+            "  2. Pop/apply by explicit ref: `git stash pop stash@{N}` or `git stash apply stash@{N}`\n"
+        )
+        return GateResult(2, msg, "")
 
     cwd = ti.get("workdir") or data.get("cwd") or os.getcwd()
     peer_bin = os.environ.get("PEER_SESSION_COUNT_BIN") or str(HOOKS_DIR / "peer-session-count.sh")
@@ -1347,40 +1380,29 @@ def gate_git_stash_guard(raw_payload: str) -> GateResult:
     except Exception:
         peer_count = 0
 
-    if not offending:
-        # T3 exposure probe (guard-forcerate-study / rescue-class-surface-
-        # closure-loop, arc-agi loop/backlog.jsonl rows 906/909): the guard's
-        # precondition (a stash-shaped call with a peer sharing this checkout)
-        # matched, but the shape was already safe (list/show, or
-        # push -- <paths>) — log the eligible-and-clean row the
-        # rescues-per-100-eligible-exposures denominator needs. No peer means
-        # the precondition never applied (same scoping as the advisory branch
-        # below), so there is nothing to log.
+    if verdict == "safe":
         if peer_count >= 1:
             _log_trigger("git-stash-guard", "exposure-clean", f"peers={peer_count}", cmd)
         return GateResult(0, "", "")
 
     if peer_count < 1:
-        # Solo session: never block your own stash — advisory nudge only, so
-        # the habit is corrected before a peer ever joins this checkout.
         advisory = (
             "git-stash-guard: bare `git stash` is tree-wide and cannot be path-limited "
             "by default (no peer detected right now, so this is allowed) — prefer "
-            "`git stash push -- <paths>` so it stays safe if a peer joins this checkout "
-            "later (global <git_rules>, CLAUDE.md 2026-07-16 entry)."
+            "`git stash push -- <paths>` (and pop by ref `git stash pop stash@{N}`) so it "
+            "stays safe across peers and worktrees (global <git_rules>)."
         )
         return GateResult(0, "", _advisory(advisory))
 
     _log_trigger("git-stash-guard", "block", f"peers={peer_count} cmd={cmd[:80]}", cmd)
     msg = (
-        f"BLOCK: bare `git stash` (or stash pop/apply/drop/clear) is banned in a "
+        f"BLOCK: bare `git stash` (or unscoped push/drop/clear) is banned in a "
         f"checkout with {peer_count} live peer Claude session(s) sharing it (global "
         "<git_rules> — CLAUDE.md, 2026-07-16 entry). `git stash` is tree-wide and "
-        "cannot be path-limited by default; it silently rips a peer's in-flight edits "
-        "out from under a live session, and `stash pop` against whatever the peer "
-        "commits meanwhile FAILS (leaves UU conflict markers) rather than restoring "
-        "anything.\n\nSafe alternatives:\n"
+        "silently rips a peer's in-flight edits out from under a live session.\n\n"
+        "Safe alternatives:\n"
         "  - `git stash push -- <your-paths>`   (path-limited to files you own — ALWAYS allowed)\n"
+        "  - `git stash pop stash@{N}`          (explicit ref after `git stash list` — ALWAYS allowed)\n"
         "  - a git worktree for the A/B you're trying to do\n"
         "  - `git show HEAD:<file>`             (read the committed version without touching the tree)\n\n"
         "If you already ran a bare stash: do NOT resolve a peer's conflict yourself — "

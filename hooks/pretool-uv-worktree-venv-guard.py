@@ -34,6 +34,12 @@ _DIR_FLAG = re.compile(r"--(?:directory|project)(?:=|\s+)" + _WORD)
 _SEGMENT_END = re.compile(r"&&|\|\||[;|\n]")
 _HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 _VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+_SHELL_C_CMD = re.compile(
+    r"(?:^|(?<=[\s;&|(]))(?:(?:/[^\s;&|()<>]*/)?(?:ba|z)?sh)\s+(?:-[a-zA-Z]*c[a-zA-Z]*)\s+(?:--\s+)?('[^']*'|\"(?:\\.|[^\"\\])*\")"
+)
+_OUTER_PREFIX_SKIP = re.compile(
+    r"^\s*(?:(?:if|elif|then|else|do|!|\{)\s+)*"
+)
 
 
 def _masked(cmd: str) -> list[bool]:
@@ -152,22 +158,32 @@ def _governs_later(cmd: str, match: re.Match, bounds: tuple[int, int]) -> bool:
     return all("=" in word for word in head + tail)
 
 
-def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
-    """The command with each worktree-bound `uv run` prefixed, plus the venvs used; None if unchanged.
+def _unquote_shell_c(word: str, outer_names: dict[str, str]) -> str:
+    """Unquote a `bash -c`/`sh -c` payload; expand outer vars inside double quotes."""
+    if len(word) >= 2 and word[0] == "'" and word[-1] == "'":
+        return word[1:-1]
+    if len(word) >= 2 and word[0] == '"' and word[-1] == '"':
+        inner = re.sub(r'\\(["\\$`\n])', r"\1", word[1:-1])
+        return _VAR.sub(lambda m: outer_names.get(m.group(1) or m.group(2), m.group(0)), inner)
+    return word
 
-    A caller's own UV_PROJECT_ENVIRONMENT is kept where the shell applies it: a prefix assignment
-    covers its own command, an exported or standalone one every command after it.
-    """
+
+def _shared_venvs_in_script(
+    cmd: str,
+    start_here: Path | None,
+    initial_names: dict[str, str] | None = None,
+) -> list[Path]:
+    """Return shared main `.venv` paths needed by unquoted `uv run` calls inside `cmd`."""
     if "uv" not in cmd or not _UV_RUN.search(cmd):
-        return None
+        return []
     mask = _masked(cmd)
     spans = [(m.start(), m.end()) for m in _SEGMENT_END.finditer(cmd) if not mask[m.start()]]
     events: list[tuple[int, str, re.Match]] = []
     for kind, pattern in (("assign", _ASSIGN), ("cd", _CD), ("uv", _UV_RUN)):
         events.extend((m.start(), kind, m) for m in pattern.finditer(cmd) if not mask[m.start()])
-    names: dict[str, str] = {}
-    here: Path | None = Path(cwd).resolve() if cwd else None
-    inserts: list[tuple[int, Path]] = []
+    names: dict[str, str] = dict(initial_names or {})
+    here: Path | None = start_here
+    needed: list[Path] = []
     chosen_everywhere = False
     chosen_segments: set[int] = set()
     for start, kind, match in sorted(events, key=lambda event: event[0]):
@@ -184,6 +200,70 @@ def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
             here = _resolve(match.group(1), here, names)
         elif chosen_everywhere or _segment(spans, start, match.end(), len(cmd))[0] in chosen_segments:
             continue
+        elif here is not None:
+            end = _SEGMENT_END.search(cmd, match.end())
+            segment = cmd[match.end() : end.start() if end else len(cmd)]
+            if _NO_PROJECT_ENV.search(segment):
+                continue
+            flag = _DIR_FLAG.search(segment)
+            target = _resolve(flag.group(1), here, names) if flag else here
+            located = _linked_worktree_project(target) if target is not None else None
+            shared = shared_env(*located) if located else None
+            if shared is not None:
+                needed.append(shared)
+    return needed
+
+
+def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
+    """The command with each worktree-bound `uv run` prefixed, plus the venvs used; None if unchanged.
+
+    Also inspects `bash -c` / `sh -c` / `zsh -lc` payloads (including behind `bgrun ... --`,
+    closing the 2026-12-09 `bgrun -- bash -c "... uv run ..."` bypass) and injects
+    `env UV_PROJECT_ENVIRONMENT=<main>/.venv UV_NO_SYNC=1` before the outer command so no
+    fragile nested-quote surgery is needed.
+
+    A caller's own UV_PROJECT_ENVIRONMENT is kept where the shell applies it: a prefix assignment
+    covers its own command, an exported or standalone one every command after it.
+    """
+    if "uv" not in cmd or not _UV_RUN.search(cmd):
+        return None
+    mask = _masked(cmd)
+    spans = [(m.start(), m.end()) for m in _SEGMENT_END.finditer(cmd) if not mask[m.start()]]
+    events: list[tuple[int, str, re.Match]] = []
+    for kind, pattern in (("assign", _ASSIGN), ("cd", _CD), ("uv", _UV_RUN), ("shell_c", _SHELL_C_CMD)):
+        events.extend((m.start(), kind, m) for m in pattern.finditer(cmd) if not mask[m.start()])
+    names: dict[str, str] = {}
+    here: Path | None = Path(cwd).resolve() if cwd else None
+    inserts: list[tuple[int, Path]] = []
+    inserted_segments: set[int] = set()
+    chosen_everywhere = False
+    chosen_segments: set[int] = set()
+    for start, kind, match in sorted(events, key=lambda event: event[0]):
+        if kind == "assign":
+            value = match.group(2)
+            names[match.group(1)] = value[1:-1] if value[:1] in "'\"" else value
+            if match.group(1) == "UV_PROJECT_ENVIRONMENT":
+                bounds = _segment(spans, start, match.end(), len(cmd))
+                if _governs_later(cmd, match, bounds):
+                    chosen_everywhere = True
+                else:
+                    chosen_segments.add(bounds[0])
+        elif kind == "cd":
+            here = _resolve(match.group(1), here, names)
+        elif chosen_everywhere or _segment(spans, start, match.end(), len(cmd))[0] in chosen_segments:
+            continue
+        elif kind == "shell_c":
+            bounds = _segment(spans, start, match.end(), len(cmd))
+            if bounds[0] in inserted_segments:
+                continue
+            inner = _unquote_shell_c(match.group(1), names)
+            inner_shared = sorted({p for p in _shared_venvs_in_script(inner, here, names)})
+            if len(inner_shared) == 1:
+                seg_text = cmd[bounds[0] : bounds[1]]
+                lead = _OUTER_PREFIX_SKIP.match(seg_text)
+                ins_pos = bounds[0] + (lead.end() if lead else 0)
+                inserts.append((ins_pos, inner_shared[0]))
+                inserted_segments.add(bounds[0])
         elif here is not None:
             end = _SEGMENT_END.search(cmd, match.end())
             segment = cmd[match.end() : end.start() if end else len(cmd)]
@@ -227,7 +307,7 @@ def main(*, defer_auto_mode: bool = False) -> int:
         return 0
     if not isinstance(payload, dict):
         return 0
-    if payload.get("tool_name") not in (None, "Bash"):
+    if payload.get("tool_name") not in (None, "Bash", "Shell"):
         return 0
     tool_input = payload.get("tool_input") or {}
     if not isinstance(tool_input, dict):

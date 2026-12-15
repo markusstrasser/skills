@@ -7,22 +7,174 @@
 """pretool-uv-python-guard.py — steer python invocations to `uv run`.
 
 2026-06-21: auto-REWRITE bare python invocations via PreToolUse updatedInput
-(gate-ergonomics transform). 2026-07-06: rewrite EVERYWHERE — the cwd
-pyproject-sniffing gate made behavior direction-dependent (pass/rewrite/block by
-shell cwd) and its block path was the only remaining bare-python friction; `uv run`
-resolves the project at execution cwd, which is strictly more correct. Only
-uvx-python-without-deps still blocks (genuinely hazardous, no safe rewrite)."""
+(gate-ergonomics transform). 2026-07-06: rewrite EVERYWHERE — `uv run` resolves
+the project at execution cwd, which is strictly more correct. Only
+uvx-python-without-deps still blocks (genuinely hazardous, no safe rewrite).
+
+2026-12-14: fix multiline (`\\n`, e.g. after `resource-guard.py`'s `export OMP_NUM_THREADS=...\\n`
+rewrite in `agy`), env-var prefix (`PYTHONPATH=bots python3 ...`), transparent wrappers
+(`env`, `timeout`, `nohup`, `caffeinate`, `time`, `nice`, `bgrun ... --`, `watchdog-run.sh ... --`),
+per-segment scanning (an earlier `uv run` no longer suppresses bare `python3` in a later
+segment), `bash -c` / `sh -c` / `zsh -lc` inner script inspection (including `bgrun -- bash -c`),
+and subproject PYTHONPATH resolution when cwd lacks a root `pyproject.toml`.
+"""
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
+from pathlib import Path
 
-_UV_RUN = re.compile(r"\buv\s+run\b")
-_UVX_PY_WITH = re.compile(r"\buvx\s+(?:\S+\s+)*--with\b")
-_BARE_PY_START = re.compile(r"^\s*(python3?|python)\b")
-_BARE_PY_COMPOUND = re.compile(r"(?:&&|;|\|)\s*(python3?|python)\b")
-_UVX_PY = re.compile(r"\buvx\s+(?:(?!--with\b)\S+\s+)*(python3?|python)\b")
+_HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+_SEGMENT_SEP = re.compile(r"&&|\|\||[;|\n]")
+_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|[^\s;&|()<>]*)$")
+_CONTROL_WORDS = frozenset({"if", "elif", "then", "else", "do", "!", "{"})
+_SIMPLE_WRAPPERS = frozenset({"command", "exec", "nohup"})
+_SHELL_NAMES = frozenset({"sh", "bash", "zsh"})
+_BARE_PY_NAMES = frozenset({"python", "python3"})
+_UV_NO_SUBPROJECT_FLAGS = frozenset({"--project", "--directory", "--no-project", "--isolated", "--script", "--with"})
+_VAR_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+
+
+def _masked(cmd: str) -> list[bool]:
+    """True at every offset inside quotes or a heredoc body, where no command separator lives."""
+    mask = [False] * len(cmd)
+    i = 0
+    n = len(cmd)
+    quote = ""
+    while i < n:
+        ch = cmd[i]
+        if quote == "'":
+            mask[i] = True
+            if ch == "'":
+                quote = ""
+            i += 1
+        elif quote == '"':
+            mask[i] = True
+            if ch == "\\" and i + 1 < n:
+                mask[i + 1] = True
+                i += 2
+                continue
+            if ch == '"':
+                quote = ""
+            i += 1
+        else:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch in "'\"":
+                quote = ch
+                mask[i] = True
+            i += 1
+
+    for match in _HEREDOC.finditer(cmd):
+        if mask[match.start()]:
+            continue
+        body_start = cmd.find("\n", match.end())
+        if body_start < 0:
+            continue
+        cursor = body_start + 1
+        while cursor < n:
+            line_end = cmd.find("\n", cursor)
+            line_end = n if line_end < 0 else line_end
+            line = cmd[cursor:line_end]
+            if (line.lstrip("\t") if match.group(1) else line) == match.group(3):
+                break
+            cursor = line_end + 1
+        for idx in range(body_start, min(cursor, n)):
+            mask[idx] = True
+    return mask
+
+
+def _split_segments(cmd: str) -> list[tuple[int, int]]:
+    """Return `(start, end)` spans of top-level simple command segments."""
+    mask = _masked(cmd)
+    seps = [(m.start(), m.end()) for m in _SEGMENT_SEP.finditer(cmd) if not mask[m.start()]]
+    out: list[tuple[int, int]] = []
+    pos = 0
+    for s, e in seps:
+        if s > pos:
+            out.append((pos, s))
+        pos = e
+    if pos < len(cmd):
+        out.append((pos, len(cmd)))
+    return out
+
+
+def _tokenize_segment(cmd: str, start: int, end: int) -> list[tuple[int, int, str]]:
+    """Tokenize `[start, end)` into `(tok_start, tok_end, raw_token)` respecting shell quotes."""
+    tokens: list[tuple[int, int, str]] = []
+    i = start
+    while i < end:
+        while i < end and cmd[i] in " \t\r":
+            i += 1
+        if i >= end:
+            break
+        if cmd[i] == "#":
+            break
+        tok_start = i
+        quote = ""
+        while i < end:
+            ch = cmd[i]
+            if quote == "'":
+                if ch == "'":
+                    quote = ""
+                i += 1
+            elif quote == '"':
+                if ch == "\\" and i + 1 < end:
+                    i += 2
+                    continue
+                if ch == '"':
+                    quote = ""
+                i += 1
+            else:
+                if ch in " \t\r":
+                    break
+                if ch == "\\" and i + 1 < end:
+                    i += 2
+                    continue
+                if ch in "'\"":
+                    quote = ch
+                i += 1
+        tokens.append((tok_start, i, cmd[tok_start:i]))
+    return tokens
+
+
+def _unquote(tok: str) -> str:
+    if len(tok) >= 2 and tok[0] == "'" and tok[-1] == "'":
+        return tok[1:-1]
+    if len(tok) >= 2 and tok[0] == '"' and tok[-1] == '"':
+        inner = tok[1:-1]
+        return re.sub(r'\\(["\\$`\n])', r"\1", inner)
+    return tok
+
+
+def _unquote_with_map(raw: str, raw_start: int) -> tuple[str, list[int]] | None:
+    """Unquote a single- or double-quoted token, returning `(text, orig_offset_per_char)`."""
+    if len(raw) < 2 or raw[0] not in "'\"" or raw[-1] != raw[0]:
+        return None
+    q = raw[0]
+    chars: list[str] = []
+    offsets: list[int] = []
+    i = 1
+    limit = len(raw) - 1
+    if q == "'":
+        while i < limit:
+            chars.append(raw[i])
+            offsets.append(raw_start + i)
+            i += 1
+    else:
+        while i < limit:
+            if raw[i] == "\\" and i + 1 < limit and raw[i + 1] in '"\\$`':
+                chars.append(raw[i + 1])
+                offsets.append(raw_start + i + 1)
+                i += 2
+            else:
+                chars.append(raw[i])
+                offsets.append(raw_start + i)
+                i += 1
+    return "".join(chars), offsets
 
 
 def _is_invocation(cmd: str, end: int) -> bool:
@@ -37,71 +189,316 @@ def _is_invocation(cmd: str, end: int) -> bool:
     return False
 
 
-def _strip_quoted(cmd: str) -> str:
-    cmd = re.sub(r"'[^']*'", "''", cmd)
-    cmd = re.sub(r'"[^"]*"', '""', cmd)
-    return cmd
+def _is_invocation_tokens(tokens: list[tuple[int, int, str]], idx: int) -> bool:
+    if idx + 1 >= len(tokens):
+        return True
+    nxt = _unquote(tokens[idx + 1][2])
+    if not nxt:
+        return True
+    if nxt[0] in "-<>":
+        return True
+    if "/" in nxt or nxt.endswith(".py"):
+        return True
+    return False
 
 
-def _in_quotes(cmd: str, pos: int) -> bool:
-    """Crude but safe: odd count of ' or \" before pos → inside a quoted region."""
-    return cmd.count("'", 0, pos) % 2 == 1 or cmd.count('"', 0, pos) % 2 == 1
+def _skip_wrappers(tokens: list[tuple[int, int, str]]) -> tuple[int, dict[str, str]]:
+    """Advance past control keywords, env assignments, and transparent wrappers.
+
+    Returns `(head_idx, segment_env_assigns)`.
+    """
+    i = 0
+    n = len(tokens)
+    env_assigns: dict[str, str] = {}
+    while i < n:
+        raw = tokens[i][2]
+        tok = _unquote(raw)
+        if tok in _CONTROL_WORDS:
+            i += 1
+            continue
+        if _ASSIGN_RE.match(raw):
+            m = _VAR_ASSIGN_RE.match(raw)
+            if m:
+                env_assigns[m.group(1)] = _unquote(m.group(2))
+            i += 1
+            continue
+        base = os.path.basename(tok)
+        if base in _SIMPLE_WRAPPERS:
+            i += 1
+            continue
+        if base == "time":
+            i += 1
+            if i < n and tokens[i][2] == "-p":
+                i += 1
+            continue
+        if base == "nice":
+            i += 1
+            if i < n and tokens[i][2] == "-n":
+                i += 2
+            elif i < n and re.fullmatch(r"-[+-]?\d+", tokens[i][2]):
+                i += 1
+            continue
+        if base == "caffeinate":
+            i += 1
+            while i < n:
+                t = tokens[i][2]
+                if t == "-t":
+                    i += 2
+                elif re.fullmatch(r"-[dimsuw]+", t):
+                    i += 1
+                else:
+                    break
+            continue
+        if base in ("timeout", "gtimeout"):
+            i += 1
+            while i < n and tokens[i][2].startswith("-"):
+                t = tokens[i][2]
+                if t == "--":
+                    i += 1
+                    break
+                if t in ("-k", "-s", "--kill-after", "--signal"):
+                    i += 2
+                else:
+                    i += 1
+            if i < n:
+                i += 1  # duration
+            continue
+        if base == "stdbuf":
+            i += 1
+            while i < n and tokens[i][2].startswith("-"):
+                t = tokens[i][2]
+                if t in ("-i", "-o", "-e"):
+                    i += 2
+                else:
+                    i += 1
+            continue
+        if base == "env":
+            i += 1
+            while i < n:
+                t = tokens[i][2]
+                if t in ("-i", "-0", "--"):
+                    i += 1
+                    if t == "--":
+                        break
+                elif t in ("-u", "-C", "-S"):
+                    i += 2
+                elif _ASSIGN_RE.match(t):
+                    m = _VAR_ASSIGN_RE.match(t)
+                    if m:
+                        env_assigns[m.group(1)] = _unquote(m.group(2))
+                    i += 1
+                else:
+                    break
+            continue
+        if base in ("bgrun", "watchdog-run.sh"):
+            # Skip up to and including `--` when present
+            dd = next((k for k in range(i + 1, n) if tokens[k][2] == "--"), -1)
+            if dd != -1 and dd + 1 < n:
+                i = dd + 1
+                continue
+        break
+    return i, env_assigns
 
 
-def _rewrite_bare_python(cmd: str) -> str | None:
-    """Rewrite bare python invocations to `uv run python`. None if unchanged.
-
-    All spans are collected against the ORIGINAL string and applied in reverse
-    offset order — splicing left-to-right after an insertion shifts every later
-    offset by +7 ("uv run ") and corrupts the command (2026-07-06 exhibits:
-    `/dev/null || python3` → `/dev/nuv…`, `jsonl | python3` → `.juv…python3python3`).
-    Spans inside quoted regions are skipped (a `python3` in a commit message must
-    never be spliced)."""
-    if _UV_RUN.search(cmd):
+def _find_shell_c_arg(tokens: list[tuple[int, int, str]], head_idx: int) -> tuple[int, int, str] | None:
+    """If `tokens[head_idx]` is `sh`/`bash`/`zsh` with `-c`/`-lc`, return the script token."""
+    if head_idx >= len(tokens):
         return None
-    spans: list[tuple[int, int, str]] = []
-    m = _BARE_PY_START.search(cmd)
-    if m and _is_invocation(cmd, m.end()) and not _in_quotes(cmd, m.start(1)):
-        spans.append((m.start(1), m.end(1), m.group(1)))
-    for m in _BARE_PY_COMPOUND.finditer(cmd):
-        if _is_invocation(cmd, m.end()) and not _in_quotes(cmd, m.start(1)):
-            spans.append((m.start(1), m.end(1), m.group(1)))
-    if not spans:
+    base = os.path.basename(_unquote(tokens[head_idx][2]))
+    if base not in _SHELL_NAMES:
+        return None
+    i = head_idx + 1
+    saw_c = False
+    while i < len(tokens):
+        tok = tokens[i][2]
+        if tok == "--":
+            i += 1
+            break
+        if tok.startswith("-") and len(tok) > 1 and not tok.startswith("--"):
+            flags = tok[1:]
+            if "o" in flags or "O" in flags:
+                i += 2
+                continue
+            if "c" in flags:
+                saw_c = True
+            i += 1
+            continue
+        break
+    if saw_c and i < len(tokens):
+        return tokens[i]
+    return None
+
+
+def _subproject_for_pythonpath(
+    pythonpath: str,
+    cwd: Path | None,
+) -> str | None:
+    """When `cwd` lacks `pyproject.toml`, check if a `PYTHONPATH` entry names a uv subproject."""
+    if not pythonpath or cwd is None:
+        return None
+    if (cwd / "pyproject.toml").is_file():
+        return None
+    for entry in pythonpath.split(":"):
+        entry = entry.strip()
+        if not entry or "$" in entry:
+            continue
+        p = Path(os.path.expanduser(entry))
+        resolved = p if p.is_absolute() else (cwd / p)
+        try:
+            resolved = resolved.resolve()
+        except OSError:
+            continue
+        if (resolved / "pyproject.toml").is_file() and (resolved / ".venv").is_dir():
+            return entry
+    return None
+
+
+def _scan_command(
+    cmd: str,
+    *,
+    cwd: Path | None = None,
+    depth: int = 0,
+) -> tuple[str | None, list[tuple[int, int, str]]]:
+    """Scan `cmd` for uvx blocks or bare-python / subproject rewrite replacements.
+
+    Returns `(block_msg_or_None, [(start, end, replacement), ...])`.
+    """
+    replacements: list[tuple[int, int, str]] = []
+    cur_cwd = cwd
+    exported_pythonpath = ""
+
+    for seg_start, seg_end in _split_segments(cmd):
+        tokens = _tokenize_segment(cmd, seg_start, seg_end)
+        if not tokens:
+            continue
+
+        # Track top-level `cd <dir>` and `export PYTHONPATH=...` across segments.
+        first_tok = _unquote(tokens[0][2])
+        if first_tok == "cd" and len(tokens) >= 2 and cur_cwd is not None:
+            target = _unquote(tokens[1][2])
+            if target and target != "-" and "$" not in target and not target.startswith("-"):
+                p = Path(os.path.expanduser(target))
+                try:
+                    cur_cwd = (p if p.is_absolute() else cur_cwd / p).resolve()
+                except OSError:
+                    pass
+            continue
+        if first_tok == "export":
+            for _, _, raw in tokens[1:]:
+                m = _VAR_ASSIGN_RE.match(raw)
+                if m and m.group(1) == "PYTHONPATH":
+                    exported_pythonpath = _unquote(m.group(2))
+            continue
+
+        head_idx, seg_env = _skip_wrappers(tokens)
+        if head_idx >= len(tokens):
+            continue
+
+        head_start, head_end, head_raw = tokens[head_idx]
+        head = _unquote(head_raw)
+        head_base = os.path.basename(head)
+
+        # Case 1: `uv run ...` — already routed through uv; check PYTHONPATH subproject hint.
+        if head_base == "uv" and head_idx + 1 < len(tokens) and _unquote(tokens[head_idx + 1][2]) == "run":
+            run_end = tokens[head_idx + 1][1]
+            uv_flags = {_unquote(t[2]).split("=", 1)[0] for t in tokens[head_idx + 2 :]}
+            if not (uv_flags & _UV_NO_SUBPROJECT_FLAGS):
+                pp = seg_env.get("PYTHONPATH") or exported_pythonpath
+                subproj = _subproject_for_pythonpath(pp, cur_cwd)
+                if subproj:
+                    replacements.append((head_start, run_end, f"{cmd[head_start:run_end]} --project {subproj}"))
+            continue
+
+        # Case 2: `uvx python` without `--with` -> always block.
+        if head_base == "uvx":
+            rest_toks = [_unquote(t[2]) for t in tokens[head_idx + 1 :]]
+            has_with = any(t == "--with" or t.startswith("--with=") for t in rest_toks)
+            if not has_with:
+                for k in range(head_idx + 1, len(tokens)):
+                    tk = _unquote(tokens[k][2])
+                    if tk in _BARE_PY_NAMES and _is_invocation_tokens(tokens, k):
+                        return (
+                            "BLOCK: `uvx python` runs an isolated interpreter with NO project deps "
+                            "(the `No module named …` failure mode). Use `uv run python3` from the "
+                            "project root, or `uvx --with <pkg> python3` for a real ephemeral env.",
+                            [],
+                        )
+            continue
+
+        # Case 3: bare `python` / `python3` in command position.
+        if head in _BARE_PY_NAMES and _is_invocation_tokens(tokens, head_idx):
+            pp = seg_env.get("PYTHONPATH") or exported_pythonpath
+            subproj = _subproject_for_pythonpath(pp, cur_cwd)
+            prefix = f"uv run --project {subproj} " if subproj else "uv run "
+            replacements.append((head_start, head_end, f"{prefix}{head_raw}"))
+            continue
+
+        # Case 4: `bash -c "..."` / `sh -c '...'` / `bgrun job -- bash -c "..."` (1 level deep).
+        if depth == 0:
+            c_tok = _find_shell_c_arg(tokens, head_idx)
+            if c_tok is not None:
+                unquoted = _unquote_with_map(c_tok[2], c_tok[0])
+                if unquoted is not None:
+                    inner_text, orig_map = unquoted
+                    inner_block, inner_repls = _scan_command(inner_text, cwd=cur_cwd, depth=1)
+                    if inner_block:
+                        return inner_block, []
+                    for rs, re_end, repl in inner_repls:
+                        if 0 <= rs < len(orig_map) and 0 < re_end <= len(orig_map):
+                            orig_s = orig_map[rs]
+                            orig_e = orig_map[re_end - 1] + 1
+                            # Verify contiguous unmodified slice before splicing.
+                            if cmd[orig_s:orig_e] == inner_text[rs:re_end]:
+                                replacements.append((orig_s, orig_e, repl))
+
+    return None, replacements
+
+
+def _rewrite_bare_python(cmd: str, *, cwd: str = "") -> str | None:
+    """Rewrite bare python invocations to `uv run python`. None if unchanged."""
+    cwd_path = Path(cwd).resolve() if cwd and os.path.isdir(cwd) else None
+    block_msg, repls = _scan_command(cmd, cwd=cwd_path)
+    if block_msg or not repls:
         return None
     out = cmd
-    for s, e, py in sorted(spans, reverse=True):
-        out = out[:s] + f"uv run {py}" + out[e:]
+    for s, e, repl in sorted(repls, key=lambda item: item[0], reverse=True):
+        out = out[:s] + repl + out[e:]
     return out if out != cmd else None
 
 
-def verdict(cmd: str, *, can_rewrite: bool = False) -> tuple[str, str]:
+def verdict(cmd: str, *, can_rewrite: bool = False, cwd: str = "") -> tuple[str, str]:
     """Return ('block'|'rewrite'|'pass', message_or_new_cmd)."""
     if not cmd or not cmd.strip():
         return "pass", ""
-    bare = _strip_quoted(cmd)
-    if _UV_RUN.search(bare):
+    cwd_path = Path(cwd).resolve() if cwd and os.path.isdir(cwd) else None
+    block_msg, repls = _scan_command(cmd, cwd=cwd_path)
+    if block_msg:
+        return "block", block_msg
+    if not repls:
         return "pass", ""
-    m = _UVX_PY.search(bare)
-    if m and not _UVX_PY_WITH.search(bare) and _is_invocation(bare, m.end()):
-        return ("block",
-                "BLOCK: `uvx python` runs an isolated interpreter with NO project deps "
-                "(the `No module named …` failure mode). Use `uv run python3` from the "
-                "project root, or `uvx --with <pkg> python3` for a real ephemeral env.")
     if can_rewrite:
-        new = _rewrite_bare_python(cmd)
-        if new:
-            return "rewrite", new
-    m = _BARE_PY_START.search(bare)
-    if m:
-        return ("block",
-                "BLOCK: use `uv run python3`, not bare `python`/`python3` — system python "
-                "lacks project deps (duckdb, etc.). Stdlib throwaway: `uv run --no-project python3`.")
-    for m in _BARE_PY_COMPOUND.finditer(bare):
-        if _is_invocation(bare, m.end()):
-            return ("block",
-                    "BLOCK: bare `python3` after `&&`/`;` uses system python, which "
-                    "lacks project deps (duckdb etc.) — use `cd <proj> && uv run python3 …`.")
-    return "pass", ""
+        out = cmd
+        for s, e, repl in sorted(repls, key=lambda item: item[0], reverse=True):
+            out = out[:s] + repl + out[e:]
+        if out != cmd:
+            return "rewrite", out
+        return "pass", ""
+    # Block mode (can_rewrite=False): only block bare python (not already-uv subproject hints)
+    has_bare = any(cmd[s:e] in _BARE_PY_NAMES for s, e, _ in repls)
+    if not has_bare:
+        return "pass", ""
+    first_s = min(s for s, _, _ in repls)
+    if first_s == 0 or not cmd[:first_s].strip():
+        return (
+            "block",
+            "BLOCK: use `uv run python3`, not bare `python`/`python3` — system python "
+            "lacks project deps (duckdb, etc.). Stdlib throwaway: `uv run --no-project python3`.",
+        )
+    return (
+        "block",
+        "BLOCK: bare `python3` in compound/wrapped command uses system python, which "
+        "lacks project deps (numpy, duckdb, etc.) — use `uv run python3 …`.",
+    )
 
 
 def _selftest() -> int:
@@ -109,9 +506,14 @@ def _selftest() -> int:
         ("python3 foo.py", "block"),
         ("uvx python3 - <<'PY'\nimport duckdb\nPY", "block"),
         ("cd /Users/alien/Projects/intel && python3 setup_duckdb.py", "block"),
+        ("export OMP_NUM_THREADS=1\npython3 -c 'import numpy'", "block"),
+        ("PYTHONPATH=bots python3 foo.py", "block"),
+        ("bgrun job1 -- bash -c 'cd /tmp && python3 foo.py'", "block"),
+        ("uv run ruff check a.py && python3 b.py", "block"),
         ("uv run python3 foo.py", "pass"),
         ("which python3", "pass"),
         ("git commit -m 'fix `uvx python3` bypass'", "pass"),
+        ("cat <<'EOF'\npython3 inside heredoc\nEOF", "pass"),
     ]
     bad = 0
     for cmd, want in cases:
@@ -119,19 +521,27 @@ def _selftest() -> int:
         ok = got == want
         bad += not ok
         print(f"  {'ok ' if ok else 'FAIL'} want={want:<7} got={got:<7} {cmd!r}")
-  # rewrite path
     rw_cases = [
         ("python3 foo.py", "uv run python3 foo.py"),
         ("cd x && python3 -c 'import duckdb'", "cd x && uv run python3 -c 'import duckdb'"),
         ("uv run python3 foo.py", None),
         ("which python3", None),
-        # multi-match offset regression (2026-07-06 corruption exhibits):
         ("tail -1 x.jsonl 2>/dev/null || python3 a.py | python3 -m json.tool",
          "tail -1 x.jsonl 2>/dev/null || uv run python3 a.py | uv run python3 -m json.tool"),
         ("python3 d.py --drain 2>&1 | tail -6; tail -1 x.jsonl | python3 -m json.tool",
          "uv run python3 d.py --drain 2>&1 | tail -6; tail -1 x.jsonl | uv run python3 -m json.tool"),
-        # quoted python must never be spliced:
         ("git commit -m 'run && python3 later'", None),
+        # agy resource-guard prepend newline + env prefix + wrappers + bash -c:
+        ("export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1\npython3 -c 'import numpy'",
+         "export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1\nuv run python3 -c 'import numpy'"),
+        ("PYTHONPATH=bots python3 -c 'import numpy'",
+         "PYTHONPATH=bots uv run python3 -c 'import numpy'"),
+        ("uv run ruff check a.py && python3 b.py",
+         "uv run ruff check a.py && uv run python3 b.py"),
+        ("bgrun j1 -- bash -c \"cd /tmp && python3 foo.py\"",
+         "bgrun j1 -- bash -c \"cd /tmp && uv run python3 foo.py\""),
+        ("timeout 60 python3 script.py",
+         "timeout 60 uv run python3 script.py"),
     ]
     for cmd, want in rw_cases:
         got = verdict(cmd, can_rewrite=True)
@@ -160,13 +570,8 @@ def main(*, defer_auto_mode: bool = False) -> int:
     if not isinstance(ti, dict):
         return 0
     cmd = ti.get("command", "")
-    # 2026-07-06: rewrite EVERYWHERE, block never (except uvx). The cwd gate made the
-    # same command pass/rewrite/block depending on which directory the persistent shell
-    # happened to be in (arc-agi root has no pyproject — deps live in agent/). `uv run`
-    # resolves the project at ITS OWN cwd at execution time, so `cd proj && uv run
-    # python3` picks up the project env and a bare dir gets a uv-managed interpreter —
-    # strictly better than cwd-sniffing here.
-    action, msg = verdict(cmd, can_rewrite=True)
+    cwd = str(ti.get("workdir") or payload.get("cwd") or "")
+    action, msg = verdict(cmd, can_rewrite=True, cwd=cwd)
     if action == "block":
         print(msg, file=sys.stderr)
         return 2

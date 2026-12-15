@@ -2335,3 +2335,66 @@ def test_dispatcher_auto_mode_preserves_multiline_heredoc_rewrite(sandbox):
     rerun = _run_hook_raw(DISPATCHER, _auto_bash(extracted, sandbox["cwd"]), sandbox["env"], sandbox["cwd"])
     assert rerun.returncode == 0, rerun.stderr
     assert rerun.stdout == "", repr(rerun.stdout)
+
+
+def test_git_add_all_guard_gives_exact_copy_pasteable_fix(sandbox):
+    """Sharpened block message breaks the 19/19 retry loop with exact non-interactive commands."""
+    for bad in ("git add -A", "git add .", "git add --all"):
+        envelope = {"tool_name": "Bash", "tool_input": {"command": bad}}
+        disp = run_dispatcher(envelope, dict(sandbox["env"]), sandbox["cwd"])
+        assert disp["exit_code"] == 2, (bad, disp)
+        assert 'git commit -m "[scope] Imperative change" -- <path1> <path2>' in disp["block_msg"]
+        assert "git add <path1> <path2>" in disp["block_msg"]
+        assert "git add -p" not in disp["block_msg"]
+    # Negative control: explicit path staging passes
+    good = {"tool_name": "Bash", "tool_input": {"command": "git add foo.py bar.py"}}
+    disp_ok = run_dispatcher(good, dict(sandbox["env"]), sandbox["cwd"])
+    assert disp_ok["exit_code"] == 0
+
+
+def test_uv_python_guard_agy_resource_guard_newline_env_and_bash_c(sandbox, tmp_path):
+    """Closes agy resource-guard newline prepend, env-var prefix, bgrun/bash -c, and subproject PYTHONPATH."""
+    cases = [
+        (
+            "export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1\npython3 -c 'import numpy'",
+            "export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1\nuv run python3 -c 'import numpy'",
+        ),
+        (
+            "FOO=1 python3 script.py",
+            "FOO=1 uv run python3 script.py",
+        ),
+        (
+            "uv run ruff check a.py && python3 b.py",
+            "uv run ruff check a.py && uv run python3 b.py",
+        ),
+        (
+            'bgrun j1 -- bash -c "cd /tmp && python3 foo.py"',
+            'bgrun j1 -- bash -c "cd /tmp && uv run python3 foo.py"',
+        ),
+    ]
+    for raw_cmd, want in cases:
+        disp = run_dispatcher({"tool_name": "Bash", "tool_input": {"command": raw_cmd}}, dict(sandbox["env"]), sandbox["cwd"])
+        assert disp["exit_code"] == 0, (raw_cmd, disp)
+        assert disp["final_command"] == want, (raw_cmd, disp)
+
+    # Subproject PYTHONPATH resolution when root lacks pyproject.toml (e.g. arena/bots)
+    repo = tmp_path / "arena_like"
+    sub = repo / "bots"
+    (sub / ".venv").mkdir(parents=True)
+    (sub / "pyproject.toml").write_text("[project]\nname='bots'\nversion='0.1.0'\n")
+    disp_sub = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": "PYTHONPATH=bots uv run python3 analyze.py"}, "cwd": str(repo)},
+        dict(sandbox["env"]),
+        str(repo),
+    )
+    assert disp_sub["exit_code"] == 0
+    assert disp_sub["final_command"] == "PYTHONPATH=bots uv run --project bots python3 analyze.py"
+
+    # Negative control: --no-project is respected and not rewritten
+    disp_np = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": "PYTHONPATH=bots uv run --no-project python3 analyze.py"}, "cwd": str(repo)},
+        dict(sandbox["env"]),
+        str(repo),
+    )
+    assert disp_np["exit_code"] == 0
+    assert disp_np["final_command"] == "PYTHONPATH=bots uv run --no-project python3 analyze.py"

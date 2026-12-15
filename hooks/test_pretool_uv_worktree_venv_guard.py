@@ -284,6 +284,40 @@ def test_dispatcher_auto_mode_triple_chains_uv_venv_and_worktree_cd() -> None:
         assert rerun.stdout == "", repr(rerun.stdout)
 
 
+def test_bgrun_bash_c_worktree_uv_run_bypass_closed() -> None:
+    """improvement-log.md:4612: `bgrun ... -- bash -c "cd ${lw} && watchdog-run.sh ... -- uv run ..."`
+    must inherit UV_PROJECT_ENVIRONMENT=<main>/.venv UV_NO_SYNC=1 via outer env injection."""
+    with tempfile.TemporaryDirectory() as tmp:
+        main, wt = _repo(Path(tmp))
+        cache = str(Path(tmp) / "cache")
+
+        # 1. Exact incident shape with outer variable `${lw}` + `bgrun -- bash -c "..."`
+        cmd = f'lw={wt}; bgrun canary -- bash -c "cd ${{lw}} && watchdog-run.sh -- uv run python3 run.py"'
+        out = _run(cmd, main, HOOK, session_id="s-bgrun-1", cache=cache)
+        want = f'lw={wt}; {_prefix(main)}bgrun canary -- bash -c "cd ${{lw}} && watchdog-run.sh -- uv run python3 run.py"'
+        assert _command(out) == want, out
+        # Idempotent on rerun (outer UV_PROJECT_ENVIRONMENT governs the command)
+        assert _run(want, main, HOOK, session_id="s-bgrun-1", cache=cache) == {}
+
+        # 2. Dispatcher chains uv-python-guard + uv-worktree-venv-guard through `bgrun -- bash -c`
+        cmd_bare = f'bgrun job2 -- bash -c "cd {wt} && python3 run.py"'
+        out_disp = _run(cmd_bare, main, DISPATCH, session_id="s-bgrun-2", cache=cache)
+        want_disp = f'{_prefix(main)}bgrun job2 -- bash -c "cd {wt} && uv run python3 run.py"'
+        assert _command(out_disp) == want_disp, out_disp
+
+        # 3. Negative control: `--no-project` inside `bash -c` passes untouched
+        cmd_noproj = f"bgrun job3 -- bash -c 'cd {wt} && uv run --no-project python3 run.py'"
+        assert _run(cmd_noproj, main, HOOK, session_id="s-bgrun-3", cache=cache) == {}
+
+        # 4. Negative control: explicit UV_PROJECT_ENVIRONMENT inside `bash -c` passes untouched
+        cmd_explicit = f"bgrun job4 -- bash -c 'cd {wt} && UV_PROJECT_ENVIRONMENT=/custom/.venv uv run python3 run.py'"
+        assert _run(cmd_explicit, main, HOOK, session_id="s-bgrun-4", cache=cache) == {}
+
+        # 5. Negative control: `bash -c` in main checkout (not a worktree) passes untouched
+        cmd_main = f'bgrun job5 -- bash -c "cd {main} && uv run python3 run.py"'
+        assert _run(cmd_main, main, HOOK, session_id="s-bgrun-5", cache=cache) == {}
+
+
 if __name__ == "__main__":
     failed = 0
     for name, func in sorted(globals().items()):

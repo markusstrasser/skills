@@ -23,13 +23,17 @@ if [ "${PEER_SESSION_WARN_OFF:-0}" = "1" ] || [ "${CLAUDE_HOOK_SMOKE:-0}" = "1" 
   exit 0
 fi
 
-peers="$(~/Projects/skills/hooks/peer-session-count.sh "$cwd" 2>/dev/null || echo 0)"
+HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PEER_SESSION_COUNT_BIN="${PEER_SESSION_COUNT_BIN:-$HOOK_DIR/peer-session-count.sh}"
+PEER_ACTIVE_MAX_IDLE_SEC="${PEER_ACTIVE_MAX_IDLE_SEC:-2700}"
+peers="$(PEER_ACTIVE_MAX_IDLE_SEC="$PEER_ACTIVE_MAX_IDLE_SEC" "$PEER_SESSION_COUNT_BIN" "$cwd" 2>/dev/null || echo 0)"
 if [ "$peers" -ge 1 ]; then
   base="$(basename "$cwd")"
   sfx="$(date +%H%M 2>/dev/null || echo 2)"
-  echo "⚠ PEER SESSION: ${peers} other claude session(s) share ${cwd} — isolate with \`claude --worktree ${base}-wt${sfx}\` or commit explicit paths only."
-  python3 ~/Projects/skills/hooks/peer-work-visibility.py "$cwd" "$my_sid" 2>/dev/null || true
-  ~/Projects/skills/hooks/hook-trigger-log.sh "peer-session-warn" "warn" "peers=${peers}" 2>/dev/null || true
+  idle_min=$((PEER_ACTIVE_MAX_IDLE_SEC / 60))
+  echo "⚠ PEER SESSION: ${peers} active peer session(s) (activity <=${idle_min}m) share ${cwd} — isolate with \`claude --worktree ${base}-wt${sfx}\` or commit explicit paths only."
+  python3 "$HOOK_DIR/peer-work-visibility.py" "$cwd" "$my_sid" 2>/dev/null || true
+  "$HOOK_DIR/hook-trigger-log.sh" "peer-session-warn" "warn" "peers=${peers}" 2>/dev/null || true
 fi
 
 if git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
