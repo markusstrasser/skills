@@ -1,6 +1,6 @@
 # ML Ladder — Detailed Preflight Gates, RL Traps & Operational Checks
 
-Full operational detail extracted from `ml-ladder/SKILL.md` (preserving all thresholds, citations, and invariants). Read before designing a paid campaign, auditing a Data-vs-Compute confounder, debugging RL reward/scaling traps, or inspecting observation/action/PPO boundaries.
+Full operational detail extracted from `ml-ladder/SKILL.md`. Read before designing a paid campaign, auditing a Data-vs-Compute confounder, debugging RL reward/scaling traps, or inspecting observation/action/PPO boundaries.
 
 ## Table of Contents
 
@@ -8,6 +8,7 @@ Full operational detail extracted from `ml-ladder/SKILL.md` (preserving all thre
 - [1. Paid Run Rigor, Receipts & Literature Hygiene](#1-paid-run-rigor-receipts--literature-hygiene)
 - [3. ML/RL Trap Screen: Goodhart, Collapse & Small-to-Large Transfer](#3-mlrl-trap-screen-goodhart-collapse--small-to-large-transfer)
 - [6. Multi-Seed & On-Policy PPO Invariants](#6-multi-seed--on-policy-ppo-invariants)
+- [7. Loader & Held-Out Contamination Checks](#7-loader--held-out-contamination-checks)
 - [8. Observation, Action-Space, Temporal Horizon & Token-Utilization Audits](#8-observation-action-space-temporal-horizon--token-utilization-audits)
 - [9. Watched Episodes & Cheap Trace Readers](#9-watched-episodes--cheap-trace-readers)
 - [Intervene Before Explaining & Reporting Details](#intervene-before-explaining--reporting-details)
@@ -59,6 +60,11 @@ An eval score that picks checkpoints, ideas, or designs is an objective too: it 
 - In on-policy PPO, never resample dropout masks between rollout and update (verify `ep0 |ratio - 1| == 0`, and beware `Dropout → LayerNorm` `sqrt(1-p)` scale jumps between `eval()` and `train()`).
 - Report both stochastic and greedy evals using an unclipped categorical sampler (`torch.multinomial`, never clipped-uniform Gumbel).
 - Randomize order for latency microbenchmarks.
+
+## 7. Loader & Held-Out Contamination Checks
+
+- **Loader label/reward sanity (row 1):** Print the loader's distinct label or reward values before training to catch constant/collapsed targets, sign inversions, or broken encoding before spending compute.
+- **Pretrained contamination & split hygiene (row 7):** Split by source (instrument, game, opponent, singer) and assert zero shared groups. Check the pretrained model's training data for your test set before attributing held-out scores to generalization. Keep a once-scored reserve and a usage log of every held-out item.
 
 ## 8. Observation, Action-Space, Temporal Horizon & Token-Utilization Audits
 

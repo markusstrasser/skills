@@ -7,24 +7,24 @@ argument-hint: "[what you are about to run or the result you are reading]"
 
 # ML ladder: make the smallest thing work, then change one lever
 
-Across 67 dated incidents in 5 projects, zeros and wins were credited to the learner when the harness, panel, or trivial policy explained them — and agents launched more runs instead of a minutes-long intervention.
+Across 67 incidents in 5 projects, zeros and wins were credited to the learner when the harness, panel, or trivial policy explained them — launching more runs instead of a minutes-long intervention.
 
-Checks take seconds to minutes and never block a cheaper run; after two procedure rounds without a new measurement, launch. Compile recurring checks into one immutable repo referee once — never pay a frontier model to recount logs. If ceremony exceeds compute by >2× on `$0` runs, fix the loop first.
+Checks take seconds to minutes and never block a cheaper run; after two procedure rounds without a measurement, launch. Compile checks into one immutable referee once — never pay a frontier model to recount logs. If ceremony exceeds compute >2× on `$0` runs, fix the loop first.
 
 ## 1. Preflight: scale rigor to the spend
 
 - **Local `$0` dev:** Skip `preflight.json`. Run the immutable referee; log 3 lines (hypothesis, score vs strongest control, keep/kill) + one watched episode (row 9).
 - **Paid (`>$5` single/campaign or `>=3` chained runs), multi-hour, or promotion claims:** Run full preflight + `scripts/preflight_check.py preflight.json --arm-score <k/n>`. Paid Modal (`--max-dollars > 0.50`) requires a fresh (`<48h`) SHA-256 `ml-diag-receipt/2` (`~/.claude/rules/ml-spend-and-playtest.md`). Exhaust `$0`/`<$2` low-level/generalist levers and pull `frontier brief --auto . --lenses <lenses>` + `frontier shepard` + `frontier hot --days 7` first; run `$0` mech-interp + trace autopsy + dev eval after every paid run.
-- **Effectiveness > efficiency:** No >20m tuning <20% speedups while headline score is flat. Full thresholds & citations: `references/preflight-gates.md`.
+- **Effectiveness > efficiency:** No >20m tuning <20% speedups while score is flat. Details: `references/preflight-gates.md`.
 
 0. **Data-vs-Compute Confounder Gate** *(before algo/arch/HP contrasts or graveyard kills)*: Run `scripts/preflight_check.py --check-data-confounders <audit.json> --require-complete` (`tier`: `SCREEN` warns only, never writes Graveyard; `CONFIRM` requires `>=3` seeds or structural proof + fired manipulation checks; `run_purpose: "substrate_fix"` for repairs). Checks teacher ceiling, stomp share `<=25%`, feature/action support (`executed > 0`), KL/prior lag `<=15pp`, and matched sample ratio (`>=0.80`) + non-rising slope before capacity-coupled kills. Tag `regime_validity`: `MECHANISTIC | REGIME_BOUND | VOID_CONFOUNDED`.
-1. **The thing ran:** Known-solvable case scores >0 through this harness; every offered action changes state; effective configs printed and distinct; planted defect fails eval.
+1. **The thing ran:** Known-solvable case scores >0 through this harness; every offered action changes state; effective configs printed and distinct; loader's distinct label or reward values printed; planted defect fails eval.
 2. **Trivial policies on exact panel:** Score constant, blind, random, and scripted-opponent baselines on the deployed pipeline/seeds. If one hits the pass bar, fix the panel first.
 3. **Objective & RL Trap Screen:** Score the real paired outcome; run `scripts/preflight_check.py --check-objective <cfg.json>` before launch to fail payoff inversions (`V_win_fast > V_lose_fast >= max(V_lose_late, V_timeout)`), check collapse (`DEAD_TOKEN`), separate `content-coupled` vs `capacity-coupled` levers, and track only the 4 read-only scalars (`slope_log_elo`, `critic_health`, `policy_headroom`, `local_redundancy_grad2`; never gate on `sRank`/`FAU`/`||θ||_2`). Full rules: `references/preflight-gates.md` §3.
 4. **Reachability:** Name a measured policy per verdict; compute untrained completion odds. Unreachable events cannot be fixed by reward/arch tweaks.
 5. **The smallest version:** Solve the smallest sub-skill or known-answer probe in minutes; full runs follow a timed smoke.
 6. **Determinism, multi-seed & PPO invariants:** Same seed replays identically; two unchanged runs set noise floor. No cross-seed reductions; no PPO dropout resampling between rollout and update (`ep0 |ratio - 1| == 0`); unclipped `torch.multinomial` (`references/preflight-gates.md` §6).
-7. **Held out means held out:** Split by source with zero group leakage; keep a once-scored reserve and usage log.
+7. **Held out means held out:** Split by source with zero group leakage; check pretrained model's training data for test-set contamination; keep a once-scored reserve and usage log.
 8. **Obs, action, horizon & token audits:** Verify single-frame contrast, bounded features (`max(|x|) <= 15`, no NaN/sentinels), teacher round-trip through exact action/chunk space, physical-unit horizon (`window × median_dt >= domain_key_horizon_s` via `--check-objective`), linear-probe ceiling, and `(chosen/legal)` utilization (`DEAD_TOKEN`, `TV`, `UNREAD_CONCEPT`) (`references/preflight-gates.md` §8).
 9. **One episode watched:** Inspect one raw replay (or ~50-line play-by-play clustered by a cheap trace reader) before theorizing from tables.
 
@@ -62,8 +62,8 @@ Only the last row buys scale (`>=1e8` steps names the small result justifying it
 
 ## Where the rest lives
 
-- `references/preflight-gates.md`: full confounder, Goodhart/scaling, PPO, obs/horizon/token-utilization, and intervention rules.
+- `references/preflight-gates.md`: confounder, Goodhart/scaling, PPO, obs/horizon/token, and intervention rules.
 - `references/effect-ledger.md`: cross-project RL lever deltas, verdicts, and transferable lessons.
 - `references/examples.md`: dated incidents by lever.
 - `references/procedures.md`: field ladders (Karpathy, Jones, Schulman, Ng, Tuning Playbook, 2026 papers).
-- Sibling skills: `/doe`, `/eval`, `/analyze`, `/verify-before`.
+- Sibling skills: `/doe`, `/eval`, `/analyze`.
