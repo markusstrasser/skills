@@ -267,3 +267,24 @@ def test_unarchive_under_the_disk_floor_restores_nothing(lab):
     result = archive(home, {**env, "DISK_FLOOR_GIB": "100000000"}, "--unarchive", "u")
     assert result.returncode == 75 and "[DEGRADED] lane-archive: DISK LOW: " in result.stdout, result.stdout
     assert not (home / "u.json").exists() and not (home / "u.log").exists()
+
+
+def test_lsof_resolves_usr_sbin_when_omitted_from_cron_path(lab):
+    """Regression: reclaim-rotate-cron omits /usr/sbin from PATH, causing bare 'lsof'
+    to FileNotFoundError and fail closed with exit 75. Positive control: /usr/sbin/lsof
+    fallback succeeds; negative control: missing LANE_ARCHIVE_LSOF still fails closed (exit 75)."""
+    home, ssd, _, env = lab
+    lane(home, "cronlane", {"cronlane.log": "log\n"})
+    # Negative control: nonexistent explicit lsof override must still fail closed with exit 75.
+    degraded = archive(home, {**env, "LANE_ARCHIVE_LSOF": "/nonexistent/lsof"}, "--apply")
+    assert degraded.returncode == 75, degraded.stdout + degraded.stderr
+    assert "[DEGRADED] lane-archive: lsof failed or gave no answer" in degraded.stdout
+    assert archived(ssd) == [] and (home / "cronlane.log").is_file()
+
+    # Positive control: cron-like PATH without /usr/sbin still finds /usr/sbin/lsof and archives.
+    if Path("/usr/sbin/lsof").is_file():
+        cron_env = {**env, "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"}
+        ok = archive(home, cron_env, "--apply")
+        assert ok.returncode == 0, ok.stdout + ok.stderr
+        assert "ARCHIVED cronlane -> " in ok.stdout
+        assert not (home / "cronlane.json").exists()

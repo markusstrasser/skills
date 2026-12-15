@@ -381,10 +381,31 @@ def check(home, row, owned, now):
     row.size = sum(item.st_size for _, item in row.items if stat.S_ISREG(item.st_mode))
 
 
+def find_lsof():
+    """Resolve lsof binary: explicit override, PATH lookup, then standard sbin locations.
+
+    Cron/launchd environments (e.g. reclaim-rotate-cron) often omit /usr/sbin from PATH,
+    causing bare 'lsof' to raise FileNotFoundError and fail closed with exit 75.
+    """
+    override = os.environ.get("LANE_ARCHIVE_LSOF")
+    if override:
+        return override
+    found = shutil.which("lsof")
+    if found:
+        return found
+    for candidate in ("/usr/sbin/lsof", "/usr/bin/lsof"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
 def open_paths():
     """{path: pid} for every open file and cwd, from one lsof pass; None when lsof fails or gives no answer."""
+    lsof_bin = find_lsof()
+    if not lsof_bin:
+        return None
     try:
-        result = subprocess.run(["lsof", "-w", "-n", "-P", "-F", "pn"], capture_output=True, check=False, timeout=120)
+        result = subprocess.run([lsof_bin, "-w", "-n", "-P", "-F", "pn"], capture_output=True, check=False, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return None
     # A killed or failing lsof can stop halfway; a truncated list would read as "nothing open".
