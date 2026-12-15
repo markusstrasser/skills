@@ -1,6 +1,6 @@
 ---
 name: model-guide
-description: "Choose model and effort: cheapest frontier model that passes the verifier, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.5, GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI, SubQ Savant/Snap). Flags: /llmx-guide."
+description: "Choose model and effort: highest quality on $0 subscriptions (never ration to low/medium on hard/unattended work), cheapest passing tier on metered API, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.5, GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI, SubQ Savant/Snap). Flags: /llmx-guide."
 user-invocable: true
 argument-hint: '[task description or model name]'
 effort: low
@@ -12,8 +12,8 @@ Choose a model and effort from the principles below, then read the model's refer
 
 ## Principles (full wording and evidence: [principles.md](references/principles.md))
 
-1. **Use the cheapest model and effort that passes the task's verifier.** The brief's verifier sets the tier, not how hard the task feels; a gate-less brief makes your review the gate ([Dispatch Economics](references/dispatch-economics.md)).
-2. **Subscription: every tier is $0, so choose strictly by quality — ignore low-quota warnings and never ration or downgrade around remaining %; switch only on a hard limit (429 / exit 6). Metered: the cheapest tier that passes.** Claude runs on the subscription only; metered Anthropic API needs an explicit request.
+1. **Subscription ($0): choose strictly by quality — never ration or downgrade to `low`/`medium` on hard, complex, or unattended work.** Use `high`/`xhigh` (or `max` for formal proofs, architecture, and deep audits); reserve `low`/`medium` strictly for fast bounded chat/scouts or trivial mechanical edits with a strict gate. Ignore low-quota warnings and never ration around remaining %; switch only on a hard limit (429 / exit 6). Claude runs on the subscription only; metered Anthropic API needs an explicit request.
+2. **Metered API: use the cheapest frontier model and effort that passes the task's verifier.** The brief's verifier sets the tier, not how hard the task feels; a gate-less brief makes your review the gate ([Dispatch Economics](references/dispatch-economics.md)).
 3. **Route only to the Pareto frontier: retire dominated models and migrate their callers.** A dominated id left in an allowlist gets picked by accident.
 4. **Effort is a per-model dial tuned against the verifier. Never switch to a weaker model as a fix.** Effort names do not carry across models (Opus 5.5 at `low` collapses on research). Prefer tools and in-loop checks over extra thinking ([trilemma](references/selection-trilemma.md)).
 5. **Cross-model review for consequential judgment; a model grading its own output is not review.** Run a second diverse pass and check every fact a reviewer asserts ([review pattern](references/cross-model-review.md)).
@@ -29,12 +29,12 @@ Choose a model and effort from the principles below, then read the model's refer
 
 | Model | Role | Transport |
 |---|---|---|
-| [claude-opus-5-5](references/models/claude-opus-5-5.md) | Default Claude: coding (`medium`), hard work (`xhigh`), architecture (`max`), research (`high`+) | Subscription: `opus` alias, Agent tool, `llmx --subscription` |
+| [claude-opus-5-5](references/models/claude-opus-5-5.md) | Default Claude: complex/unattended coding, review & research (`high`/`xhigh`), architecture (`max`); `medium` only for routine bounded edits (never pre-ration on `$0` sub; avoid `low` on research/unattended) | Subscription: `opus` alias, Agent tool, `llmx --subscription` |
 | [claude-fable-5-2](references/models/claude-fable-5-2.md) | **Expensive: reserve for big designs and irreversible, important calls** (operator 2026-12-09); routine reviews, labeling and checks go to Astra or Gemini Neon. Named-edge lane: knowledge/table/workflow work, long agentic coding at `high`/`xhigh` (not `max`), orchestrator, and **low-token `--lean` packet reviews** (`-e high` routine brief/assumption checks, `-e xhigh` one-shot meta-systemic/seam/verifier audits over pre-grounded packets); vendor claims unmeasured locally | Subscription (`fable` alias, `llmx --subscription`, `llmx --subscription --lean`), Fable allowance |
 | [claude-opus-5](references/models/claude-opus-5.md) | Cyber and dual-use biology work; lanes pinned to it | Subscription, exact id only |
 | [claude-sonnet-5-5](references/models/claude-sonnet-5-5.md) | Cost tier: gated coding, no-gate mechanical work, injection-heavy input | Subscription: `sonnet` alias, Agent tool, `llmx --subscription` |
 | claude-haiku-5-5 | Cheapest Claude: classification, routing, extraction, hook judges ($0.10/$0.50 under 100K prompt tokens, $0.50/$2.50 above; adaptive thinking, default `medium`) | Subscription: `haiku` alias, `llmx --subscription` |
-| [gpt-6.3-astra](references/models/gpt-6.3-astra.md) | Default GPT. Use `low` for bounded chat, extraction and scouts, `medium` for coding agents and full reviews, `high` or above for formal checks and consequential audits. | Codex subscription or API |
+| [gpt-6.3-astra](references/models/gpt-6.3-astra.md) | Default GPT. Use `high`/`xhigh`/`max` for complex/unattended coding, formal checks, and consequential audits; `medium` only for routine bounded edits/reviews; `low` for quick chat, extraction, and scouts. | Codex subscription or API |
 | [gpt-6.2-sol](references/models/gpt-6.2-sol.md) | Metered bulk extraction at `low`, cost-sensitive reasoning with a verifier at `medium`, premise scout fallback at `high`. Keep a second reviewer for conceptual work. [Task costs](references/BENCHMARKS.md) | Codex subscription or API |
 | [grok-4.7](references/models/grok-4-7.md) | Not a reviewer since 2026-10-30 (Markus: reviews run on Astra or Opus; Cursor subscription unverified). Was: opt-in read-only repo critique axis; Grok Build headless | cursor-agent `grok-4.7-<effort>[-fast]`; `grok` CLI; xAI API unverified |
 | [gemini-4-carbon](references/models/gemini.md) | Default Gemini since 2026-11-11 (operator): the one Gemini call per critique (`arch`), never the sole reviewer; unmeasured here, Argon was a weak agentic coder | agy subscription (`llmx -p agy`, `lane --worker agy`); metered API (`-p google`) only on explicit request (operator 2026-12-14) |
