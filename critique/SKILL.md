@@ -1,8 +1,8 @@
 ---
 name: critique
-description: "Use when: /critique, 'review plan', 'what's wrong', fact-check plans/findings/closeout. Modes: model, verify, close. NOT code diffs (/diff-review) — critique owns design/plan layer."
+description: "Use when: /critique, 'review plan', 'what's wrong', fact-check plans/findings/closeout, or opt-in periodic mid-run audit (--cadence). Modes: model, verify, close, periodic. NOT code diffs (/diff-review) — critique owns design/plan layer."
 user-invocable: true
-argument-hint: <mode> [target]
+argument-hint: "<mode> [target] [--cadence <min> --effort high --post-if-blocking]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent]
 effort: high
 ---
@@ -21,6 +21,7 @@ Review plans and designs, verify model findings against code, or close an implem
 | Explicit `audit-plan`, or audit backlog (≥15 open items) plus remediation plan | `audit-plan` | [Repo audit plan review](lenses/repo-audit-plan-review.md) |
 | Explicit `verify`, or findings/audit output with no plan | `verify` | [Verification](lenses/verification.md) |
 | Explicit `close`, or a recent plan with implementation commits since plan start | `close` | [Plan close review](lenses/plan-close-review.md) |
+| Opt-in `--cadence <min>` for long/overnight autonomous runs (`--effort high --post-if-blocking`) | `periodic` | [Periodic audit](lenses/periodic-audit.md) |
 
 Actual diff review always routes to diff-review. For other artifacts, explicit modes take precedence; with no mode, check close, audit-plan, verify, and finally model.
 
@@ -30,7 +31,8 @@ Actual diff review always routes to diff-review. For other artifacts, explicit m
 - Skip the close workflow for trivial plans (<30 lines, one function, obvious correctness), research/analysis that produces no code, and config/data-only changes with no logic changes. Use the checks appropriate to the artifact.
 - Audit-plan is the repo-inventory workflow: fresh same-session lane evidence can be reused; otherwise its first audit pass requires repo lanes before critics. It is not the default for an ordinary plan.
 - Model review is convergent. Use `/brainstorm` for divergent ideation. Extra cosigners, formal review, and broader presets are conditional choices in the selected workflow, not automatic additions.
-- You choose each axis's model and effort: `--model AXIS=MODEL`, `--effort AXIS=LEVEL`. For a non-code packet run the Claude axis on Fable 5.2 (`--model claude=claude-fable-5-2 --effort claude=high`); details in [Dispatch](references/dispatch.md).
+- You choose each axis's model and effort: `--model AXIS=MODEL`, `--effort AXIS=LEVEL`. Routine mid-run and periodic critiques default to `effort=high` (not `max`); for non-code packets run `--model claude=claude-fable-5-2 --effort claude=high`; details in [Dispatch](references/dispatch.md).
+- **Opt-in periodic cadence only:** `--cadence <min> --effort high --post-if-blocking` is strictly opt-in for multi-hour/overnight runs (never wire as a Stop hook).
 - Gemini axes use headless Antigravity on the signed-in account. Presets request Neon at high effort. Check available variants with `agy models`. Use `--gemini-api` to select the metered Google route.
 
 ## Shared review contracts
