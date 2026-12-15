@@ -23,88 +23,33 @@
 # NOTE: no `trap 'exit 0' ERR` here — it would swallow Python's exit 2.
 
 INPUT=$(cat)
+HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-VERDICT=$(python3 - "$INPUT" <<'PY'
-import sys, json, re, shlex
+VERDICT=$(python3 - "$INPUT" "$HOOK_DIR" <<'PY'
+import sys, json
 
 try:
     data = json.loads(sys.argv[1])
 except Exception:
     sys.exit(0)
 
-cmd = (data.get("tool_input", {}) or {}).get("command", "")
+ti = data.get("tool_input", {}) or {}
+cmd = ti.get("command", "") or ""
 if not cmd or "stash" not in cmd:
     sys.exit(0)
 
-segments = re.split(r"&&|\|\||;|\||\n", cmd)
+hooks_dir = sys.argv[2]
+if hooks_dir not in sys.path:
+    sys.path.insert(0, hooks_dir)
 
+from lib_git_stash_policy import classify_git_stash_command
 
-def stash_call(seg: str):
-    """Return (is_git_stash, subcommand_args) for a segment, or (False, None)."""
-    seg = seg.strip()
-    try:
-        parts = shlex.split(seg)
-    except ValueError:
-        if re.match(r"(?:[A-Za-z_]\w*=\S+\s+)*git\s+(-\S+\s+)*stash\b", seg):
-            return True, None
-        return False, None
-    i = 0
-    while i < len(parts) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", parts[i]):
-        i += 1
-    if i >= len(parts) or parts[i] != "git":
-        return False, None
-    j = i + 1
-    while j < len(parts) and parts[j].startswith("-"):
-        j += 2 if parts[j] in ("-C", "-c") else 1
-    if j >= len(parts) or parts[j] != "stash":
-        return False, None
-    return True, parts[j + 1:]
-
-
-_READONLY_STASH_SUBCMDS = {"list", "show"}
-_STASH_REF_RE = re.compile(r"^(?:refs/)?stash@\{\d+\}$")
-
-
-def classify_stash(args) -> str:
-    """Classify a `git stash` invocation as:
-      - 'safe': list/show, path-limited push/save -- <paths>, or pop/apply with explicit stash@{N} ref.
-      - 'always_block_pop_apply': bare pop/apply without explicit stash@{N} ref (shared across worktrees!).
-      - 'peer_gated': bare `git stash`, unscoped push/save, drop/clear/branch/create/store, or unparseable.
-    """
-    if args is None or not args:
-        return "peer_gated"
-    sub = args[0]
-    if sub in _READONLY_STASH_SUBCMDS:
-        return "safe"
-    if sub in ("push", "save"):
-        if "--" in args[1:]:
-            dd = args.index("--", 1)
-            if any(tok.strip() for tok in args[dd + 1:]):
-                return "safe"
-        return "peer_gated"
-    if sub in ("pop", "apply"):
-        rest = args[1:]
-        positionals = [tok for tok in rest if not tok.startswith("-")]
-        if any(_STASH_REF_RE.fullmatch(tok) for tok in positionals):
-            return "safe"
-        return "always_block_pop_apply"
-    return "peer_gated"
-
-
-verdict = "SAFE"
-for seg in segments:
-    hit, args = stash_call(seg)
-    if not hit:
-        continue
-    cls = classify_stash(args)
-    if cls == "always_block_pop_apply":
-        verdict = "BARE_POP_APPLY"
-        break
-    if cls == "peer_gated":
-        verdict = "PEER_GATED"
-
-if verdict != "SAFE":
-    print(verdict)
+cwd = str(ti.get("workdir") or data.get("cwd") or "")
+verdict = classify_git_stash_command(cmd, cwd=cwd)
+if verdict == "always_block_pop_apply":
+    print("BARE_POP_APPLY")
+elif verdict == "peer_gated":
+    print("PEER_GATED")
 sys.exit(0)
 PY
 )
@@ -115,7 +60,7 @@ if [ "$rc" -ne 0 ] || [ -z "$VERDICT" ]; then
 fi
 
 if [ "$VERDICT" = "BARE_POP_APPLY" ]; then
-    ~/Projects/skills/hooks/hook-trigger-log.sh "git-stash-guard" "block" \
+    "$HOOK_DIR/hook-trigger-log.sh" "git-stash-guard" "block" \
         "bare_pop_apply cmd=$(printf '%s' "$INPUT" | python3 -c 'import sys,json
 try:
     print(((json.load(sys.stdin).get("tool_input",{}) or {}).get("command") or "")[:80])
@@ -124,19 +69,20 @@ except Exception:
 
     cat >&2 <<MSG
 BLOCK: bare \`git stash pop\` / \`git stash apply\` without an explicit \`stash@{N}\`
-ref is banned (global <git_rules>) — \`refs/stash\` is shared across ALL linked
-worktrees of a repository, so a bare pop/apply silently pops or conflicts with a
-peer worktree's stash entry even when no peer shares your current directory.
+or commit SHA ref is banned (global <git_rules>) — \`refs/stash\` is shared across
+ALL linked worktrees of a repository, so a bare pop/apply silently pops or
+conflicts with a peer worktree's stash entry even when no peer shares your
+current directory.
 
 Use this exact safe sequence instead:
   1. Inspect entries first: \`git stash list\` (and \`git stash show -p stash@{N}\`)
-  2. Pop/apply by explicit ref: \`git stash pop stash@{N}\` or \`git stash apply stash@{N}\`
+  2. Apply by immutable SHA (\`git rev-parse stash@{N}\` -> \`git stash apply <sha>\`)
+     or pop/apply by explicit ref: \`git stash pop stash@{N}\` / \`git stash apply stash@{N}\`
 MSG
     exit 2
 fi
 
 # Rare path only: a peer-gated `git stash` subcommand was seen.
-HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PEER_SESSION_COUNT_BIN="${PEER_SESSION_COUNT_BIN:-$HOOK_DIR/peer-session-count.sh}"
 CWD=$(printf '%s' "$INPUT" | python3 -c 'import sys,json
 try:

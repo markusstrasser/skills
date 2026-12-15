@@ -82,6 +82,36 @@ def main():
           "$(cat a)" in lib.live_mask('echo "$(cat a)"')
           and "$(cat b)" in lib.live_mask("cat <<EOF\nit's $(cat b)\nEOF\necho ok"))
 
+    # shell_scan (B6/B8/B12): single left-to-right mask + segments respecting escapes, comments, heredocs
+    esc = r"printf '%s\n' label\;python3"
+    m_esc, segs_esc = lib.shell_scan(esc)
+    check("shell_scan masks escaped semicolon and keeps 1 segment",
+          len(segs_esc) == 1 and m_esc[esc.index("\\")] and m_esc[esc.index(";")])
+
+    cont = "ssh host \\\n  python3 /srv/x.py"
+    m_cont, segs_cont = lib.shell_scan(cont)
+    check("shell_scan masks backslash-newline continuation and keeps 1 segment",
+          len(segs_cont) == 1 and m_cont[cont.index("\\")] and m_cont[cont.index("\n")])
+
+    cmt = "# don't clobber\ngit commit -m 'Fix runner\npython3 -m foo now works'"
+    _, segs_cmt = lib.shell_scan(cmt)
+    check("shell_scan comment apostrophe does not invert quote parity",
+          len(segs_cmt) == 1 and cmt[segs_cmt[0][0]:segs_cmt[0][1]].startswith("git commit -m 'Fix runner"))
+
+    hd = "cat <<'EOF'\ndon't\npython3 inside\nEOF\npython3 outside.py"
+    m_hd, segs_hd = lib.shell_scan(hd)
+    check("shell_scan heredoc apostrophe does not mask trailing command",
+          len(segs_hd) == 2
+          and hd[segs_hd[0][0]:segs_hd[0][1]] == "cat <<'EOF'"
+          and hd[segs_hd[1][0]:segs_hd[1][1]] == "python3 outside.py"
+          and m_hd[hd.index("python3 inside")]
+          and not m_hd[hd.index("python3 outside.py")])
+
+    dq_hd = "git commit -m \"$(cat <<'EOF'\nShe said \"don't\"\ngit stash pop\nEOF\n)\""
+    _, segs_dq_hd = lib.shell_scan(dq_hd)
+    check("shell_scan quoted $(cat <<'EOF'...) with inner quotes stays 1 segment",
+          len(segs_dq_hd) == 1)
+
     fails = sum(1 for _, ok in CHECKS if not ok)
     print(f"{len(CHECKS) - fails}/{len(CHECKS)} passed")
     sys.exit(1 if fails else 0)

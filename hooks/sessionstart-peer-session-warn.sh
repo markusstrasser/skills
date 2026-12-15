@@ -30,8 +30,12 @@ peers="$(PEER_ACTIVE_MAX_IDLE_SEC="$PEER_ACTIVE_MAX_IDLE_SEC" "$PEER_SESSION_COU
 if [ "$peers" -ge 1 ]; then
   base="$(basename "$cwd")"
   sfx="$(date +%H%M 2>/dev/null || echo 2)"
-  idle_min=$((PEER_ACTIVE_MAX_IDLE_SEC / 60))
-  echo "⚠ PEER SESSION: ${peers} active peer session(s) (activity <=${idle_min}m) share ${cwd} — isolate with \`claude --worktree ${base}-wt${sfx}\` or commit explicit paths only."
+  if [ "$PEER_ACTIVE_MAX_IDLE_SEC" -gt 0 ] 2>/dev/null; then
+    idle_min=$((PEER_ACTIVE_MAX_IDLE_SEC / 60))
+    echo "⚠ PEER SESSION: ${peers} active peer session(s) (activity <=${idle_min}m) share ${cwd} — isolate with \`claude --worktree ${base}-wt${sfx}\` or commit explicit paths only."
+  else
+    echo "⚠ PEER SESSION: ${peers} active peer session(s) share ${cwd} — isolate with \`claude --worktree ${base}-wt${sfx}\` or commit explicit paths only."
+  fi
   python3 "$HOOK_DIR/peer-work-visibility.py" "$cwd" "$my_sid" 2>/dev/null || true
   "$HOOK_DIR/hook-trigger-log.sh" "peer-session-warn" "warn" "peers=${peers}" 2>/dev/null || true
 fi
@@ -48,7 +52,7 @@ if git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     behind="$(git -C "$cwd" rev-list --count HEAD.."$main_ref" 2>/dev/null || echo 0)"
     if [ "${behind:-0}" -ge 10 ]; then
       echo "⚠ STALE BASE: ${cwd} is ${behind} commit(s) behind ${main_ref} (\`git -C \"${cwd}\" fetch origin && git -C \"${cwd}\" rebase ${main_ref}\`)."
-      ~/Projects/skills/hooks/hook-trigger-log.sh "worktree-stale-base" "warn" "behind=${behind}" 2>/dev/null || true
+      "$HOOK_DIR/hook-trigger-log.sh" "worktree-stale-base" "warn" "behind=${behind}" 2>/dev/null || true
     fi
   fi
 fi

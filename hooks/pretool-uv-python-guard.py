@@ -23,12 +23,19 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
-_HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-_SEGMENT_SEP = re.compile(r"&&|\|\||[;|\n]")
-_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|[^\s;&|()<>]*)$")
+_HOOKS_DIR = str(Path(__file__).resolve().parent)
+if _HOOKS_DIR not in sys.path:
+    sys.path.insert(0, _HOOKS_DIR)
+
+from lib_bash_cmd_strip import shell_scan  # noqa: E402
+
+_ASSIGN_RE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|(?:\\.|[^\s;&|()<>\\])*)$"
+)
 _CONTROL_WORDS = frozenset({"if", "elif", "then", "else", "do", "!", "{"})
 _SIMPLE_WRAPPERS = frozenset({"command", "exec", "nohup"})
 _SHELL_NAMES = frozenset({"sh", "bash", "zsh"})
@@ -36,79 +43,50 @@ _BARE_PY_NAMES = frozenset({"python", "python3"})
 _UV_NO_SUBPROJECT_FLAGS = frozenset({"--project", "--directory", "--no-project", "--isolated", "--script", "--with"})
 _VAR_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
 
+# Empirically verified against `uvx --help` (`uv tool run`):
+_UVX_WITH_OPTS = frozenset({"-w", "--with", "--with-editable", "--with-requirements"})
+_UVX_VALUE_OPTS = frozenset({
+    "--from",
+    "-w", "--with", "--with-editable", "--with-requirements",
+    "-c", "--constraints", "-b", "--build-constraints", "--overrides",
+    "--env-file", "--python-platform", "--torch-backend",
+    "--index", "--default-index", "-i", "--index-url", "--extra-index-url",
+    "-f", "--find-links", "--index-strategy", "--keyring-provider",
+    "-P", "--upgrade-package", "--upgrade-group", "--resolution",
+    "--prerelease", "--prerelease-package", "--fork-strategy",
+    "--exclude-newer", "--exclude-newer-package", "--no-sources-package",
+    "--reinstall-package", "--link-mode",
+    "-C", "--config-setting", "--config-settings-package",
+    "--no-build-isolation-package", "--no-build-package", "--no-binary-package",
+    "--cache-dir", "--refresh-package",
+    "-p", "--python",
+    "--color", "--allow-insecure-host", "--directory", "--project", "--config-file",
+})
+_UVX_SHORT_VALUE_OPTS = frozenset({"-w", "-c", "-b", "-i", "-f", "-P", "-C", "-p"})
+
 
 def _masked(cmd: str) -> list[bool]:
-    """True at every offset inside quotes or a heredoc body, where no command separator lives."""
-    mask = [False] * len(cmd)
-    i = 0
-    n = len(cmd)
-    quote = ""
-    while i < n:
-        ch = cmd[i]
-        if quote == "'":
-            mask[i] = True
-            if ch == "'":
-                quote = ""
-            i += 1
-        elif quote == '"':
-            mask[i] = True
-            if ch == "\\" and i + 1 < n:
-                mask[i + 1] = True
-                i += 2
-                continue
-            if ch == '"':
-                quote = ""
-            i += 1
-        else:
-            if ch == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if ch in "'\"":
-                quote = ch
-                mask[i] = True
-            i += 1
-
-    for match in _HEREDOC.finditer(cmd):
-        if mask[match.start()]:
-            continue
-        body_start = cmd.find("\n", match.end())
-        if body_start < 0:
-            continue
-        cursor = body_start + 1
-        while cursor < n:
-            line_end = cmd.find("\n", cursor)
-            line_end = n if line_end < 0 else line_end
-            line = cmd[cursor:line_end]
-            if (line.lstrip("\t") if match.group(1) else line) == match.group(3):
-                break
-            cursor = line_end + 1
-        for idx in range(body_start, min(cursor, n)):
-            mask[idx] = True
-    return mask
+    """True at every offset inside quotes, escapes, comments, or heredoc bodies."""
+    return shell_scan(cmd)[0]
 
 
 def _split_segments(cmd: str) -> list[tuple[int, int]]:
     """Return `(start, end)` spans of top-level simple command segments."""
-    mask = _masked(cmd)
-    seps = [(m.start(), m.end()) for m in _SEGMENT_SEP.finditer(cmd) if not mask[m.start()]]
-    out: list[tuple[int, int]] = []
-    pos = 0
-    for s, e in seps:
-        if s > pos:
-            out.append((pos, s))
-        pos = e
-    if pos < len(cmd):
-        out.append((pos, len(cmd)))
-    return out
+    return shell_scan(cmd)[1]
 
 
 def _tokenize_segment(cmd: str, start: int, end: int) -> list[tuple[int, int, str]]:
-    """Tokenize `[start, end)` into `(tok_start, tok_end, raw_token)` respecting shell quotes."""
+    """Tokenize `[start, end)` into `(tok_start, tok_end, raw_token)` respecting shell quotes and line continuations."""
     tokens: list[tuple[int, int, str]] = []
     i = start
     while i < end:
-        while i < end and cmd[i] in " \t\r":
-            i += 1
+        while i < end:
+            if cmd[i] in " \t\r":
+                i += 1
+            elif cmd[i] == "\\" and i + 1 < end and cmd[i + 1] == "\n":
+                i += 2
+            else:
+                break
         if i >= end:
             break
         if cmd[i] == "#":
@@ -132,6 +110,11 @@ def _tokenize_segment(cmd: str, start: int, end: int) -> list[tuple[int, int, st
                 if ch in " \t\r":
                     break
                 if ch == "\\" and i + 1 < end:
+                    if cmd[i + 1] == "\n":
+                        if i + 2 >= end or cmd[i + 2] in " \t\r":
+                            break
+                        i += 2
+                        continue
                     i += 2
                     continue
                 if ch in "'\"":
@@ -147,6 +130,9 @@ def _unquote(tok: str) -> str:
     if len(tok) >= 2 and tok[0] == '"' and tok[-1] == '"':
         inner = tok[1:-1]
         return re.sub(r'\\(["\\$`\n])', r"\1", inner)
+    if "\\" in tok:
+        tok = tok.replace("\\\n", "")
+        return re.sub(r"\\(.)", r"\1", tok)
     return tok
 
 
@@ -329,6 +315,46 @@ def _find_shell_c_arg(tokens: list[tuple[int, int, str]], head_idx: int) -> tupl
     return None
 
 
+def _parse_uvx_command(
+    tokens: list[tuple[int, int, str]],
+    head_idx: int,
+) -> tuple[bool, int | None]:
+    """Parse `uvx [OPTIONS] [COMMAND ...]` -> `(has_with, command_token_index)`."""
+    has_with = False
+    k = head_idx + 1
+    n = len(tokens)
+    while k < n:
+        tok = _unquote(tokens[k][2])
+        if tok == "--":
+            k += 1
+            return has_with, (k if k < n else None)
+        if tok.startswith("--"):
+            if "=" in tok:
+                opt = tok.split("=", 1)[0]
+                if opt in _UVX_WITH_OPTS:
+                    has_with = True
+                k += 1
+            else:
+                if tok in _UVX_WITH_OPTS:
+                    has_with = True
+                k += 2 if tok in _UVX_VALUE_OPTS else 1
+            continue
+        if tok.startswith("-") and len(tok) > 1:
+            if tok in _UVX_VALUE_OPTS:
+                if tok in _UVX_WITH_OPTS:
+                    has_with = True
+                k += 2
+            elif tok[:2] in _UVX_SHORT_VALUE_OPTS:
+                if tok.startswith("-w"):
+                    has_with = True
+                k += 1
+            else:
+                k += 1
+            continue
+        return has_with, k
+    return has_with, None
+
+
 def _subproject_for_pythonpath(
     pythonpath: str,
     cwd: Path | None,
@@ -406,30 +432,30 @@ def _scan_command(
                 pp = seg_env.get("PYTHONPATH") or exported_pythonpath
                 subproj = _subproject_for_pythonpath(pp, cur_cwd)
                 if subproj:
-                    replacements.append((head_start, run_end, f"{cmd[head_start:run_end]} --project {subproj}"))
+                    replacements.append(
+                        (head_start, run_end, f"{cmd[head_start:run_end]} --project {shlex.quote(subproj)}")
+                    )
             continue
 
-        # Case 2: `uvx python` without `--with` -> always block.
+        # Case 2: `uvx python` without `--with` -> always block (check executable token ONLY).
         if head_base == "uvx":
-            rest_toks = [_unquote(t[2]) for t in tokens[head_idx + 1 :]]
-            has_with = any(t == "--with" or t.startswith("--with=") for t in rest_toks)
-            if not has_with:
-                for k in range(head_idx + 1, len(tokens)):
-                    tk = _unquote(tokens[k][2])
-                    if tk in _BARE_PY_NAMES and _is_invocation_tokens(tokens, k):
-                        return (
-                            "BLOCK: `uvx python` runs an isolated interpreter with NO project deps "
-                            "(the `No module named …` failure mode). Use `uv run python3` from the "
-                            "project root, or `uvx --with <pkg> python3` for a real ephemeral env.",
-                            [],
-                        )
+            has_with, cmd_idx = _parse_uvx_command(tokens, head_idx)
+            if not has_with and cmd_idx is not None:
+                cmd_tok = _unquote(tokens[cmd_idx][2]).split("@", 1)[0]
+                if cmd_tok in _BARE_PY_NAMES and _is_invocation_tokens(tokens, cmd_idx):
+                    return (
+                        "BLOCK: `uvx python` runs an isolated interpreter with NO project deps "
+                        "(the `No module named …` failure mode). Use `uv run python3` from the "
+                        "project root, or `uvx --with <pkg> python3` for a real ephemeral env.",
+                        [],
+                    )
             continue
 
         # Case 3: bare `python` / `python3` in command position.
         if head in _BARE_PY_NAMES and _is_invocation_tokens(tokens, head_idx):
             pp = seg_env.get("PYTHONPATH") or exported_pythonpath
             subproj = _subproject_for_pythonpath(pp, cur_cwd)
-            prefix = f"uv run --project {subproj} " if subproj else "uv run "
+            prefix = f"uv run --project {shlex.quote(subproj)} " if subproj else "uv run "
             replacements.append((head_start, head_end, f"{prefix}{head_raw}"))
             continue
 
@@ -443,13 +469,20 @@ def _scan_command(
                     inner_block, inner_repls = _scan_command(inner_text, cwd=cur_cwd, depth=1)
                     if inner_block:
                         return inner_block, []
+                    outer_q = c_tok[2][0] if c_tok[2] else ""
                     for rs, re_end, repl in inner_repls:
                         if 0 <= rs < len(orig_map) and 0 < re_end <= len(orig_map):
                             orig_s = orig_map[rs]
                             orig_e = orig_map[re_end - 1] + 1
                             # Verify contiguous unmodified slice before splicing.
                             if cmd[orig_s:orig_e] == inner_text[rs:re_end]:
-                                replacements.append((orig_s, orig_e, repl))
+                                if outer_q == "'":
+                                    encoded = repl.replace("'", "'\\''")
+                                elif outer_q == '"':
+                                    encoded = re.sub(r'([\\"$`])', r"\\\1", repl)
+                                else:
+                                    encoded = repl
+                                replacements.append((orig_s, orig_e, encoded))
 
     return None, replacements
 
@@ -514,6 +547,20 @@ def _selftest() -> int:
         ("which python3", "pass"),
         ("git commit -m 'fix `uvx python3` bypass'", "pass"),
         ("cat <<'EOF'\npython3 inside heredoc\nEOF", "pass"),
+        # B6: escaped separators and line continuations must never split or splice
+        (r"printf '%s\n' label\;python3", "pass"),
+        ("ssh host \\\n  python3 /srv/x.py", "pass"),
+        ("uv run --with numpy \\\n  python3 x.py", "pass"),
+        # B8: comment/heredoc apostrophes must not corrupt quote parity
+        ("# don't clobber\ngit commit -m 'Fix runner\npython3 -m foo now works'", "pass"),
+        ("cat <<'EOF'\ndon't\nEOF\npython3 real.py", "block"),
+        # B9: uvx options & arguments taking python/python3 must pass; uvx python3 still blocks
+        ("uvx pyright --pythonpath python3", "pass"),
+        ("uvx ruff check python", "pass"),
+        ("uvx --python python3 ruff check .", "pass"),
+        ("uvx -w duckdb python3 -c 'import duckdb'", "pass"),
+        ("uvx -p 3.12 python3 foo.py", "block"),
+        ("uvx --isolated python3 -c 'import duckdb'", "block"),
     ]
     bad = 0
     for cmd, want in cases:
@@ -542,6 +589,18 @@ def _selftest() -> int:
          "bgrun j1 -- bash -c \"cd /tmp && uv run python3 foo.py\""),
         ("timeout 60 python3 script.py",
          "timeout 60 uv run python3 script.py"),
+        # B6: escaped separators and line continuations pass untouched
+        (r"printf '%s\n' label\;python3", None),
+        (r"echo a\|python3", None),
+        ("ssh host \\\n  python3 /srv/x.py", None),
+        ("uv run --with numpy \\\n  python3 x.py", None),
+        # B8: comment/heredoc apostrophes
+        ("# don't clobber\ngit commit -m 'Fix runner\npython3 -m foo now works'", None),
+        ("cat <<'EOF'\ndon't\nEOF\npython3 real.py",
+         "cat <<'EOF'\ndon't\nEOF\nuv run python3 real.py"),
+        # B9: uvx legitimate tools pass untouched
+        ("uvx pyright --pythonpath python3", None),
+        ("uvx ruff check python", None),
     ]
     for cmd, want in rw_cases:
         got = verdict(cmd, can_rewrite=True)

@@ -284,9 +284,14 @@ def test_dispatcher_auto_mode_triple_chains_uv_venv_and_worktree_cd() -> None:
         assert rerun.stdout == "", repr(rerun.stdout)
 
 
+def _assert_bash_syntax_ok(cmd: str) -> None:
+    proc = subprocess.run(["bash", "-n"], input=cmd, capture_output=True, text=True, timeout=10)
+    assert proc.returncode == 0, f"bash -n failed for {cmd!r}: {proc.stderr}"
+
+
 def test_bgrun_bash_c_worktree_uv_run_bypass_closed() -> None:
     """improvement-log.md:4612: `bgrun ... -- bash -c "cd ${lw} && watchdog-run.sh ... -- uv run ..."`
-    must inherit UV_PROJECT_ENVIRONMENT=<main>/.venv UV_NO_SYNC=1 via outer env injection."""
+    must inherit UV_PROJECT_ENVIRONMENT=<main>/.venv UV_NO_SYNC=1 via env injection before bash."""
     with tempfile.TemporaryDirectory() as tmp:
         main, wt = _repo(Path(tmp))
         cache = str(Path(tmp) / "cache")
@@ -294,16 +299,18 @@ def test_bgrun_bash_c_worktree_uv_run_bypass_closed() -> None:
         # 1. Exact incident shape with outer variable `${lw}` + `bgrun -- bash -c "..."`
         cmd = f'lw={wt}; bgrun canary -- bash -c "cd ${{lw}} && watchdog-run.sh -- uv run python3 run.py"'
         out = _run(cmd, main, HOOK, session_id="s-bgrun-1", cache=cache)
-        want = f'lw={wt}; {_prefix(main)}bgrun canary -- bash -c "cd ${{lw}} && watchdog-run.sh -- uv run python3 run.py"'
+        want = f'lw={wt}; bgrun canary -- {_prefix(main)}bash -c "cd ${{lw}} && watchdog-run.sh -- uv run python3 run.py"'
         assert _command(out) == want, out
-        # Idempotent on rerun (outer UV_PROJECT_ENVIRONMENT governs the command)
+        _assert_bash_syntax_ok(want)
+        # Idempotent on rerun (UV_PROJECT_ENVIRONMENT in same segment governs the command)
         assert _run(want, main, HOOK, session_id="s-bgrun-1", cache=cache) == {}
 
         # 2. Dispatcher chains uv-python-guard + uv-worktree-venv-guard through `bgrun -- bash -c`
         cmd_bare = f'bgrun job2 -- bash -c "cd {wt} && python3 run.py"'
         out_disp = _run(cmd_bare, main, DISPATCH, session_id="s-bgrun-2", cache=cache)
-        want_disp = f'{_prefix(main)}bgrun job2 -- bash -c "cd {wt} && uv run python3 run.py"'
+        want_disp = f'bgrun job2 -- {_prefix(main)}bash -c "cd {wt} && uv run python3 run.py"'
         assert _command(out_disp) == want_disp, out_disp
+        _assert_bash_syntax_ok(want_disp)
 
         # 3. Negative control: `--no-project` inside `bash -c` passes untouched
         cmd_noproj = f"bgrun job3 -- bash -c 'cd {wt} && uv run --no-project python3 run.py'"
@@ -316,6 +323,94 @@ def test_bgrun_bash_c_worktree_uv_run_bypass_closed() -> None:
         # 5. Negative control: `bash -c` in main checkout (not a worktree) passes untouched
         cmd_main = f'bgrun job5 -- bash -c "cd {main} && uv run python3 run.py"'
         assert _run(cmd_main, main, HOOK, session_id="s-bgrun-5", cache=cache) == {}
+
+
+def test_b10_shell_c_subshells_cmdsubst_exec_and_no_cross_project_leak() -> None:
+    """B10: OUT=$(bash -c ...), (bash -c ...), exec bash -c ... stay valid bash & preserve semantics,
+    and mixed-project bash -c scripts never leak the worktree venv into unrelated projects."""
+    with tempfile.TemporaryDirectory() as tmp:
+        main, wt = _repo(Path(tmp))
+        other = Path(tmp) / "other"
+        other.mkdir()
+        (other / "pyproject.toml").write_text(VIRTUAL)
+        (other / ".venv").mkdir()
+        other_r = other.resolve()
+        cache = str(Path(tmp) / "cache")
+        prefix = _prefix(main)
+
+        # Fake uv binary to execute rewritten commands and verify real shell behavior.
+        bin_dir = Path(tmp) / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "uv"
+        fake.write_text('#!/bin/sh\necho "env=$UV_PROJECT_ENVIRONMENT nosync=$UV_NO_SYNC"\n')
+        fake.chmod(0o755)
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+
+        # 1. Command substitution: OUT=$(bash -c "uv run pytest") must set OUT, NEVER dump env
+        cmd_subst = 'OUT=$(bash -c "uv run pytest")'
+        rw_subst = _command(_run(cmd_subst, wt, HOOK, session_id="s-b10-1", cache=cache))
+        assert rw_subst == f'OUT=$({prefix}bash -c "uv run pytest")', rw_subst
+        _assert_bash_syntax_ok(rw_subst)
+        assert _run(rw_subst, wt, HOOK, session_id="s-b10-1", cache=cache) == {}
+        proc = subprocess.run(
+            ["bash", "-c", f'{rw_subst}; printf "CAPTURED=%s" "$OUT"'],
+            cwd=wt, env=env, capture_output=True, text=True, timeout=15,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout == f"CAPTURED=env={main / '.venv'} nosync=1", repr(proc.stdout)
+
+        # 2. Subshell: (bash -c 'uv run pytest') > log must pass bash -n and execute cleanly
+        log_file = Path(tmp) / "subshell.log"
+        cmd_subshell = f"(bash -c 'uv run pytest') > {log_file}"
+        rw_subshell = _command(_run(cmd_subshell, wt, HOOK, session_id="s-b10-2", cache=cache))
+        assert rw_subshell == f"({prefix}bash -c 'uv run pytest') > {log_file}", rw_subshell
+        _assert_bash_syntax_ok(rw_subshell)
+        assert _run(rw_subshell, wt, HOOK, session_id="s-b10-2", cache=cache) == {}
+        proc = subprocess.run(["bash", "-c", rw_subshell], cwd=wt, env=env, capture_output=True, text=True, timeout=15)
+        assert proc.returncode == 0, proc.stderr
+        assert log_file.read_text().strip() == f"env={main / '.venv'} nosync=1"
+
+        # 3. Builtin exec: `exec bash -c 'uv run pytest'` -> `exec env ... bash -c ...`
+        cmd_exec = "exec bash -c 'uv run pytest'"
+        rw_exec = _command(_run(cmd_exec, wt, HOOK, session_id="s-b10-3", cache=cache))
+        assert rw_exec == f"exec {prefix}bash -c 'uv run pytest'", rw_exec
+        _assert_bash_syntax_ok(rw_exec)
+        assert _run(rw_exec, wt, HOOK, session_id="s-b10-3", cache=cache) == {}
+        proc = subprocess.run(["bash", "-c", rw_exec], cwd=wt, env=env, capture_output=True, text=True, timeout=15)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == f"env={main / '.venv'} nosync=1"
+
+        # 4. Control-keyword prefix: `while bash -c 'uv run check'; do break; done`
+        cmd_while = "while bash -c 'uv run check'; do break; done"
+        rw_while = _command(_run(cmd_while, wt, HOOK, session_id="s-b10-4", cache=cache))
+        assert rw_while == f"while {prefix}bash -c 'uv run check'; do break; done", rw_while
+        _assert_bash_syntax_ok(rw_while)
+
+        # 5. Mixed-project scripts MUST NOT hoist worktree venv into unrelated projects
+        mixed_cases = [
+            f'bash -c "cd {wt} && uv run a.py && cd {other_r} && uv run b.py"',
+            f'bash -c "cd {wt} && uv run a.py && cd {main} && uv run b.py"',
+            f'bash -c "cd {wt} && uv run a.py && uv run --project {other_r} b.py"',
+            f"bash -c 'cd {wt} && uv run a.py && cd $UNKNOWN_DIR && uv run b.py'",
+        ]
+        for mixed in mixed_cases:
+            assert _run(mixed, main, HOOK, session_id="s-b10-mix", cache=cache) == {}, mixed
+
+        # 6. Homogeneous multi-call script (all inner uv runs share the same worktree venv) DOES hoist
+        homo = f'bash -c "cd {wt} && uv run a.py && uv run b.py"'
+        rw_homo = _command(_run(homo, main, HOOK, session_id="s-b10-homo", cache=cache))
+        assert rw_homo == f'{prefix}bash -c "cd {wt} && uv run a.py && uv run b.py"', rw_homo
+        _assert_bash_syntax_ok(rw_homo)
+
+        # 7. Non-command-position `bash -c` (e.g., argument to echo) stays untouched
+        assert _run("echo bash -c 'uv run pytest'", wt, HOOK, session_id="s-b10-echo", cache=cache) == {}
+
+        # 8. B8 comment/heredoc apostrophe parity in worktree guard
+        assert _run("# don't\necho 'uv run x'", wt, HOOK, session_id="s-b10-cmt", cache=cache) == {}
+        hd_cmd = "cat <<'EOF'\ndon't\nEOF\nuv run x"
+        rw_hd = _command(_run(hd_cmd, wt, HOOK, session_id="s-b10-hd", cache=cache))
+        assert rw_hd == f"cat <<'EOF'\ndon't\nEOF\n{prefix}uv run x", rw_hd
+        _assert_bash_syntax_ok(rw_hd)
 
 
 if __name__ == "__main__":

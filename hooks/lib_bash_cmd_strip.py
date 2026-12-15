@@ -200,3 +200,226 @@ def live_mask(s: str) -> str:
         else:
             i += 1
     return "".join(out)
+
+
+def shell_scan(cmd: str) -> tuple[list[bool], list[tuple[int, int]]]:
+    """Single left-to-right shell scanner returning ``(mask, segments)``.
+
+    - ``mask[i]`` is True at offsets inside single/double/``$'...'`` quotes,
+      unquoted backslash escapes (both ``\\`` and the escaped character,
+      including ``\\<newline>`` line continuations), unquoted ``#`` comments
+      (up to but not including ``\\n``), backtick spans, and heredoc bodies +
+      terminator lines.
+    - ``segments`` lists ``(start, end)`` spans of top-level command segments
+      separated by unmasked ``&&``, ``||``, ``|&``, ``;``, ``|``, standalone
+      ``&``, or ``\\n``, with unquoted ``#`` comments and heredoc
+      body+terminator spans excluded.
+    """
+    n = len(cmd)
+    mask = [False] * n
+    segments: list[tuple[int, int]] = []
+    # Frames: ["cmd", paren_depth, opened_by_dollar_paren] | ["dq"] | ["hd", delim, strip_tabs]
+    stack: list = [["cmd", 0, False]]
+    pending: list[tuple[str, bool]] = []
+    seg_start: int | None = None
+    i = 0
+
+    def in_dq() -> bool:
+        return any(f[0] == "dq" for f in stack)
+
+    def flush_seg(end_idx: int) -> None:
+        nonlocal seg_start
+        if seg_start is not None and end_idx > seg_start:
+            segments.append((seg_start, end_idx))
+        seg_start = None
+
+    def mark(a: int, b: int) -> None:
+        for k in range(a, min(b, n)):
+            mask[k] = True
+
+    while i < n:
+        top = stack[-1]
+        ch = cmd[i]
+
+        if top[0] == "hd":
+            line_end = cmd.find("\n", i)
+            line_end = n if line_end < 0 else line_end
+            line = cmd[i:line_end]
+            mark(i, line_end)
+            if line_end < n:
+                mask[line_end] = True
+            if (line.lstrip("\t") if top[2] else line) == top[1]:
+                stack.pop()
+            i = line_end + 1 if line_end < n else n
+            continue
+
+        if top[0] == "dq":
+            mask[i] = True
+            if ch == "\\" and i + 1 < n:
+                mask[i + 1] = True
+                i += 2
+                continue
+            if cmd.startswith("$(", i):
+                mask[i + 1] = True
+                stack.append(["cmd", 0, True])
+                i += 2
+                continue
+            if ch == '"':
+                stack.pop()
+            i += 1
+            continue
+
+        dq_active = in_dq()
+
+        if ch == "\\":
+            if not dq_active and seg_start is None:
+                seg_start = i
+            mark(i, i + 2)
+            i += 2 if i + 1 < n else 1
+            continue
+
+        if ch == "'" or cmd.startswith("$'", i):
+            if not dq_active and seg_start is None:
+                seg_start = i
+            is_ansi = ch == "$"
+            j = i + (2 if is_ansi else 1)
+            while j < n and cmd[j] != "'":
+                j += 2 if is_ansi and cmd[j] == "\\" and j + 1 < n else 1
+            end_q = j + 1 if j < n else n
+            mark(i, end_q)
+            i = end_q
+            continue
+
+        if ch == '"':
+            if not dq_active and seg_start is None:
+                seg_start = i
+            mask[i] = True
+            stack.append(["dq"])
+            i += 1
+            continue
+
+        if ch == "`":
+            if not dq_active and seg_start is None:
+                seg_start = i
+            j = i + 1
+            while j < n and cmd[j] != "`":
+                j += 2 if cmd[j] == "\\" and j + 1 < n else 1
+            end_bt = j + 1 if j < n else n
+            mark(i, end_bt)
+            i = end_bt
+            continue
+
+        if cmd.startswith("$(", i):
+            if dq_active:
+                mark(i, i + 2)
+            elif seg_start is None:
+                seg_start = i
+            stack.append(["cmd", 0, True])
+            i += 2
+            continue
+
+        if ch == "(":
+            if dq_active:
+                mask[i] = True
+            elif seg_start is None:
+                seg_start = i
+            top[1] += 1
+            i += 1
+            continue
+
+        if ch == ")":
+            if dq_active:
+                mask[i] = True
+            elif seg_start is None:
+                seg_start = i
+            if top[1] > 0:
+                top[1] -= 1
+            elif top[2]:
+                stack.pop()
+            i += 1
+            continue
+
+        if ch == "#" and (i == 0 or cmd[i - 1] in " \t\r\n;&|()"):
+            if not dq_active:
+                flush_seg(i)
+            line_end = cmd.find("\n", i)
+            line_end = n if line_end < 0 else line_end
+            mark(i, line_end)
+            i = line_end
+            continue
+
+        if cmd.startswith("<<<", i):
+            if dq_active:
+                mark(i, i + 3)
+            elif seg_start is None:
+                seg_start = i
+            i += 3
+            continue
+
+        if ch == "<" and (m := _HEREDOC_OP.match(cmd, i)):
+            delim = m.group(2) or m.group(3) or m.group(4) or m.group(5)
+            pending.append((delim, m.group(1) == "-"))
+            if dq_active:
+                mark(i, m.end())
+            elif seg_start is None:
+                seg_start = i
+            i = m.end()
+            continue
+
+        if dq_active:
+            mask[i] = True
+            if ch == "\n" and pending:
+                for delim, strip_tabs in reversed(pending):
+                    stack.append(["hd", delim, strip_tabs])
+                pending.clear()
+            i += 1
+            continue
+
+        sep_len = 0
+        if ch == "\n" or ch == ";":
+            sep_len = 1
+        elif ch == "|":
+            sep_len = 2 if cmd[i : i + 2] in ("||", "|&") else 1
+        elif ch == "&":
+            if cmd[i : i + 2] == "&&":
+                sep_len = 2
+            else:
+                prev_ch = cmd[i - 1] if i > 0 else ""
+                next_ch = cmd[i + 1] if i + 1 < n else ""
+                if prev_ch not in "<>" and next_ch != ">":
+                    sep_len = 1
+
+        if sep_len:
+            flush_seg(i)
+            i += sep_len
+            if ch == "\n" and pending:
+                heredocs = list(pending)
+                pending.clear()
+                for h_idx, (delim, strip_tabs) in enumerate(heredocs):
+                    while i < n:
+                        line_end = cmd.find("\n", i)
+                        line_end = n if line_end < 0 else line_end
+                        line = cmd[i:line_end]
+                        mark(i, line_end)
+                        if (line.lstrip("\t") if strip_tabs else line) == delim:
+                            if line_end < n:
+                                if h_idx + 1 < len(heredocs):
+                                    mask[line_end] = True
+                                i = line_end + 1
+                            else:
+                                i = n
+                            break
+                        if line_end < n:
+                            mask[line_end] = True
+                            i = line_end + 1
+                        else:
+                            i = n
+            continue
+
+        if seg_start is None and ch not in " \t\r":
+            seg_start = i
+        i += 1
+
+    flush_seg(n)
+    return mask, segments
+

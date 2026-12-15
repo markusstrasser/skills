@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# peer-session-count.sh — print the number of ACTIVE INDEPENDENT agent sessions
-# (`claude` or `codex`) whose cwd is the given checkout, EXCLUDING:
-#   1. this session's own process tree (subagents, `claude -p`, `codex exec`
-#      dispatches, hung children are DESCENDANTS — never peers; 2026-06-18), AND
-#   2. stale / long-idle tabs whose last observed activity mtime is older than
-#      `PEER_ACTIVE_MAX_IDLE_SEC` (default 2700s = 45 min; set 0 to disable;
-#      fixes 705 noisy warns/21d and improvement-log.md:4572).
+# peer-session-count.sh — print the number of INDEPENDENT agent sessions
+# (`claude`, `codex`, or `agy`) whose cwd is the given checkout, EXCLUDING:
+#   1. this session's own process tree (verified ancestors and descendants of
+#      this session's `claude`/`codex`/`agy` parent — subagents, `claude -p`,
+#      `codex exec` dispatches, hung children are DESCENDANTS, never peers;
+#      2026-06-18), AND
+#   2. optionally, when `PEER_ACTIVE_MAX_IDLE_SEC > 0` (default `0` = disabled),
+#      stale / long-idle tabs whose last observed activity mtime is older than
+#      `PEER_ACTIVE_MAX_IDLE_SEC`. Mutation guards (`pretool-git-stash-guard.sh`,
+#      `pretool-bash-dispatch.py`, `pretool-multiagent-commit-guard.sh`,
+#      `pretool_git_history_guard.py`, `stop-uncommitted-warn.sh`) use the
+#      default `0` so idle peers holding dirty files remain protected;
+#      `sessionstart-peer-session-warn.sh` explicitly passes `2700` (45 min) to
+#      suppress noisy idle-tab advisories (improvement-log.md:4572).
 #
 # Activity mtime signals checked per candidate PID (taking the freshest):
 #   - `${PEER_CLAUDE_DIR:-$HOME/.claude}/sessions/<pid>.json` (`updatedAt` + file mtime)
@@ -32,32 +39,46 @@ cwd="$(cd "$cwd" 2>/dev/null && pwd -P || printf '%s' "$cwd")"  # canonicalize (
 
 if [ -n "${PEER_CANDIDATE_PIDS:-}" ]; then
   cand="$(printf '%s\n' "$PEER_CANDIDATE_PIDS" | tr ', ' '\n' | awk 'NF')"
-  my_claude=""
+  my_agent=""
+  my_ancestors=" "
 else
-  # Codex's native binary is named `codex` (the npm `codex` launcher is a node process).
-  pids="$( { pgrep -x claude; pgrep -x codex; } 2>/dev/null | paste -sd, - || true)"
+  # Codex's native binary is named `codex` (npm launcher is node); Antigravity CLI is `agy`.
+  pids="$( { pgrep -x claude; pgrep -x codex; pgrep -x agy; } 2>/dev/null | paste -sd, - || true)"
   [ -z "$pids" ] && { echo 0; exit 0; }
 
-  # my session's agent process (walk up from THIS helper's PID).
-  my_claude=""; p=$$
+  # Walk up from THIS helper's PID: record all verified ancestor PIDs (so no
+  # ancestor is ever counted as a peer of itself) and locate our own agent
+  # process (`claude`, `codex`, or `agy`) so its descendants are excluded as ours.
+  my_agent=""; my_ancestors=" "; p=$$
   while [ "${p:-0}" -gt 1 ]; do
-    case "$(ps -o comm= -p "$p" 2>/dev/null | tr -d ' ')" in *claude*|codex|*/codex) my_claude="$p"; break;; esac
-    p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
+    my_ancestors="${my_ancestors}${p} "
+    if [ -z "$my_agent" ]; then
+      case "$(ps -o comm= -p "$p" 2>/dev/null | tr -d ' ')" in
+        *claude*|codex|*/codex|agy|*/agy) my_agent="$p" ;;
+      esac
+    fi
+    next_p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
+    [ -z "$next_p" ] || [ "$next_p" = "$p" ] && break
+    p="$next_p"
   done
 
-  # claude/codex PIDs whose cwd == this checkout.
+  # claude/codex/agy PIDs whose cwd == this checkout.
   cand="$(lsof -a -d cwd -Fpn -p "$pids" 2>/dev/null \
           | awk -v c="$cwd" '/^p/{pid=substr($0,2)} /^n/{if(substr($0,2)==c)print pid}')"
 fi
 
 [ -z "$cand" ] && { echo 0; exit 0; }
 
-_is_mine() {  # true if $1 is my session's claude/codex or a descendant of it
-  [ -z "$my_claude" ] && return 1
+_is_mine() {  # true if $1 is a verified ancestor of this helper or descends from my_agent
+  case "$my_ancestors" in *" $1 "*) return 0 ;; esac
+  [ -z "$my_agent" ] && return 1
   local q="$1"
+  local next_q
   while [ "${q:-0}" -gt 1 ]; do
-    [ "$q" = "$my_claude" ] && return 0
-    q="$(ps -o ppid= -p "$q" 2>/dev/null | tr -d ' ')"
+    [ "$q" = "$my_agent" ] && return 0
+    next_q="$(ps -o ppid= -p "$q" 2>/dev/null | tr -d ' ')"
+    [ -z "$next_q" ] || [ "$next_q" = "$q" ] && break
+    q="$next_q"
   done
   return 1
 }
@@ -67,18 +88,12 @@ for pid in $cand; do
   _is_mine "$pid" || other_pids+=("$pid")
 done
 
-# Fallback: if our own agent PID couldn't be identified (and not in fixture override mode),
-# drop one candidate so we never over-count self when running under an unrecognized parent.
-if [ -z "$my_claude" ] && [ -z "${PEER_CANDIDATE_PIDS:-}" ] && [ "${#other_pids[@]}" -gt 0 ]; then
-  other_pids=("${other_pids[@]:1}")
-fi
-
 if [ "${#other_pids[@]}" -eq 0 ]; then
   echo 0
   exit 0
 fi
 
-max_idle="${PEER_ACTIVE_MAX_IDLE_SEC:-2700}"
+max_idle="${PEER_ACTIVE_MAX_IDLE_SEC:-0}"
 if ! [[ "$max_idle" =~ ^[0-9]+$ ]] || [ "$max_idle" -eq 0 ]; then
   echo "${#other_pids[@]}"
   exit 0

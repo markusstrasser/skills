@@ -1280,55 +1280,20 @@ def gate_destructive_git_ref(raw_payload: str) -> GateResult:
 # ─────────────────────────────────────────────────────────────────────────
 
 # --- 29. pretool-git-stash-guard.sh (BLOCKER+ADVISORY, no if — the "stash"
-# substring check below IS the cheap gate) ----------------------------------
+# substring check below IS the cheap gate; policy is single-sourced in
+# lib_git_stash_policy.py so standalone .sh and dispatcher cannot drift) -----
 
-_STASH_READONLY_SUBCMDS = {"list", "show"}
-_STASH_REF_RE = re.compile(r"^(?:refs/)?stash@\{\d+\}$")
+
+def _stash_policy_mod():
+    return _load_module(HOOKS_DIR / "lib_git_stash_policy.py", "lib_git_stash_policy")
 
 
 def _git_stash_call(seg: str):
-    """Mirrors pretool-git-stash-guard.sh's stash_call(): (is_git_stash, args)."""
-    seg = seg.strip()
-    try:
-        parts = shlex.split(seg)
-    except ValueError:
-        if re.match(r"(?:[A-Za-z_]\w*=\S+\s+)*git\s+(-\S+\s+)*stash\b", seg):
-            return True, None
-        return False, None
-    i = 0
-    while i < len(parts) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", parts[i]):
-        i += 1
-    if i >= len(parts) or parts[i] != "git":
-        return False, None
-    j = i + 1
-    while j < len(parts) and parts[j].startswith("-"):
-        j += 2 if parts[j] in ("-C", "-c") else 1
-    if j >= len(parts) or parts[j] != "stash":
-        return False, None
-    return True, parts[j + 1 :]
+    return _stash_policy_mod().git_stash_call(seg)
 
 
-def _git_stash_classify(args) -> str:
-    """Mirrors pretool-git-stash-guard.sh's classify_stash():
-    'safe' | 'always_block_pop_apply' | 'peer_gated'.
-    """
-    if args is None or not args:
-        return "peer_gated"
-    sub = args[0]
-    if sub in _STASH_READONLY_SUBCMDS:
-        return "safe"
-    if sub in ("push", "save"):
-        if "--" in args[1:]:
-            dd = args.index("--", 1)
-            if any(tok.strip() for tok in args[dd + 1 :]):
-                return "safe"
-        return "peer_gated"
-    if sub in ("pop", "apply"):
-        positionals = [tok for tok in args[1:] if not tok.startswith("-")]
-        if any(_STASH_REF_RE.fullmatch(tok) for tok in positionals):
-            return "safe"
-        return "always_block_pop_apply"
-    return "peer_gated"
+def _git_stash_classify(args, *, cwd: str = "") -> str:
+    return _stash_policy_mod().git_stash_classify(args, cwd=cwd)
 
 
 def _git_stash_is_safe(args) -> bool:
@@ -1344,33 +1309,25 @@ def gate_git_stash_guard(raw_payload: str) -> GateResult:
     cmd = ti.get("command", "") or ""
     if not cmd or "stash" not in cmd:
         return GateResult(0, "", "")
-    segments = re.split(r"&&|\|\||;|\||\n", cmd)
-    verdict = "safe"
-    for seg in segments:
-        hit, args = _git_stash_call(seg)
-        if not hit:
-            continue
-        cls = _git_stash_classify(args)
-        if cls == "always_block_pop_apply":
-            verdict = "always_block_pop_apply"
-            break
-        if cls == "peer_gated":
-            verdict = "peer_gated"
+    cwd = ti.get("workdir") or data.get("cwd") or os.getcwd()
+    verdict = _stash_policy_mod().classify_git_stash_command(cmd, cwd=str(cwd))
+    if verdict == "none":
+        return GateResult(0, "", "")
 
     if verdict == "always_block_pop_apply":
         _log_trigger("git-stash-guard", "block", f"bare_pop_apply cmd={cmd[:80]}", cmd)
         msg = (
             "BLOCK: bare `git stash pop` / `git stash apply` without an explicit `stash@{N}` "
-            "ref is banned (global <git_rules>) — `refs/stash` is shared across ALL linked "
-            "worktrees of a repository, so a bare pop/apply silently pops or conflicts with a "
-            "peer worktree's stash entry even when no peer shares your current directory.\n\n"
+            "or commit SHA ref is banned (global <git_rules>) — `refs/stash` is shared across "
+            "ALL linked worktrees of a repository, so a bare pop/apply silently pops or conflicts "
+            "with a peer worktree's stash entry even when no peer shares your current directory.\n\n"
             "Use this exact safe sequence instead:\n"
             "  1. Inspect entries first: `git stash list` (and `git stash show -p stash@{N}`)\n"
-            "  2. Pop/apply by explicit ref: `git stash pop stash@{N}` or `git stash apply stash@{N}`\n"
+            "  2. Apply by immutable SHA (`git rev-parse stash@{N}` -> `git stash apply <sha>`) "
+            "or pop/apply by explicit ref: `git stash pop stash@{N}` / `git stash apply stash@{N}`\n"
         )
         return GateResult(2, msg, "")
 
-    cwd = ti.get("workdir") or data.get("cwd") or os.getcwd()
     peer_bin = os.environ.get("PEER_SESSION_COUNT_BIN") or str(HOOKS_DIR / "peer-session-count.sh")
     try:
         peer_out = subprocess.run(

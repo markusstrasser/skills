@@ -21,9 +21,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
+
+_HOOKS_DIR = str(Path(__file__).resolve().parent)
+if _HOOKS_DIR not in sys.path:
+    sys.path.insert(0, _HOOKS_DIR)
+
+from lib_bash_cmd_strip import shell_scan  # noqa: E402
 
 _UV_RUN = re.compile(r"\buv\s+run\b")
 _NO_PROJECT_ENV = re.compile(r"--(?:no-project|isolated|script)\b")
@@ -32,45 +39,130 @@ _ASSIGN = re.compile(r"(?:^|(?<=[\s;&|(]))([A-Za-z_][A-Za-z0-9_]*)=" + _WORD)
 _CD = re.compile(r"(?:^|(?<=[\s;&|(]))cd\s+" + _WORD)
 _DIR_FLAG = re.compile(r"--(?:directory|project)(?:=|\s+)" + _WORD)
 _SEGMENT_END = re.compile(r"&&|\|\||[;|\n]")
-_HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 _VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 _SHELL_C_CMD = re.compile(
     r"(?:^|(?<=[\s;&|(]))(?:(?:/[^\s;&|()<>]*/)?(?:ba|z)?sh)\s+(?:-[a-zA-Z]*c[a-zA-Z]*)\s+(?:--\s+)?('[^']*'|\"(?:\\.|[^\"\\])*\")"
 )
-_OUTER_PREFIX_SKIP = re.compile(
-    r"^\s*(?:(?:if|elif|then|else|do|!|\{)\s+)*"
-)
+_PREFIX_CONTROL_WORDS = frozenset({"if", "elif", "then", "else", "do", "while", "until", "!", "{", "("})
+_PREFIX_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 
 
 def _masked(cmd: str) -> list[bool]:
-    """True at every offset inside quotes or a heredoc body, where no command starts."""
-    mask = [False] * len(cmd)
+    """True at every offset inside quotes, escapes, comments, or heredoc bodies."""
+    return shell_scan(cmd)[0]
+
+
+def _is_shell_c_command_pos(seg_prefix: str) -> bool:
+    """True if the text preceding `bash -c` inside its segment leaves `bash` in command position."""
+    # Trim anything up to and including the last unquoted `(` or `{` (subshell / `$(` / `{`).
+    last_open = -1
     quote = ""
-    for index, char in enumerate(cmd):
-        if quote:
-            mask[index] = True
-            if char == quote:
+    i = 0
+    while i < len(seg_prefix):
+        ch = seg_prefix[i]
+        if quote == "'":
+            if ch == "'":
                 quote = ""
-        elif char in "'\"":
-            quote = char
-            mask[index] = True
-    for match in _HEREDOC.finditer(cmd):
-        if mask[match.start()]:
+            i += 1
+        elif quote == '"':
+            if ch == "\\" and i + 1 < len(seg_prefix):
+                i += 2
+                continue
+            if ch == '"':
+                quote = ""
+            i += 1
+        else:
+            if ch == "\\" and i + 1 < len(seg_prefix):
+                i += 2
+                continue
+            if ch in "'\"":
+                quote = ch
+            elif ch in "({":
+                last_open = i
+            i += 1
+    tail = seg_prefix[last_open + 1 :].strip()
+    if not tail:
+        return True
+    try:
+        toks = shlex.split(tail)
+    except ValueError:
+        return False
+    idx = 0
+    n = len(toks)
+    while idx < n:
+        t = toks[idx]
+        if t in _PREFIX_CONTROL_WORDS or _PREFIX_ASSIGN_RE.match(t):
+            idx += 1
             continue
-        body_start = cmd.find("\n", match.end())
-        if body_start < 0:
+        base = os.path.basename(t)
+        if base in ("command", "nohup"):
+            idx += 1
             continue
-        cursor = body_start + 1
-        while cursor < len(cmd):
-            line_end = cmd.find("\n", cursor)
-            line_end = len(cmd) if line_end < 0 else line_end
-            line = cmd[cursor:line_end]
-            if (line.lstrip("\t") if match.group(1) else line) == match.group(3):
-                break
-            cursor = line_end + 1
-        for index in range(body_start, min(cursor, len(cmd))):
-            mask[index] = True
-    return mask
+        if base == "exec":
+            idx += 1
+            while idx < n and toks[idx] in ("-c", "-l", "-a"):
+                idx += 2 if toks[idx] == "-a" else 1
+            continue
+        if base == "time":
+            idx += 1
+            if idx < n and toks[idx] == "-p":
+                idx += 1
+            continue
+        if base == "nice":
+            idx += 1
+            if idx < n and toks[idx] == "-n":
+                idx += 2
+            elif idx < n and re.fullmatch(r"-[+-]?\d+", toks[idx]):
+                idx += 1
+            continue
+        if base == "caffeinate":
+            idx += 1
+            while idx < n:
+                if toks[idx] == "-t":
+                    idx += 2
+                elif re.fullmatch(r"-[dimsuw]+", toks[idx]):
+                    idx += 1
+                else:
+                    break
+            continue
+        if base in ("timeout", "gtimeout"):
+            idx += 1
+            while idx < n and toks[idx].startswith("-"):
+                opt = toks[idx]
+                if opt == "--":
+                    idx += 1
+                    break
+                idx += 2 if opt in ("-k", "-s", "--kill-after", "--signal") else 1
+            if idx < n:
+                idx += 1  # duration
+            continue
+        if base == "stdbuf":
+            idx += 1
+            while idx < n and toks[idx].startswith("-"):
+                idx += 2 if toks[idx] in ("-i", "-o", "-e") else 1
+            continue
+        if base == "env":
+            idx += 1
+            while idx < n:
+                opt = toks[idx]
+                if opt in ("-i", "-0", "--"):
+                    idx += 1
+                    if opt == "--":
+                        break
+                elif opt in ("-u", "-C", "-S"):
+                    idx += 2
+                elif _PREFIX_ASSIGN_RE.match(opt):
+                    idx += 1
+                else:
+                    break
+            continue
+        if base in ("bgrun", "watchdog-run.sh"):
+            dd = next((k for k in range(idx + 1, n) if toks[k] == "--"), -1)
+            if dd != -1:
+                idx = dd + 1
+                continue
+        return False
+    return True
 
 
 def _resolve(word: str, base: Path | None, names: dict[str, str]) -> Path | None:
@@ -168,14 +260,15 @@ def _unquote_shell_c(word: str, outer_names: dict[str, str]) -> str:
     return word
 
 
-def _shared_venvs_in_script(
+def _shared_venv_for_script(
     cmd: str,
     start_here: Path | None,
     initial_names: dict[str, str] | None = None,
-) -> list[Path]:
-    """Return shared main `.venv` paths needed by unquoted `uv run` calls inside `cmd`."""
+) -> Path | None:
+    """Return the single shared main `.venv` ONLY when EVERY env-consuming `uv run` in `cmd`
+    resolves to that same shared worktree venv; otherwise None (never leak across projects)."""
     if "uv" not in cmd or not _UV_RUN.search(cmd):
-        return []
+        return None
     mask = _masked(cmd)
     spans = [(m.start(), m.end()) for m in _SEGMENT_END.finditer(cmd) if not mask[m.start()]]
     events: list[tuple[int, str, re.Match]] = []
@@ -183,7 +276,7 @@ def _shared_venvs_in_script(
         events.extend((m.start(), kind, m) for m in pattern.finditer(cmd) if not mask[m.start()])
     names: dict[str, str] = dict(initial_names or {})
     here: Path | None = start_here
-    needed: list[Path] = []
+    targets: list[Path | None] = []
     chosen_everywhere = False
     chosen_segments: set[int] = set()
     for start, kind, match in sorted(events, key=lambda event: event[0]):
@@ -198,29 +291,32 @@ def _shared_venvs_in_script(
                     chosen_segments.add(bounds[0])
         elif kind == "cd":
             here = _resolve(match.group(1), here, names)
-        elif chosen_everywhere or _segment(spans, start, match.end(), len(cmd))[0] in chosen_segments:
-            continue
-        elif here is not None:
-            end = _SEGMENT_END.search(cmd, match.end())
-            segment = cmd[match.end() : end.start() if end else len(cmd)]
+        else:
+            bounds = _segment(spans, start, match.end(), len(cmd))
+            if chosen_everywhere or bounds[0] in chosen_segments:
+                continue
+            segment = cmd[match.end() : bounds[1]]
             if _NO_PROJECT_ENV.search(segment):
                 continue
             flag = _DIR_FLAG.search(segment)
             target = _resolve(flag.group(1), here, names) if flag else here
             located = _linked_worktree_project(target) if target is not None else None
             shared = shared_env(*located) if located else None
-            if shared is not None:
-                needed.append(shared)
-    return needed
+            targets.append(shared)
+    if not targets or any(t is None for t in targets):
+        return None
+    unique = set(targets)
+    return targets[0] if len(unique) == 1 else None
 
 
 def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
     """The command with each worktree-bound `uv run` prefixed, plus the venvs used; None if unchanged.
 
     Also inspects `bash -c` / `sh -c` / `zsh -lc` payloads (including behind `bgrun ... --`,
-    closing the 2026-12-09 `bgrun -- bash -c "... uv run ..."` bypass) and injects
-    `env UV_PROJECT_ENVIRONMENT=<main>/.venv UV_NO_SYNC=1` before the outer command so no
-    fragile nested-quote surgery is needed.
+    `exec`, subshells `(bash -c ...)`, and command substitutions `OUT=$(bash -c ...)`) and
+    injects `env UV_PROJECT_ENVIRONMENT=<main>/.venv UV_NO_SYNC=1` directly before the matched
+    shell binary ONLY when every env-consuming `uv run` inside resolves to the same shared
+    worktree venv (never leaking into unrelated projects).
 
     A caller's own UV_PROJECT_ENVIRONMENT is kept where the shell applies it: a prefix assignment
     covers its own command, an exported or standalone one every command after it.
@@ -235,7 +331,6 @@ def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
     names: dict[str, str] = {}
     here: Path | None = Path(cwd).resolve() if cwd else None
     inserts: list[tuple[int, Path]] = []
-    inserted_segments: set[int] = set()
     chosen_everywhere = False
     chosen_segments: set[int] = set()
     for start, kind, match in sorted(events, key=lambda event: event[0]):
@@ -254,19 +349,15 @@ def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
             continue
         elif kind == "shell_c":
             bounds = _segment(spans, start, match.end(), len(cmd))
-            if bounds[0] in inserted_segments:
+            if not _is_shell_c_command_pos(cmd[bounds[0] : start]):
                 continue
             inner = _unquote_shell_c(match.group(1), names)
-            inner_shared = sorted({p for p in _shared_venvs_in_script(inner, here, names)})
-            if len(inner_shared) == 1:
-                seg_text = cmd[bounds[0] : bounds[1]]
-                lead = _OUTER_PREFIX_SKIP.match(seg_text)
-                ins_pos = bounds[0] + (lead.end() if lead else 0)
-                inserts.append((ins_pos, inner_shared[0]))
-                inserted_segments.add(bounds[0])
+            shared = _shared_venv_for_script(inner, here, names)
+            if shared is not None:
+                inserts.append((start, shared))
         elif here is not None:
-            end = _SEGMENT_END.search(cmd, match.end())
-            segment = cmd[match.end() : end.start() if end else len(cmd)]
+            bounds = _segment(spans, start, match.end(), len(cmd))
+            segment = cmd[match.end() : bounds[1]]
             if _NO_PROJECT_ENV.search(segment):
                 continue
             flag = _DIR_FLAG.search(segment)
@@ -279,7 +370,7 @@ def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
         return None
     out = cmd
     for start, shared in sorted(inserts, reverse=True):
-        out = f"{out[:start]}env UV_PROJECT_ENVIRONMENT={shared} UV_NO_SYNC=1 {out[start:]}"
+        out = f"{out[:start]}env UV_PROJECT_ENVIRONMENT={shlex.quote(str(shared))} UV_NO_SYNC=1 {out[start:]}"
     return out, sorted({str(shared) for _, shared in inserts})
 
 
