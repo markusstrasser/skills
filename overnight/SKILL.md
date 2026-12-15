@@ -2,7 +2,7 @@
 name: overnight
 description: "Use when: /overnight, 'going to bed', 'overnight plan', or setting autonomous standing orders for a multi-hour unattended run. Writes compact standing orders into <repo>/.claude/mission-state.md (<=40 lines) covering budget cap, deferred human decisions, quota fallback, peer handoff, morning summary, anti-local-minima check, and optional periodic critique. NOT for single-shot moonshot dispatch (/anakin) or session closeout (/rsi close)."
 user-invocable: true
-argument-hint: "[budget e.g. $0 or $20] [until e.g. 12:00] [--critique-min N] [goals/handoff notes]"
+argument-hint: "[budget e.g. $5 or 70u Colab] [until e.g. 12:00] [--critique-min N] [goals/handoff notes]"
 effort: medium
 ---
 
@@ -14,7 +14,7 @@ Encode Markus's overnight operational clauses once in `<repo>/.claude/mission-st
 
 1. Read `<repo>/.claude/mission-state.md` if it exists (preserving `## Graveyard` and `## Next Priorities`, which `session-state-refresh.py` protects from truncation).
 2. Extract parameters from `$ARGUMENTS` and conversation context — do not invent ungranted permissions:
-   - **`budget_cap`**: Exact dollar cap authorized by Markus (default: **`$0` local/subscription only** if no spend was explicitly authorized).
+   - **`budget_cap`**: Material spend cap authorized by Markus (if unspecified: **prepaid Colab + sub-`$0.50` cloud probes/evals/smokes allowed; no unapproved multi-dollar paid training**). Never invent artificial `$0` micro-caps that block cheap off-laptop probes or Colab runs.
    - **`defer_human_decisions_until`**: Wall-clock cutoff (default: **`tomorrow 12:00`** local time). Reversible/technical choices are resolved via primary evidence or `/critique`; genuine taste, telos, spend-over-cap, or irreversible/external choices are logged to `morning_summary` instead of blocking.
    - **`quota_fallback`**: On 429 / 5h limit / transient drop, reroute across available subscription seats per `/model-guide` (`llmx` / sibling seat) or wait for reset; **never** silently switch to metered API billing without explicit authorization.
    - **`peer_handoff`**: Target session/branch/merge policy when done (e.g., `merge verified commits to main + post summary via session-state-refresh.py --post "<msg>" --to broadcast`, or hand off to named peer `<sid8>`).
@@ -28,7 +28,7 @@ Write or update the `## Overnight Standing Orders` section in `<repo>/.claude/mi
 
 ```markdown
 ## Overnight Standing Orders (YYYY-MM-DD)
-- **Budget cap:** $0 local/subscription only (or exact authorized $N cap)
+- **Budget cap:** <authorized cap> (Colab + sub-$0.50 probes/evals ok; no unapproved >$0.50 training)
 - **Defer human decisions until:** YYYY-MM-DD 12:00 (resolve reversible/tech via evidence or `/critique`; log taste/spend/irreversible items to morning summary)
 - **Quota fallback:** Reroute to available subscription seats (`/model-guide`); never auto-enable metered API
 - **Anti-local-minima:** After 2 misses or flat metric, escalate via `/rsi`; do not polish flat curves
@@ -56,8 +56,8 @@ Before winding down (or after each major milestone overnight), update the `morni
 
 ## Guardrails
 
-- **Never fabricate budget:** Unspecified spend = `$0`.
-- **Never stop to ask mid-night** on reversible `$0` decisions; follow `defer_human_decisions_until`.
+- **Never fabricate multi-dollar budget:** Unspecified spend allows prepaid Colab and sub-`$0.50` probes/evals/smokes, never unapproved paid training campaigns.
+- **Never stop to ask mid-night** on reversible local, Colab, or sub-`$0.50` decisions; follow `defer_human_decisions_until`.
 - **Never exceed 40 lines / 2200 chars** in `mission-state.md`; keep `## Graveyard` and `## Next Priorities` intact.
 - **Never wire Stop hooks** for overnight loops or periodic critiques.
 

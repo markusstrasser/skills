@@ -42,10 +42,10 @@ If nothing clears the bar, say so plainly and stop — do not dispatch increment
 
 ## Phase 3 — Fast Pre-Dispatch Sanity Check <- Guardrail
 
-Before launching a long worker, run **one** lightweight cross-lab check (`effort=high`, never `max`; target ≤5 min) — or skip only when the bet is `$0` and faster to test directly in code than to review:
+Before launching a long or costly worker, run **one** lightweight cross-lab check (`effort=high`, never `max`; target ≤5 min) — skip when a local, Colab, or sub-`$0.50` empirical probe tests the thesis directly faster than prose debate:
 
 - **Question to ask:** *"Is this bet dead on arrival due to a math/physics flaw, a hidden constraint in the codebase, or an obvious simpler path? Give only decision-flipping objections."*
-- Kill or sharpen any bet that fails pre-dispatch sanity. Do not expand this into a multi-round `/critique`.
+- Kill or sharpen bets that fail pre-dispatch sanity on hard math/physics flaws. If a reviewer objection is faster to settle with a Colab or sub-`$0.50` empirical probe than prose debate, run the probe instead of deferring. Do not expand this into a multi-round `/critique`.
 
 ## Phase 4 — Dispatch Unconstrained `xhigh` Isolated Worker(s) <- Procedural
 
@@ -71,7 +71,7 @@ When a worker returns:
 
 ## Guardrails
 
-- **Zero interview:** Do not stop to ask Markus clarifying questions unless blocked by unauthorized spend (`>$0` unapproved), irreversible/destructive shared state, or genuine taste/telos ambiguity.
+- **Zero interview:** Do not stop to ask Markus clarifying questions unless blocked by unapproved material spend (`>$0.50`/run), irreversible/destructive shared state, or genuine taste/telos ambiguity.
 - **Don't over-constrain the Jedis:** Specify the goal, graveyard, and falsifier — never micromanage implementation steps.
 - **No review bloat:** Pre- and post-checks are short `high`-effort falsification filters, not multi-axis committees.
 

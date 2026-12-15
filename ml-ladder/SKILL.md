@@ -13,7 +13,7 @@ Checks take seconds to minutes and never block a cheaper run; after two procedur
 
 ## 1. Preflight: scale rigor to the spend
 
-- **Local `$0` dev:** Skip `preflight.json`. Run the immutable referee; log 3 lines (hypothesis, score vs strongest control, keep/kill) + one watched episode (row 9).
+- **Local `$0`, Colab, or sub-`$0.50` probes:** Skip `preflight.json`. Run the immutable referee; log 3 lines (hypothesis, score vs strongest control, keep/kill) + one watched episode (row 9).
 - **Paid (`>$5` single/campaign or `>=3` chained runs), multi-hour, or promotion claims:** Run full preflight + `scripts/preflight_check.py preflight.json --arm-score <k/n>`. Paid Modal (`--max-dollars > 0.50`) requires a fresh (`<48h`) SHA-256 `ml-diag-receipt/2` (`~/.claude/rules/ml-spend-and-playtest.md`). Exhaust `$0`/`<$2` low-level/generalist levers and pull `frontier brief --auto . --lenses <lenses>` + `frontier shepard` + `frontier hot --days 7` first; run `$0` mech-interp + trace autopsy + dev eval after every paid run.
 - **Effectiveness > efficiency:** No >20m tuning <20% speedups while score is flat. Details: `references/preflight-gates.md`.
 
