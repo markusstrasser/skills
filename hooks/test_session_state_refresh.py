@@ -329,3 +329,39 @@ def test_broadcast_utf8_byte_cap_preserves_direct_handoffs_and_disk_records(monk
     assert "DIRECT_HANDOFF_END" in direct_lines[0]
     # Disk file retains all 10 broadcasts intact for inspection
     assert len(bcast_path.read_text(encoding="utf-8").splitlines()) == 10
+
+
+def test_quota_alert_resolves_sibling_quota_state_module(monkeypatch, tmp_path: Path):
+    """Positive control: _read_quota_alert must import sibling skills/hooks/quota_state.py cleanly."""
+    _setup_env(monkeypatch, tmp_path)
+    mod = _load_mod()
+    qpath = tmp_path / "quota-state.json"
+    future_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    qpath.write_text(
+        json.dumps({
+            "codex": {
+                "status": "exhausted",
+                "reason": "weekly limit reached",
+                "updated_at": now_iso,
+                "resets_at": future_iso,
+                "fallback_hint": "use gemini",
+            }
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("QUOTA_STATE_PATH", str(qpath))
+    line = mod._read_quota_alert(time.time())
+    assert "codex" in line and "exhausted" in line, repr(line)
+
+
+def test_transcript_text_resolves_agentlogs_authorship():
+    """Positive control: skills/hooks/transcript_text.py resolves ~/Projects/agentlogs/src/agentlogs/authorship.py."""
+    hooks_dir = str(HOOK.parent)
+    if hooks_dir not in sys.path:
+        sys.path.insert(0, hooks_dir)
+    import transcript_text
+
+    assert transcript_text._AUTHORSHIP.is_file(), f"missing {transcript_text._AUTHORSHIP}"
+    assert transcript_text.is_operator_authored({"type": "user", "message": {"content": "hello"}}) is True
+    assert transcript_text.is_operator_authored({"type": "user", "isMeta": True, "message": {"content": "hello"}}) is False

@@ -29,7 +29,7 @@ from pathlib import Path
 # The operator-authorship rule lives in agentlogs, where the Claude adapter labels
 # events with it. Loaded by path (it is stdlib-only with no package imports), so
 # this module keeps working in any venv and never reads a stale installed copy.
-_AUTHORSHIP = Path(__file__).resolve().parents[2] / "src" / "agentlogs" / "authorship.py"
+_AUTHORSHIP = Path(__file__).resolve().parents[2] / "agentlogs" / "src" / "agentlogs" / "authorship.py"
 
 
 @lru_cache(maxsize=1)

@@ -24,10 +24,8 @@ def gate(prompt, stype="researcher", description="Read one paper", cwd=None):
         "session_id": "s",
         "tool_input": {"description": description, "subagent_type": stype, "prompt": prompt, "model": "opus"},
     }
-    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull, SUBAGENT_MEMORY_BLOCK_MB="0", SUBAGENT_MEMORY_WARN_MB="0")
+    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull)
     proc = subprocess.run(["bash", str(GATE)], input=json.dumps(envelope), capture_output=True, text=True, env=env, cwd=cwd)
-    if proc.returncode == 2:
-        pytest.skip(f"machine-state block, not under test: {proc.stdout[:80]}")
     assert proc.returncode == 0, proc.stderr
     if not proc.stdout.strip():
         return "", ""
@@ -38,10 +36,8 @@ def gate(prompt, stype="researcher", description="Read one paper", cwd=None):
 
 def gate_output(tool_input, cwd=None):
     envelope = {"tool_name": "Agent", "session_id": "s", "tool_input": tool_input}
-    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull, SUBAGENT_MEMORY_BLOCK_MB="0", SUBAGENT_MEMORY_WARN_MB="0")
+    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull)
     proc = subprocess.run(["bash", str(GATE)], input=json.dumps(envelope), capture_output=True, text=True, env=env, cwd=cwd)
-    if proc.returncode == 2:
-        pytest.skip(f"machine-state block, not under test: {proc.stdout[:80]}")
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)["hookSpecificOutput"] if proc.stdout.strip() else {}
 
@@ -120,7 +116,7 @@ def _gate_raw(tool_input, *, permission_mode=None, cwd=None, env_extra=None):
     envelope = {"tool_name": "Agent", "session_id": "s", "tool_input": tool_input}
     if permission_mode is not None:
         envelope["permission_mode"] = permission_mode
-    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull, SUBAGENT_MEMORY_BLOCK_MB="0", SUBAGENT_MEMORY_WARN_MB="0")
+    env = dict(os.environ, HOOK_TRIGGER_LOG=os.devnull)
     if env_extra:
         env.update(env_extra)
     proc = subprocess.run(
@@ -132,8 +128,6 @@ def _gate_raw(tool_input, *, permission_mode=None, cwd=None, env_extra=None):
         cwd=cwd,
         check=False,
     )
-    if proc.returncode == 2 and ("MEMORY PRESSURE" in proc.stdout or "PROCESS CEILING" in proc.stdout):
-        pytest.skip(f"machine-state block, not under test: {proc.stdout[:80]}")
     return proc
 
 

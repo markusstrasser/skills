@@ -387,9 +387,9 @@ def _read_quota_alert(now: float) -> str:
     if not qpath.is_file():
         return ""
     try:
-        common_dir = str(Path(__file__).resolve().parents[1] / "common")
-        if common_dir not in sys.path:
-            sys.path.insert(0, common_dir)
+        hooks_dir = str(Path(__file__).resolve().parent)
+        if hooks_dir not in sys.path:
+            sys.path.insert(0, hooks_dir)
         import quota_state as _qs  # type: ignore[import-not-found]
 
         return _qs.format_active_quota_line(qpath, now=now)
@@ -433,55 +433,6 @@ def _count_active_lanes() -> int | None:
         return None
 
 
-def _read_free_ram_gb() -> float | None:
-    """Estimate available macOS RAM headroom (free + inactive + speculative) via vm_stat."""
-    override = os.environ.get("CAPACITY_FREE_RAM_GB")
-    if override is not None:
-        try:
-            return float(override)
-        except ValueError:
-            return None
-    try:
-        out = subprocess.check_output(["vm_stat"], text=True, timeout=1.0, stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    m_ps = re.search(r"page size of (\d+) bytes", out)
-    page_size = int(m_ps.group(1)) if m_ps else 16384
-    pages = 0
-    for key in ("Pages free", "Pages inactive", "Pages speculative"):
-        m = re.search(rf"^{re.escape(key)}:\s+(\d+)\.", out, re.MULTILINE)
-        if m:
-            pages += int(m.group(1))
-    if pages <= 0:
-        return None
-    return (pages * page_size) / (1024.0**3)
-
-
-def _read_swap_used_gb() -> float | None:
-    override = os.environ.get("CAPACITY_SWAP_GB")
-    if override is not None:
-        try:
-            return float(override)
-        except ValueError:
-            return None
-    try:
-        out = subprocess.check_output(
-            ["sysctl", "-n", "vm.swapusage"], text=True, timeout=1.0, stderr=subprocess.DEVNULL
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    m = re.search(r"used\s*=\s*([0-9.]+)\s*([MGK]?)", out)
-    if not m:
-        return None
-    val = float(m.group(1))
-    unit = m.group(2).upper()
-    if unit == "G":
-        return val
-    if unit == "K":
-        return val / (1024.0**2)
-    return val / 1024.0
-
-
 def _read_load_1m() -> float | None:
     override = os.environ.get("CAPACITY_LOAD_1M")
     if override is not None:
@@ -496,20 +447,16 @@ def _read_load_1m() -> float | None:
 
 
 def _read_capacity_line() -> str:
-    """Return 1 compact host-headroom state line (pure state, never a nag). Fail-open."""
+    """Return 1 compact in-process host-headroom line (zero subprocesses). Fail-open."""
     if os.environ.get("CAPACITY_DISABLE") == "1":
         return ""
-    free_ram = _read_free_ram_gb()
-    swap_gb = _read_swap_used_gb()
     load_1m = _read_load_1m()
     lanes = _count_active_lanes()
-    if free_ram is None and swap_gb is None and load_1m is None and lanes is None:
+    if load_1m is None and lanes is None:
         return ""
-    ram_s = f"{free_ram:.1f}GB" if free_ram is not None else "?"
-    swap_s = f"{swap_gb:.1f}GB" if swap_gb is not None else "?"
     load_s = f"{load_1m:.1f}" if load_1m is not None else "?"
     lanes_s = str(lanes) if lanes is not None else "?"
-    return f"capacity: free_ram={ram_s} swap={swap_s} load={load_s} active_lanes={lanes_s}"
+    return f"capacity: load={load_s} active_lanes={lanes_s}"
 
 
 def _peers_root() -> Path:

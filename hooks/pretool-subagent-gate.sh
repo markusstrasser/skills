@@ -2,90 +2,18 @@
 # pretool-subagent-gate.sh — Lean safety + hygiene gate on Agent tool calls.
 # PreToolUse:Agent command hook.
 #
-# BLOCKING checks (exit 2):
-#   0. Memory pressure (vm_stat) & RAM-derived process ceiling
-#
-# Advisory / mutating checks (exit 0):
+# Advisory / mutating checks (exit 0; auto-mode exits 2 on MODEL/BACKGROUND rewrites):
 #   8.  Output-path collision across concurrent dispatches
 #   9.  genomics: write_json_atomic guidance
 #   13. Claude Code refused filename basename (REPORT*/SUMMARY*/FINDINGS*/ANALYSIS*.md)
 #   MODEL-GUARD: unset `model` defaults to `opus` (respects frontmatter `model:`)
 #   BACKGROUND-GUARD: coerce string "true"/"false" run_in_background to boolean
 #
+# Retired 2026-12-15: Check 0 (16 GB RAM vm_stat / RAM-derived process ceiling).
 # Retired 2026-11-28: MODEL SELF-REPORT prompt mutation (1,417/24d boilerplate),
 # Checks 3/4/6/7/7'/10/11/12 agent-type & prompt-template micromanagement.
 
 INPUT=$(cat)
-
-# === Check 0: Memory pressure gate (BLOCKING) ===
-CLAUDE_PROCS=$(pgrep -x claude 2>/dev/null | wc -l | tr -d ' ')
-
-VMSTAT_CACHE="/tmp/claude-vmstat-${PPID}"
-CACHE_AGE=999
-if [ -f "$VMSTAT_CACHE" ]; then
-    CACHE_AGE=$(( $(date +%s) - $(stat -f %m "$VMSTAT_CACHE" 2>/dev/null || echo 0) ))
-fi
-if [ "$CACHE_AGE" -gt 5 ]; then
-    AVAIL_MB=$(vm_stat 2>/dev/null | awk '
-      /page size of/ { ps = $(NF-1)+0 }
-      /Pages free/      { free = $NF+0 }
-      /Pages inactive/  { inactive = $NF+0 }
-      /Pages purgeable/ { purgeable = $NF+0 }
-      END {
-        if (ps > 0) printf "%d", (free + inactive + purgeable) * ps / 1048576
-        else print "-1"
-      }
-    ')
-    echo "$AVAIL_MB" > "$VMSTAT_CACHE" 2>/dev/null
-else
-    AVAIL_MB=$(cat "$VMSTAT_CACHE" 2>/dev/null || echo -1)
-fi
-
-case "$AVAIL_MB" in
-    ''|*[!0-9-]*) AVAIL_MB=-1 ;;
-esac
-
-MEMORY_BLOCK_MB="${SUBAGENT_MEMORY_BLOCK_MB:-1500}"
-MEMORY_WARN_MB="${SUBAGENT_MEMORY_WARN_MB:-3000}"
-SYSTEM_RESERVE_MB="${SUBAGENT_SYSTEM_RESERVE_MB:-2048}"
-SPAWN_FLOOR_MB="${SUBAGENT_SPAWN_FLOOR_MB:-350}"
-
-if [ "$AVAIL_MB" -gt 0 ] && [ "$AVAIL_MB" -lt "$MEMORY_BLOCK_MB" ]; then
-    ~/Projects/skills/hooks/hook-trigger-log.sh "subagent-gate" "block" "memory-pressure: ${AVAIL_MB}MB avail, ${CLAUDE_PROCS} procs" 2>/dev/null || true
-    echo '{"decision": "block", "reason": "MEMORY PRESSURE: '"$AVAIL_MB"'MB available (free+inactive+purgeable), '"$CLAUDE_PROCS"' claude processes. Wait for work to finish or close other apps."}'
-    exit 2
-fi
-
-TOTAL_MB=$(sysctl -n hw.memsize 2>/dev/null | awk '{printf "%d", $1/1048576}')
-[ -z "$TOTAL_MB" ] || [ "$TOTAL_MB" -lt 4096 ] && TOTAL_MB=16384
-
-CLAUDE_RSS_MB=$(ps -axo rss,comm 2>/dev/null | awk '$2=="claude"{s+=$1} END {printf "%d", s/1024}')
-if [ "$CLAUDE_PROCS" -gt 0 ] && [ "$CLAUDE_RSS_MB" -gt 0 ]; then
-    PER_PROC_MB=$(( (CLAUDE_RSS_MB + CLAUDE_PROCS - 1) / CLAUDE_PROCS + 128 ))
-    [ "$PER_PROC_MB" -lt "$SPAWN_FLOOR_MB" ] && PER_PROC_MB=$SPAWN_FLOOR_MB
-else
-    PER_PROC_MB=400
-fi
-
-RAM_PROC_CEILING=$(( (TOTAL_MB - SYSTEM_RESERVE_MB) / PER_PROC_MB ))
-[ "$RAM_PROC_CEILING" -lt 8 ] && RAM_PROC_CEILING=8
-[ "$RAM_PROC_CEILING" -gt 64 ] && RAM_PROC_CEILING=64
-
-if [ "$CLAUDE_PROCS" -ge "$RAM_PROC_CEILING" ]; then
-    ~/Projects/skills/hooks/hook-trigger-log.sh "subagent-gate" "block" "process-ceiling: ${CLAUDE_PROCS}/${RAM_PROC_CEILING} ram=${TOTAL_MB}MB per=${PER_PROC_MB}MB" 2>/dev/null || true
-    echo '{"decision": "block", "reason": "PROCESS CEILING: '"$CLAUDE_PROCS"' claude processes (RAM-derived limit: '"$RAM_PROC_CEILING"' on '"$TOTAL_MB"'MB RAM, ~'"$PER_PROC_MB"'MB/proc). Likely runaway spawning — wait for agents to finish."}'
-    exit 2
-fi
-
-MEM_ADVISORY=""
-SPAWN_SLOTS=0
-if [ "$AVAIL_MB" -gt 0 ]; then
-    SPAWN_SLOTS=$(( (AVAIL_MB - MEMORY_BLOCK_MB) / PER_PROC_MB ))
-    [ "$SPAWN_SLOTS" -lt 0 ] && SPAWN_SLOTS=0
-fi
-if [ "$AVAIL_MB" -gt 0 ] && [ "$AVAIL_MB" -lt "$MEMORY_WARN_MB" ]; then
-    MEM_ADVISORY="LOW MEMORY: ${AVAIL_MB}MB available, ${CLAUDE_PROCS}/${RAM_PROC_CEILING} claude procs, ~${SPAWN_SLOTS} spawn slots. "
-fi
 
 # Advisory & mutation checks below — fail open
 trap 'exit 0' ERR
@@ -115,7 +43,7 @@ except Exception:
 
 [ -z "$DESC" ] && exit 0
 
-WARNINGS="${MEM_ADVISORY:-}"
+WARNINGS=""
 CHECK_IDS=""
 PROMPT=$(printf '%s' "$INPUT" | jq -r '.tool_input.prompt // ""' 2>/dev/null || true)
 

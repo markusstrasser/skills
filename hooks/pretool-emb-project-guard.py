@@ -129,7 +129,7 @@ def verdict(cmd: str, cwd: str = "") -> tuple[str, str]:
             "BLOCK: this command imports `emb` / runs `blindspot_miner.py` but "
             f"`uv run` is pinned to a non-emb project. Use: "
             f"`{emb_py} …` (or `{emb_bin} …` / `just blindspot`). "
-            "Do NOT recreate ~/Projects/emb/.venv or pip-install emb/torch into agent-infra.",
+            "Do NOT recreate ~/Projects/emb/.venv or pip-install emb/torch into another project.",
         )
 
     return (
@@ -161,7 +161,7 @@ def _selftest() -> int:
         ('git commit -m "avoid uv run --project ~/Projects/emb python3"', "pass", None),
         ('python3 -c "from emb.embed import EmbeddingEngine"', "block", None),
         (
-            "uv run --project /Users/alien/Projects/agent-infra python3 "
+            "uv run --project /Users/alien/Projects/other-repo python3 "
             "scripts/blindspot_miner.py",
             "block",
             None,

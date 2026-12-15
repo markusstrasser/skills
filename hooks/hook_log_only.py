@@ -12,7 +12,7 @@ where they would emit their effect. `set` refuses any other name (known_names())
 switch can never claim to silence a hook that does not read it. A hook whose effect is
 a safety boundary must not opt in.
 
-Hook dirs scanned for LOG_ONLY_NAME: this directory and ~/Projects/agent-infra/scripts/hooks
+Hook dirs scanned for LOG_ONLY_NAME: this directory (~/Projects/skills/hooks)
 (override: HOOK_LOG_ONLY_DIRS, os.pathsep-separated). Missing dirs are skipped.
 
 CLI: set <name> [--days N] | clear <name> | list | check <name>

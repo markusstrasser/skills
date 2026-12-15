@@ -3274,7 +3274,6 @@ _SELF_LOGGING_GATES = frozenset(
         "commit-check",
         "git-stash-guard",
         "pkill-guard",
-        "opus-concurrency-advisory",
         "worktree-cd-guard",
         "remote-delete-guard",
         "secret-path-guard",
