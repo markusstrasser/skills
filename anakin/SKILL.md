@@ -35,7 +35,7 @@ Pick **1–2** moonshots (never 5 weak ones). A qualifying bet must satisfy all 
 
 - **Step-function payoff:** >3× speedup, architectural collapse (deleting a whole layer/class of bugs), or a genuinely new mechanism/research insight with "light coming through the cracks."
 - **Non-graveyard (or explicitly reopened):** Not ruled out in Phase 1 — or explicitly names the broken assumption / regime shift that invalidates the prior kill.
-- **Concrete falsifier:** Names the exact benchmark, invariant, reproduction, or positive+negative control that proves it works or kills it fast.
+- **Concrete falsifier:** Names the exact benchmark, invariant, reproduction, or positive+negative control that proves it works or kills it fast. Tag load-bearing thesis premises inline (`[source | derived | standard | assumed]`) so Phase 3 attacks `[assumed]` claims first.
 - **Bounded blast radius:** Can be prototyped and verified inside an isolated sandbox without breaking `main` or burning unauthorized spend.
 
 If nothing clears the bar, say so plainly and stop — do not dispatch incremental polish dressed up as a moonshot.
@@ -64,7 +64,7 @@ Launch 1 worker per surviving bet (parallel when 2 bets are independent):
 When a worker returns:
 
 1. Verify the concrete artifact independently (run its positive + negative control, inspect the diff/receipts — never trust prose summaries alone).
-2. Run **one** fast cross-lab post-check (`effort=high`, strictly for silent math/semantic/regression bugs or slop) before promoting or merging to `main`.
+2. Run **one** fast **blind** cross-lab post-check (`effort=high`, feeding diff/code + raw metrics **without** the worker's PASS badge or self-verdict first, strictly for silent math/semantic/regression bugs or slop) before promoting or merging to `main`.
 3. **Outcome:**
    - **Verified win:** Merge/land cleanly on `main` (or present the verified diff/artifact if gated by spend/irreversibility).
    - **Clean falsification:** Append 1 line to `<repo>/.claude/mission-state.md` `## Graveyard` with the exact failure mechanism and `regime_validity` so future sessions don't retry it.

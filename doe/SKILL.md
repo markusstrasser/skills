@@ -30,6 +30,7 @@ For every contrasted PAIR of arms: are they graded under the identical, FULL sou
 ### 3. Sham ladder
 - Bundled treatment → one treatment-vs-control arm cannot attribute the effect; build a ladder.
 - **SHAM-0** first (cheapest): does treatment beat the naive baseline at all, same budget/metric? If not, stop.
+- **Disabled-feature sham (mandatory for any new mechanism, wrapper, or gate):** run the exact same harness/wrapper/budget with the feature's decision output disabled (`identity / zero / no-op`) and require baseline parity — structural/unit checks pass disabled shams (`sham-integrity`).
 - **SHAM-A/B/C**: each strips exactly ONE component; run cheapest-and-most-damning first (content-scramble usually sharpest). (`sham-integrity`.)
 - **Bundle-screen vs interaction attribution**: A flat bundle kills nothing unless each component's manipulation check fired (one toxic change can mask a working one). A winning bundle establishes joint effect in the tested regime only; for an interaction claim, run the smallest unaliased contrast (at k ≤ 3 and cheap/inference arms, run the full 2^k — a 3-factor half-fraction aliases main effects with 2-factor interactions).
 - **Treatment information budget**: for any arm that compresses/summarizes context, compute per-unit tokens (total ÷ units) and name the primitives the observable needs; if they cannot fit, the arm is STARVED and the design measures compression loss. (`treatment-starvation`.)
@@ -43,6 +44,7 @@ For every contrasted PAIR of arms: are they graded under the identical, FULL sou
 - Verify the ENUMERATION of legal values, not just a field's presence.
 - Re-run the check at LAUNCH for any dependency that did not exist at design time. (`dependency-claim-unverified`, `prose-asserts-a-code-fact`.)
 - Name the verification mode per claim: **grep** (static existence/enumeration), **derivation** (structural/math relation: compare actual definitions), **runtime assert with declared fallback** (resource from a stochastic process). A claim naming no mode is unverified.
+- **Premise provenance:** tag every numeric/domain premise inline as `[source]` (pinned file/run/paper), `[derived]` (computed from `[source]`), `[standard]` (named convention), or `[assumed]` (ungrounded guess — any `[assumed]` premise touching a pass/fail gate blocks launch until grounded or tested by an arm).
 
 ### 4b. Eligibility-provenance and witness-pair tables (both mandatory)
 - **Eligibility-provenance**, one row per measured quantity: what decides inclusion in its scored/denominator set; is that fixed independent of arm behavior? If not, argue treatment-independence or flag it INADMISSIBLE as a primary observable on that stratum.
@@ -109,7 +111,7 @@ If the target effect size comes from a different venue/instrument, justify why i
 
 Full weight at $18+ component designs (every step fired). At $0 screening probes and reused-instrument calibrations:
 - Steps 2 and 5 → one-line confirmation when there is no paired-arm contest or tuned venue.
-- Steps 3 and 6 → N/A for single-instrument calibration (no episode boundary, no bundled treatment).
+- Steps 3 and 6 → disabled-feature sham only for single-mechanism runs; N/A only for pure read-only calibrations (no episode boundary, no wrapper/mechanism).
 - Step 8 → one hand-graded sample with a Wilson CI; full TOST/`seq_stop.py` is for $50+ decisions.
 - Steps 9 and 10 → usually N/A, UNLESS the probe sits next to a standing KILL: then step 10 is the most important step (state how the probe's object differs, name the observable that would show it becoming the killed thing).
 - Step 11 → **skip** for $0 local screening probes against an existing referee; keep a single cheap-lane sanity pass only when introducing a new scorer or grading against unverified bands.
