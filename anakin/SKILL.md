@@ -64,7 +64,7 @@ Launch 1 worker per surviving bet (parallel when 2 bets are independent):
 When a worker returns:
 
 1. Verify the concrete artifact independently (run its positive + negative control, inspect the diff/receipts — never trust prose summaries alone).
-2. Run **one** fast **blind** cross-lab post-check (`effort=high`, feeding diff/code + raw metrics **without** the worker's PASS badge or self-verdict first, strictly for silent math/semantic/regression bugs or slop) before promoting or merging to `main`.
+2. Run **one** fast **blind** cross-lab post-check on **`gpt-6.3-astra` or `claude-opus-5-5`** (`effort=high`, different lab from the worker, feeding the actual git diff/code + raw metrics **without** the worker's PASS badge or self-verdict first, strictly for silent math/semantic/regression bugs or slop) before promoting or merging anything to `main`.
 3. **Outcome:**
    - **Verified win:** Merge/land cleanly on `main` (or present the verified diff/artifact if gated by spend/irreversibility).
    - **Clean falsification:** Append 1 line to `<repo>/.claude/mission-state.md` `## Graveyard` with the exact failure mechanism and `regime_validity` so future sessions don't retry it.
