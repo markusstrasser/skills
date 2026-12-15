@@ -2254,16 +2254,17 @@ def test_dispatcher_auto_mode_chains_uv_and_emb_in_one_block(sandbox):
 
 
 def test_dispatcher_auto_mode_runs_downstream_hard_blockers_after_rewrite(sandbox):
-    """Chained rewrite must still hit downstream blockers (genomics-pythonpath, remote-delete)."""
-    genomics = _run_hook_raw(
+    """Chained rewrite (uv-python-guard / worktree-cd-guard) must still hit downstream hard blockers."""
+    py_remote = _run_hook_raw(
         DISPATCHER,
-        _auto_bash('python3 -c "from pipeline_stages import STAGES"', "/Users/alien/Projects/genomics"),
+        _auto_bash("python3 script.py && gsutil -m rm -r gs://bucket/x", sandbox["cwd"]),
         sandbox["env"],
         sandbox["cwd"],
     )
-    assert genomics.returncode == 2
-    assert genomics.stdout == "", repr(genomics.stdout)
-    assert "PYTHONPATH=scripts" in genomics.stderr
+    assert py_remote.returncode == 2
+    assert py_remote.stdout == "", repr(py_remote.stdout)
+    assert "`! <command>`" in py_remote.stderr
+    assert "Rerun with this exact command:" not in py_remote.stderr
 
     remote = _run_hook_raw(
         DISPATCHER,
@@ -2275,6 +2276,20 @@ def test_dispatcher_auto_mode_runs_downstream_hard_blockers_after_rewrite(sandbo
     assert remote.stdout == "", repr(remote.stdout)
     assert "`! <command>`" in remote.stderr
     assert "Rerun with this exact command:" not in remote.stderr
+
+
+def test_retired_genomics_pythonpath_guard_no_longer_blocks(sandbox):
+    """pretool-genomics-pythonpath-guard.py retired alongside ~/Projects/genomics."""
+    disp = run_dispatcher(
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": 'uv run python3 -c "from pipeline_stages import STAGES"'},
+            "cwd": "/Users/alien/Projects/genomics",
+        },
+        sandbox["env"],
+        sandbox["cwd"],
+    )
+    assert disp["exit_code"] == 0, disp
 
 
 @pytest.mark.parametrize("mode", [None, "default", "acceptEdits", "bypassPermissions", "plan"])

@@ -2984,7 +2984,7 @@ def gate_secret_path_guard(raw_payload: str) -> GateResult:
     try:
         data = json.loads(raw_payload)
         cmd = _jqlike_cmd(data)
-        if not cmd or ".config" not in cmd:
+        if not cmd:
             return GateResult(0, "", "")
         mod = _load_module(HOOKS_DIR / "pretool_secret_path_guard.py", "pretool_secret_path_guard")
         token = mod.offending_secret_path(cmd)
@@ -3180,13 +3180,6 @@ MANIFEST: list[dict] = [
             "pretool-uv-worktree-venv-guard.py",
             "pretool_uv_worktree_venv_guard",
             defer_auto_mode=True,
-        ),
-    },
-    {
-        "name": "genomics-pythonpath-guard",
-        "if": None,
-        "run": make_native_gate(
-            "pretool-genomics-pythonpath-guard.py", "pretool_genomics_pythonpath_guard"
         ),
     },
     {

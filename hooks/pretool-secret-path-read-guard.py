@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pretool_secret_path_guard import offending_secret_path, reason  # noqa: E402
 
-_PATH_KEYS = ("file_path", "path", "pattern", "notebook_path")
+_PATH_KEYS = ("file_path", "path", "pattern", "glob", "notebook_path")
 
 
 def main() -> int:
