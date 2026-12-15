@@ -129,3 +129,8 @@ Don't auto-implement — divergent ideas need convergent validation first.
 - **Synthesizing without extracting.** Drops ideas silently. Always extract first.
 - **Treating model choice (or parallel multi-agent fan-out) as the diversity mechanism.** The prompting structure (stratification, verbalized sampling, denial, domains, inversions) produces divergence. Parallel agents converge and closed loops semantically collapse — model/agent count is for volume and availability only. (Different in a *verifier-gated search loop*: forks that keep the work but drop the chat history, with a grader picking the winner, do escape idea basins — arXiv:2610.07447. That gain is context reset plus selection; brainstorm has no grader, so it does not transfer here.)
 - **Using expert/authority personas during generation.** "Senior scientist" framing suppresses semantic diversity. Generate with independent/neutral framing; bring expertise in at the convergent (`/critique`) stage.
+
+## Known Issues
+<!-- Append-only. -->
+- **[2026-03-27] Duplicate runs — brainstorm dispatched 3x to same model when parallel subagent calls failed silently. Check subagent output before re-dispatching.**
+- **[2026-04-18] Codex/GPT-5.4 bypassed entire skill body in 8/8 automated genomics sessions** — defaulted to `rg`/`sed`/`wc` loops to find missing implementations and converged to "single survivor" without any divergent generation. Mode Discipline gate added as architectural mitigation. Evidence: `agent-infra/research/brainstorm-codex-execution-failure-2026-04-18.md`.

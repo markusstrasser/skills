@@ -26,6 +26,17 @@ Honor `--quick`, `--deep`, and the user's requested depth. Briefly state the cho
 
 If no question is given, use the active conversation or a relevant project `schemas/open_questions.md` / `.claude/rules/research-depth.md`; ask only if the target is still missing. Read a project depth rule when it applies to this task.
 
+## Prior-art & frontier kickoff (skip for trivial Quick lookups)
+
+Before searching from scratch on Standard, Deep, Adversarial, or literature-facing questions:
+
+1. **Local history & graveyard:** Check `<repo>/.claude/mission-state.md` (especially `## Graveyard` / ruled-out items) and prior sessions (`agentlogs search --project <repo> "<topic>" --limit 10`) so you build on existing memos instead of repeating dead ends.
+2. **Frontier snapshot (ML/CS/tracked lenses):** Pull recent curated papers/repos from the daily `frontier` index before fresh web discovery:
+   ```bash
+   frontier brief --auto . --days 7 --no-screen --limit 10   # or: frontier find "<topic>"
+   ```
+3. **Public X posts & Articles:** Use `xread <url>` (handles `/status/<id>`, `/article/<id>`, and threads without login) rather than asking for raw browser copy-pastes.
+
 ## Evidence constraints
 
 - Discovery results locate evidence. Read the primary document, official database record, or full paper supporting the claim. Verify that identifiers and titles match; never invent citations, authors, sample sizes, or numbers.
