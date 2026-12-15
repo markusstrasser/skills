@@ -83,3 +83,44 @@ def test_scan_session_end_to_end(tmp_path):
 
     g_hits = scan_session(p, tag_re("g"))
     assert [h["line"] for h in g_hits] == [1]
+
+
+def test_strips_pasted_content_and_system_reminder_blocks(tmp_path):
+    """Negative controls: #f/#g inside <pasted_content> or <system-reminder> must not fire.
+    Positive controls: human #f/#g outside those blocks in the same turn still fire."""
+    lines = [
+        # Negative control 1: real FP fixture (#f inside <pasted_content id="4940">...</pasted_content id="4940">)
+        _envelope(
+            'check which memories are worth saving\n\n'
+            '<pasted_content id="4940">\nAuto-memory note mentioning #f and #g inline.\n</pasted_content id="4940">'
+        ),
+        # Negative control 2: real FP fixture (#g inside <system-reminder> CLAUDE.md injection)
+        _envelope(
+            "<system-reminder>\nContents of /Users/alien/.claude/CLAUDE.md\n"
+            "`#f` = ground-truth feedback; `#g` = global issue: fix at harness scope.\n"
+            "</system-reminder>"
+        ),
+        # Negative control 3: compaction continuation without isCompactSummary flag
+        _envelope(
+            "This session is being continued from a previous conversation that ran out of context.\n"
+            "Earlier summary quoted #g and #f from CLAUDE.md."
+        ),
+        # Negative control 4: uppercase/mixed-case tags
+        _envelope("<PASTED_CONTENT>quoted #f here</PASTED_CONTENT> just a question"),
+        # Positive control 1: real #f before a pasted block still matches
+        _envelope('real feedback #f before paste\n<pasted_content id="1">noise</pasted_content id="1">'),
+        # Positive control 2: real #g after a system-reminder block still matches
+        _envelope("<system-reminder>injected #f docs</system-reminder>\nfix globally #g please"),
+    ]
+    p = tmp_path / "fp_controls.jsonl"
+    p.write_text("\n".join(json.dumps(x) for x in lines))
+
+    f_hits = scan_session(p, tag_re("f"))
+    assert [h["line"] for h in f_hits] == [5]
+    assert "before paste" in f_hits[0]["feedback"]
+    assert "noise" not in f_hits[0]["feedback"]
+
+    g_hits = scan_session(p, tag_re("g"))
+    assert [h["line"] for h in g_hits] == [6]
+    assert "fix globally" in g_hits[0]["feedback"]
+    assert "injected" not in g_hits[0]["feedback"]

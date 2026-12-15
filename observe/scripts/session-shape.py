@@ -12,6 +12,7 @@ Usage:
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from dataclasses import dataclass, field
@@ -82,21 +83,82 @@ class SessionShape:
     anomaly_reasons: list = field(default_factory=list)
 
 
+_VENDOR_PREFIX_RE = re.compile(r"^[a-z0-9_-]+:", re.IGNORECASE)
+
+# Cross-harness tool-name categories (Claude Code, Codex, Antigravity `agy`).
+READ_TOOLS = frozenset({
+    "Read", "Glob", "Grep",
+    "read_file", "view_file", "find_by_name", "grep_search", "list_dir",
+    "read_resource", "list_resources",
+})
+WRITE_TOOLS = frozenset({
+    "Write", "Edit", "MultiEdit", "NotebookEdit",
+    "apply_patch", "write_stdin",
+    "write_file", "edit_file", "replace_file_content", "multi_replace_file_content",
+})
+BASH_TOOLS = frozenset({
+    "Bash", "REPL",
+    "exec", "shell", "shell_command", "exec_command", "js",
+    "run_command",
+})
+AGENT_TOOLS = frozenset({
+    "Agent", "SendMessage", "SubagentHandback", "ListAgents",
+    "spawn_agent", "send_message", "followup_task", "wait_agent", "list_agents",
+    "swarm", "invoke_subagent", "manage_subagents", "define_subagent",
+    "post_message", "read_board", "swarm_wait",
+})
+SEARCH_TOOLS = frozenset({
+    "Grep", "Glob", "WebSearch", "WebFetch", "ToolSearch",
+    "web_search", "browser_tabs", "codex_apps_open_page",
+    "search_web", "grep_search", "find_by_name",
+})
+MCP_TOOLS = frozenset({
+    "call_mcp_tool", "read_resource", "list_resources",
+})
+
+
+def short_session_id(uuid: str) -> str:
+    """Strip vendor prefix ('claude:', 'codex:', 'agy:') before slicing [:8]."""
+    if not uuid:
+        return ""
+    return _VENDOR_PREFIX_RE.sub("", uuid, count=1)[:8]
+
+
+def _parse_tool_counts(tools_raw) -> dict[str, int]:
+    """Parse tools_used from either a count dict {name: cnt} or a call list [name, ...]."""
+    if not tools_raw:
+        return {}
+    parsed = json.loads(tools_raw) if isinstance(tools_raw, str) else tools_raw
+    counts: dict[str, int] = {}
+    if isinstance(parsed, dict):
+        for name, cnt in parsed.items():
+            if not name:
+                continue
+            n = int(cnt)
+            if n > 0:
+                counts[str(name)] = counts.get(str(name), 0) + n
+    elif isinstance(parsed, list):
+        for name in parsed:
+            if name:
+                key = str(name)
+                counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
 def extract_features(row: sqlite3.Row) -> dict:
     """Extract structural features from a session row."""
-    tools_raw = row["tools_used"]
-    tools = json.loads(tools_raw) if tools_raw else []
-    total_tools = len(tools)
+    tool_counts = _parse_tool_counts(row["tools_used"])
+    total_tools = sum(tool_counts.values())
 
-    # Count tool categories
-    reads = sum(1 for t in tools if t in ("Read", "Glob", "Grep"))
-    writes = sum(1 for t in tools if t in ("Write", "Edit", "NotebookEdit"))
-    bashes = sum(1 for t in tools if t == "Bash")
-    agents = sum(1 for t in tools if t == "Agent")
-    searches = sum(1 for t in tools if t in ("Grep", "Glob", "WebSearch", "WebFetch"))
-    mcps = sum(1 for t in tools if t.startswith("mcp__"))
+    # Count tool categories weighted by actual call counts across Claude, Codex, and agy.
+    reads = sum(c for t, c in tool_counts.items() if t in READ_TOOLS)
+    writes = sum(c for t, c in tool_counts.items() if t in WRITE_TOOLS)
+    bashes = sum(c for t, c in tool_counts.items() if t in BASH_TOOLS)
+    agents = sum(c for t, c in tool_counts.items() if t in AGENT_TOOLS)
+    searches = sum(c for t, c in tool_counts.items() if t in SEARCH_TOOLS)
+    mcps = sum(c for t, c in tool_counts.items() if t.startswith("mcp__") or t in MCP_TOOLS)
 
-    unique_tools = len(set(tools))
+    unique_tools = len(tool_counts)
     duration = max(row["duration_min"] or 1.0, 0.1)
     transcript_lines = row["transcript_lines"] or 0
 
@@ -177,7 +239,7 @@ def build_candidate_record(shape: SessionShape, *, threshold: float) -> dict:
     """Build a candidate backlog record derived from a signal."""
     signal_id = stable_id("signal", "session_shape", shape.uuid, shape.project)
     candidate_summary = (
-        f"Session shape anomaly for {shape.project} {shape.uuid[:8]} "
+        f"Session shape anomaly for {shape.project} {short_session_id(shape.uuid)} "
         f"(score {shape.anomaly_score:.1f}, threshold {threshold:.1f})"
     )
     return {
@@ -239,9 +301,9 @@ def main():
     cost_expr = "s.cost_usd" if "cost_usd" in session_columns else "0.0"
 
     since = (datetime.now(timezone.utc) - timedelta(days=args.days)).isoformat()
-    # agentlogs schema: derive tools_used as a JSON array of distinct tool
-    # names from tool_calls joined via runs. commits come from the git_commits
-    # table on vendor_session_id.
+    # agentlogs schema: derive tools_used as a JSON object {tool_name: call_count}
+    # from tool_calls joined via runs (NOT DISTINCT tool names, which collapsed
+    # call volumes and pinned tool_diversity=1.0).
     query = f"""
         SELECT
             s.session_uuid AS uuid,
@@ -250,10 +312,12 @@ def main():
             s.first_message,
             s.duration_min,
             {cost_expr} AS cost_usd,
-            (SELECT json_group_array(tool_name) FROM (
-                SELECT DISTINCT tc.tool_name
+            (SELECT json_group_object(tool_name, cnt) FROM (
+                SELECT tc.tool_name, COUNT(*) AS cnt
                 FROM tool_calls tc JOIN runs r ON r.run_id = tc.run_id
                 WHERE r.session_pk = s.session_pk
+                  AND tc.tool_name IS NOT NULL
+                GROUP BY tc.tool_name
             )) AS tools_used,
             (SELECT json_group_array(gc.hash) FROM git_commits gc
              WHERE gc.session_id = s.vendor_session_id) AS commits,
@@ -305,7 +369,7 @@ def main():
         output = []
         for s in shapes:
             output.append({
-                "uuid": s.uuid[:8],
+                "uuid": short_session_id(s.uuid),
                 "project": s.project,
                 "date": s.start_ts[:10],
                 "anomaly_score": round(s.anomaly_score, 2),
@@ -326,7 +390,7 @@ def main():
 
         for s in shapes[:20]:
             score_bar = "█" * min(int(s.anomaly_score), 20)
-            print(f"{s.uuid[:8]}  {s.start_ts[:10]}  {s.project:<12}  "
+            print(f"{short_session_id(s.uuid)}  {s.start_ts[:10]}  {s.project:<12}  "
                   f"${s.cost_usd:>5.2f}  {s.duration_min:>5.1f}m  "
                   f"score={s.anomaly_score:>5.1f}  {score_bar}")
             for reason in s.anomaly_reasons[:3]:

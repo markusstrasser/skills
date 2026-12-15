@@ -39,6 +39,24 @@ def extract_project_name(dir_name: str) -> str:
             return "-".join(parts[i + 1:])
     return dir_name
 
+_NON_USER_BLOCK_RES = (
+    re.compile(r"<pasted_content\b[^>]*>.*?</pasted_content\b[^>]*>", re.DOTALL | re.IGNORECASE),
+    re.compile(r"<system-reminder\b[^>]*>.*?</system-reminder\b[^>]*>", re.DOTALL | re.IGNORECASE),
+)
+_COMPACT_CONT_RE = re.compile(
+    r"^This session is being continued from a previous conversation",
+    re.IGNORECASE,
+)
+
+
+def strip_non_user_blocks(text: str) -> str:
+    """Strip <pasted_content> and <system-reminder> blocks before tag matching."""
+    cleaned = text
+    for rx in _NON_USER_BLOCK_RES:
+        cleaned = rx.sub(" ", cleaned)
+    return cleaned
+
+
 def tag_re(tag: str) -> re.Pattern:
     """Word-boundary match for #<tag> (not #foo, #function, etc.)."""
     return re.compile(rf"(?:^|\s)#{re.escape(tag)}(?=\s|$|[.,;:!?)])", re.MULTILINE)
@@ -117,14 +135,19 @@ def scan_session(session_path: Path, pattern: re.Pattern, stats: dict | None = N
                     continue
 
                 text = "\n".join(t for t in _message_texts(msg) if t)
-                if text and stats is not None:
-                    stats["user_messages"] = stats.get("user_messages", 0) + 1
                 # Skill/command expansions quote tag docs verbatim — not feedback.
                 if "<command-name>" in text or "Base directory for this skill" in text:
+                    if text and stats is not None:
+                        stats["user_messages"] = stats.get("user_messages", 0) + 1
                     continue
-                if text and pattern.search(text):
+                cleaned = strip_non_user_blocks(text).strip() if text else ""
+                if _COMPACT_CONT_RE.match(cleaned):
+                    continue
+                if cleaned and stats is not None:
+                    stats["user_messages"] = stats.get("user_messages", 0) + 1
+                if cleaned and pattern.search(cleaned):
                     # Strip the tag itself, keep the rest as the feedback
-                    feedback = pattern.sub(" ", text).strip()
+                    feedback = pattern.sub(" ", cleaned).strip()
                     results.append(
                         {
                             "session": session_path.stem,
