@@ -9,8 +9,8 @@ effort: low
 
 # Taste
 
-Markus's saved images and videos carry a vision-model description each. Search
-them for the brief, look at the actual media, then design from what you saw.
+The design library covers a selection of Markus's saved images and videos.
+Search the descriptions, look at the actual media, then design from what you saw.
 
 ```bash
 just -f ~/Projects/personal/justfile taste "<brief>" -k 12
@@ -47,8 +47,10 @@ photo when judging fit.
   never record why Markus saved something.
 - Saved items are all positives: the library knows what he kept, not what he
   rejects. Do not infer dislikes from absence.
-- Images open from a local copy (`_system/state/media/taste/files/`), so the
-  2TBPNY drive need not be mounted. A hit marked `[DEGRADED]` has no copy yet:
-  mount the drive and run `just taste-mirror` in the personal repo. If search
-  reports a missing index, run `media taste index` (see the personal justfile).
-- New saves get described with `just taste-update --apply` in the personal repo.
+- Images open from the local archive through the personal workspace links.
+  If a hit is unavailable, check `just links-check --consumer media` in
+  the personal repo. Run `just search-refresh` to update the local indexes.
+- For visual matches beyond the described selection, run
+  `just media-search "<brief>"` in the personal repo. This uses local CLIP.
+- `just taste-update` previews the description backlog. Only an explicit
+  `--apply` sends media to the vision model. Nightly indexing stays local.
