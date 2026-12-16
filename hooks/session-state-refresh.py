@@ -7,9 +7,8 @@ peer sessions across agy, Claude Code, and Codex.
 
 What it emits (only what is present & relevant; typically ~120-250 tokens):
   1. Mission State   — `<repo>/.claude/mission-state.md` (<=2200 chars / <=40 lines:
-                       standing auth, spend cap, graveyard of ruled-out ideas, active
-                       ledger path). Preserves Graveyard / Next Priorities tail blocks
-                       when truncating oversized files.
+                       guardrails, budget, active ledger and open decisions). When space
+                       runs out, keep constraints and live questions ahead of history.
   2. Live Seats      — 1-line runtime card from installed CLI seats in
                        `~/.claude/cache/llmx-routing.json` (plus today's metered API
                        `$10/day` cap notice if hit, and 1-line active quota alert from
@@ -183,106 +182,62 @@ def _save_state(sid8: str, state: dict[str, Any]) -> None:
         pass
 
 
-_PROTECTED_HEADING_RE = re.compile(
-    r"^(#{1,6})\s+.*?\b(?:graveyard|(?:next\s+)?priorit\w*|ruled[- ]?out|do\s+not\s+retry)\b",
+_MISSION_HEADING = re.compile(r"^(#{1,6})\s+")
+_MISSION_CONSTRAINT = re.compile(
+    r"\b(guardrails?|constraints?|holdouts?|standing[ _-]auth\w*|authori[sz]ations?|"
+    r"budget|spend(?: cap)?|hard limits?|operator rulings?|non-negotiables?)\b", re.IGNORECASE
+)
+_MISSION_CURRENT = re.compile(
+    r"\b(open|pending|decisions?|rulings?|ruled(?![- ]out)|priorities|priority|next steps?|active ledger|blockers?)\b",
     re.IGNORECASE,
 )
-_PROTECTED_BULLET_RE = re.compile(
-    r"^([ \t]*)[-*]\s+(?:\*{1,2})?(?:graveyard|(?:next\s+)?priorit\w*|ruled[- ]?out|do\s+not\s+retry)\b",
-    re.IGNORECASE,
-)
-_GRAVEYARD_RE = re.compile(r"\b(?:graveyard|ruled[- ]?out|do\s+not\s+retry)\b", re.IGNORECASE)
-_ANY_HEADING_RE = re.compile(r"^(#{1,6})\s+")
+_MISSION_STATUS = re.compile(r"\b(status|current work|in progress|active work|handoff)\b", re.IGNORECASE)
 
 
-def _line_indent(line: str) -> int:
-    expanded = line.expandtabs(2)
-    return len(expanded) - len(expanded.lstrip(" "))
-
-
-def _partition_mission_lines(lines: list[str]) -> tuple[list[str], list[str], list[str]]:
-    """Split mission-state lines into (body, next_priority_protected, graveyard_protected).
-
-    Preserves heading blocks (`## Graveyard`, `## Next Priorities`) and bullet blocks
-    (`- **Graveyard:**`, `- **Next Priorities:**` plus indented sub-bullets) so
-    truncating oversized files drops earlier verbose bullets instead of dead-end history.
-    """
-    body: list[str] = []
-    other_protected: list[str] = []
-    graveyard: list[str] = []
-
-    i = 0
-    n = len(lines)
-    while i < n:
-        ln = lines[i]
-        mh = _PROTECTED_HEADING_RE.match(ln)
-        if mh:
-            lvl = len(mh.group(1))
-            block = [ln]
-            i += 1
-            while i < n:
-                nxt_h = _ANY_HEADING_RE.match(lines[i])
-                if nxt_h and len(nxt_h.group(1)) <= lvl:
-                    break
-                block.append(lines[i])
-                i += 1
-            while len(block) > 1 and not block[-1].strip():
-                block.pop()
-            if _GRAVEYARD_RE.search(ln):
-                graveyard.extend(block)
-            else:
-                other_protected.extend(block)
+def _mission_excerpt(lines: list[str], notice: str) -> str:
+    """Keep intact entries with their headings. Spend spare space on both ends of the notes."""
+    headings: list[int] = []
+    entries = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        start = index
+        index += 1
+        if not line.strip():
             continue
-
-        mb = _PROTECTED_BULLET_RE.match(ln)
-        if mb:
-            base_ind = len(mb.group(1).expandtabs(2))
-            block = [ln]
-            i += 1
-            while i < n:
-                cur = lines[i]
-                if not cur.strip():
-                    j = i + 1
-                    while j < n and not lines[j].strip():
-                        j += 1
-                    if j < n and _line_indent(lines[j]) > base_ind:
-                        block.append(cur)
-                        i += 1
-                        continue
-                    break
-                if _line_indent(cur) > base_ind:
-                    block.append(cur)
-                    i += 1
-                else:
-                    break
-            if _GRAVEYARD_RE.search(ln):
-                graveyard.extend(block)
-            else:
-                other_protected.extend(block)
-            continue
-
-        body.append(ln)
-        i += 1
-
-    return body, other_protected, graveyard
-
-
-def _fit_lines(lines: list[str], char_budget: int, line_budget: int) -> str:
-    """Keep as many leading lines as fit within char_budget and line_budget."""
-    if char_budget <= 0 or line_budget <= 0 or not lines:
-        return ""
-    kept: list[str] = []
-    used = 0
-    for ln in lines[:line_budget]:
-        sep = 1 if kept else 0
-        if used + sep + len(ln) <= char_budget:
-            kept.append(ln)
-            used += sep + len(ln)
+        heading = _MISSION_HEADING.match(line)
+        if heading:
+            level = len(heading[1])
+            while headings and len(lines[headings[-1]].split()[0]) >= level:
+                headings.pop()
+            headings.append(start)
+            if start != 0:
+                continue
         else:
-            if not kept and char_budget > 20:
-                kept.append(ln[:char_budget].rstrip())
-            break
-    return "\n".join(kept).rstrip()
+            # An indented list qualifies the statement above it. Never clip a rule mid-sentence.
+            while index < len(lines) and lines[index].startswith((" ", "\t")):
+                index += 1
+        labels = [lines[parent] for parent in headings] + [line.partition(":")[0]]
+        if any(_MISSION_CONSTRAINT.search(label) for label in labels):
+            rank = 0
+        elif any(_MISSION_CURRENT.search(label) for label in labels):
+            rank = 1
+        elif any(_MISSION_STATUS.search(lines[parent]) for parent in headings):
+            rank = 2
+        else:
+            rank = 3
+        distance = min(start, len(lines) - index) if rank == 3 else start
+        entries.append((rank, distance, start, index, tuple(headings)))
+
+    chosen: set[int] = set()
+    remaining = MISSION_MAX_CHARS - len(notice)
+    for _, _, start, end, parents in sorted(entries):
+        extra = (set(parents) | set(range(start, end))) - chosen
+        cost = sum(len(lines[position]) + 1 for position in extra)
+        if cost <= remaining and len(chosen) + len(extra) < MISSION_MAX_LINES:
+            chosen.update(extra)
+            remaining -= cost
+    return "\n".join([notice, *(lines[position] for position in sorted(chosen))])
 
 
 def _read_mission_state(root: Path | None) -> tuple[str, float]:
@@ -303,42 +258,11 @@ def _read_mission_state(root: Path | None) -> tuple[str, float]:
     if len(lines) <= MISSION_MAX_LINES and len(full_text) <= MISSION_MAX_CHARS:
         return full_text, mtime
 
-    body_lines, other_prot, graveyard_lines = _partition_mission_lines(lines)
-    protected_lines = [*other_prot, *graveyard_lines]
-
-    if not protected_lines:
-        notice = (
-            f"[... truncated ({raw_bytes} bytes, {len(lines)} lines); "
-            f"keep .claude/mission-state.md <={MISSION_MAX_CHARS} chars / <=40 lines (hard cap {MISSION_MAX_LINES})]"
-        )
-        head = _fit_lines(body_lines, MISSION_MAX_CHARS - len(notice) - 1, max(1, MISSION_MAX_LINES - 1))
-        return (f"{head}\n{notice}" if head else notice), mtime
-
     notice = (
-        f"[... middle truncated ({raw_bytes} bytes, {len(lines)} lines); "
-        f"keep .claude/mission-state.md <={MISSION_MAX_CHARS} chars / <=40 lines (hard cap {MISSION_MAX_LINES})]"
+        f"[... truncated ({raw_bytes} bytes, {len(lines)} lines). Read full .claude/mission-state.md "
+        f"for omitted details. Keep <={MISSION_MAX_CHARS} chars / <=40 lines (hard cap {MISSION_MAX_LINES})]"
     )
-    tail_budget = MISSION_MAX_CHARS - len(notice) - 2
-    protected_text = "\n".join(protected_lines).strip()
-
-    if len(protected_text) > tail_budget:
-        # Protected blocks alone exceed budget: prioritize Graveyard verbatim, then fit Next Priorities.
-        gy_text = "\n".join(graveyard_lines).strip()
-        if gy_text:
-            if len(gy_text) > tail_budget:
-                gy_text = gy_text[:tail_budget].rstrip()
-            rem = tail_budget - len(gy_text) - 1
-            np_text = _fit_lines(other_prot, rem, max(0, MISSION_MAX_LINES - len(graveyard_lines) - 2))
-            protected_text = f"{np_text}\n{gy_text}" if np_text else gy_text
-        else:
-            protected_text = _fit_lines(protected_lines, tail_budget, max(1, MISSION_MAX_LINES - 2))
-
-    body_char_budget = MISSION_MAX_CHARS - len(protected_text) - len(notice) - 2
-    body_line_budget = max(1, MISSION_MAX_LINES - len(protected_text.splitlines()) - 1)
-    head = _fit_lines(body_lines, body_char_budget, body_line_budget)
-
-    parts = [part for part in (head, notice, protected_text) if part]
-    return "\n".join(parts), mtime
+    return _mission_excerpt(lines, notice), mtime
 
 
 def _read_seats_card(now: float) -> str:
@@ -366,8 +290,9 @@ def _read_seats_card(now: float) -> str:
         seats.append("coord/breakthrough=gemini-4-neon high/xhigh")
     lines.append("Seats ($0 sub via llmx; /model-guide): " + " | ".join(seats))
 
-    today = datetime.fromtimestamp(now, tz=UTC).strftime("%Y-%m-%d")
-    today_local = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    now_utc = datetime.fromtimestamp(now, tz=UTC)
+    today = now_utc.strftime("%Y-%m-%d")
+    today_local = now_utc.astimezone().strftime("%Y-%m-%d")
     for d in {today, today_local}:
         if (cache / f"llmx-spend-cap-refused-{d}").exists():
             lines.append(f"Metered API cap ($10/day) hit on {d} — stay on subscription routes.")

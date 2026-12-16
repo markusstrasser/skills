@@ -250,6 +250,51 @@ def test_mission_state_line_truncation_preserves_heading_graveyard(monkeypatch, 
     assert f"{len(content.encode('utf-8'))} bytes" in ctx
 
 
+def test_mission_overflow_keeps_live_constraints_and_questions_before_history(tmp_path: Path):
+    mod = _load_mod()
+    (tmp_path / ".claude").mkdir()
+    mission = tmp_path / ".claude" / "mission-state.md"
+    live = (
+        "## Guardrails\n- Operator starts the judge.\n"
+        "## Status\n- **Modal Budget:** $2 remaining\n"
+        "## Rulings & Open Splits\n- **Ruled:** Keep both methods.\n"
+        "- **Open:** Wilson or exact?\n- **Next Priorities:**\n  - Replay the witness."
+    )
+    history = "## Graveyard (DO NOT RE-PITCH)\n- " + "stale " * 120
+    for content in (
+        "# Project\n## Status\n" + "- verbose metric\n" * 84 + live + "\n" + history,
+        "# Project\n" + history + "\n## Status\n- " + "x" * 1950 + "\n" + live,
+        "# Project\n" + live + "\n" + history * 5,
+        "# Project\n" + live + "\n## Graveyard\n" + "- obsolete\n" * 80,
+    ):
+        mission.write_text(content, encoding="utf-8")
+        shown, _ = mod._read_mission_state(tmp_path)
+        for line in live.splitlines():
+            assert line in shown
+        assert "truncated" in shown
+        assert len(shown) <= mod.MISSION_MAX_CHARS
+        assert len(shown.splitlines()) <= mod.MISSION_MAX_LINES
+
+
+def test_history_cannot_displace_current_decisions_or_split_a_rule(tmp_path: Path):
+    mod = _load_mod()
+    (tmp_path / ".claude").mkdir()
+    mission = tmp_path / ".claude" / "mission-state.md"
+    current = "- **Standing auth:** local only\n- **Open decisions:**\n  - Recheck the denominator"
+    verbose = "- **Graveyard:** " + "old " * 550
+    for source in (current + "\n" + verbose, verbose + "\n" + current):
+        mission.write_text(source, encoding="utf-8")
+        shown, _ = mod._read_mission_state(tmp_path)
+        assert current in shown
+        assert "old old" not in shown
+    mission.write_text(current, encoding="utf-8")
+    assert mod._read_mission_state(tmp_path)[0] == current
+    status = "## Status\n- Review in progress " + "a" * 1400
+    mission.write_text(status + "\n## Graveyard\n- " + "b" * 750 + "\n" + current, encoding="utf-8")
+    shown, _ = mod._read_mission_state(tmp_path)
+    assert status in shown and current in shown and "bbb" not in shown
+
+
 def test_stop_and_clear_stop_cli_helpers(tmp_path: Path):
     repo = tmp_path / "arena"
     repo.mkdir()
