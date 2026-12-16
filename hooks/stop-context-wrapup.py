@@ -41,8 +41,7 @@ fired in 32 of 131 replayed fill cycles, never with 25K of room left
 (median 8.7K); after 8 of 23 real fires a checkpoint got written.
 trigger-LEAD (~403K) fires in ~57% of cycles with a median lead of ~50K.
 Cycles whose final turn runs unbroken past any threshold (~1/3, even at
-350K) are unreachable from Stop. Re-measure on CC bumps:
-~/Projects/agent-infra/scripts/ctx_wrapup_replay.py.
+350K) are unreachable from Stop. Re-measure on CC bumps.
 
 Skips: repos with a .claude/ctx-wrapup-off file (opt-out). State: ~/.claude/ctx-wrapup/<session>.
 Fail-open everywhere (P10).

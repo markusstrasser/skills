@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PROJECT_ROOT = Path.home() / "Projects" / "agent-infra"
+DEFAULT_PROJECT_ROOT = Path.home() / ".local" / "state" / "observe"
 ARTIFACT_SUBDIR = Path("artifacts") / "observe"
 
 MANIFEST_JSON = "manifest.json"

@@ -47,13 +47,13 @@ class ObserveArtifactsTest(unittest.TestCase):
             self.assertEqual(observe_artifacts.project_root(), project_root)
             self.assertEqual(observe_artifacts.artifact_root(), project_root / "artifacts" / "observe")
 
-    def test_project_root_defaults_to_canonical_agent_infra_without_env(self) -> None:
+    def test_project_root_defaults_to_local_state_without_env(self) -> None:
         os.environ.pop(observe_artifacts.OBSERVE_PROJECT_ROOT_ENV, None)
         os.environ.pop(observe_artifacts.OBSERVE_ARTIFACT_ROOT_ENV, None)
 
         self.assertEqual(
             observe_artifacts.project_root(),
-            Path.home() / "Projects" / "agent-infra",
+            Path.home() / ".local" / "state" / "observe",
         )
 
     def test_artifact_constants_cover_manifest_and_digest(self) -> None:
@@ -90,13 +90,13 @@ class ObserveArtifactsTest(unittest.TestCase):
         encoded = json.dumps(candidate_record)
         self.assertIn("session_shape_anomaly", encoded)
 
-    def test_active_observe_docs_use_agent_infra_root(self) -> None:
+    def test_active_observe_docs_use_live_tools(self) -> None:
         observe_root = Path(__file__).resolve().parents[1]
         doc_paths = [observe_root / "SKILL.md", *sorted((observe_root / "references").glob("*.md"))]
         combined = "\n".join(path.read_text() for path in doc_paths)
 
         self.assertNotIn("Projects/meta", combined)
-        self.assertIn("Projects/agent-infra", combined)
+        self.assertNotIn("Projects/agent-infra", combined)
         self.assertIn("manifest.json", combined)
         self.assertIn("digest.md", combined)
 

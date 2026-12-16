@@ -1,6 +1,6 @@
 ---
 name: rsi
-description: "Use when: /rsi (active anti-local-optimum & self-building harness: break flatlines/plateaus, build boundary truth-plane checks, run $0 paired interventions, convert catches into class-level checks) OR /rsi close ('ok session end', session closeout, no-iatrogenic-harm infra/tool/goal review, doc+checkpoint sync, Tier-1 digest verify & ack across Claude Code, Codex, and agy). NOT deep multi-session retro (/observe retro)."
+description: "Use when: /rsi (active anti-local-optimum & self-building harness: break flatlines/plateaus, build boundary truth-plane checks, run $0 paired interventions, convert catches into class-level checks) OR /rsi close ('ok session end', session closeout, no-iatrogenic-harm infra/tool/goal review, doc+checkpoint sync across Claude Code, Codex, and agy). NOT deep multi-session retro (/observe retro)."
 user-invocable: true
 argument-hint: "[diagnose|harden|close]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
@@ -11,7 +11,7 @@ effort: high
 
 Two modes:
 - **Mode 1 — Active RSI (`/rsi`, `/rsi diagnose`, `/rsi harden`)**: mid-project whenever a metric plateaus, two probes miss on one theory, a diagnostic looks suspiciously clean/broken, or a bug slips through that a boundary check should have caught.
-- **Mode 2 — Session Close (`/rsi close`)**: cross-harness (Claude Code, Codex, `agy`) noop-biased session-end rubric + doc/checkpoint sync + Tier-1 digest verify & ack. Do not run mid-goal unless explicitly invoked.
+- **Mode 2 — Session Close (`/rsi close`)**: cross-harness (Claude Code, Codex, `agy`) noop-biased session-end rubric + doc/checkpoint sync. Do not run mid-goal unless explicitly invoked.
 
 ---
 
@@ -49,9 +49,9 @@ Every time a bug is caught (by you, a review, or the operator), **never stop at 
 
 ---
 
-## Mode 2: `/rsi close` — Noop-Biased Closeout, Doc Sync & Digest Ack
+## Mode 2: `/rsi close` — Noop-Biased Closeout, Doc Sync
 
-Works identically across **Claude Code**, **Codex**, and **Antigravity (`agy`)**. Trigger on `/rsi close`, "ok session end", pre-compaction wrap-up, or a `SessionStart` close-digest nudge.
+Works identically across **Claude Code**, **Codex**, and **Antigravity (`agy`)**. Trigger on `/rsi close`, "ok session end", or pre-compaction wrap-up.
 
 ### 1. Noop-Biased Infrastructure & Goal Review <- Criteria
 
