@@ -23,10 +23,10 @@ Search across all three projects for the concept:
 
 ```bash
 # Header-grep FIRST — finds files where concept is a primary topic
-rg -l "^#.*{concept}" ~/Projects/personal/health ~/Projects/personal/life ~/Projects/personal/synthoria ~/Projects/genomics/docs ~/Projects/agent-infra/research -g '*.md'
+rg -l "^#.*{concept}" ~/Projects/personal/health ~/Projects/personal/life ~/Projects/personal/synthoria ~/Projects/genome-engine/docs ~/Projects/skills/references -g '*.md'
 
-# MCP search for section-level matches
-search_meta("{concept}", scope="all", max_tokens=500)
+# Search within the relevant source directories
+rg -n -i -C 2 "{concept}" -g "*.md" .
 ```
 
 List all matching files with a one-line relevance snippet. Discard files that mention the concept only in passing (single reference in a list). Keep files where the concept is a primary topic or has a dedicated section.
@@ -97,13 +97,7 @@ would resolve contradictions, follow-up research suggested.]
 
 ### Phase 4: File
 
-Route the compiled article based on scope:
-
-**Cross-project compilations** (sources from 2+ projects):
-- Write to `~/Projects/agent-infra/research/compiled/{concept-slug}.md`
-
-**Single-project compilations** (all sources from one project):
-- Write to that project's `docs/compiled/{concept-slug}.md`
+File both single-project and cross-project compilations under the owning project’s `docs/compiled/{concept-slug}.md`. Follow the project’s domain filing and privacy rules. Keep private source material in its original domain.
 
 Create the `compiled/` directory if it doesn't exist.
 

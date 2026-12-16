@@ -39,8 +39,8 @@ Operator-initiated research workflows. For one-shot research questions, use `/re
 ## Mode: `compile` (full procedure: [mode-compile.md](references/mode-compile.md))
 
 - **Human UX tool only — never build an agent wiki layer** (flat memos + grep beat compiled articles for agents). Not an entity page (`/entity-management`).
-- **Rules:** ≥3 substantive sources; header-grep first (`rg -l "^#.*{concept}" ...`), then `search_meta`; stop at 70% turns (max 15 files); order by confidence with provenance/dates/grades; **surface contradictions, never resolve them**; always include Gaps.
-- **Filing:** cross-project → `~/Projects/agent-infra/research/compiled/{concept-slug}.md`; single-project → `<project>/docs/compiled/{concept-slug}.md`. Commit `[research] Compile {concept} — {N} sources across {projects}`.
+- **Rules:** ≥3 substantive sources; header-grep first (`rg -l "^#.*{concept}" ...`), then search within the matching files; stop at 70% turns (max 15 files); order by confidence with provenance/dates/grades; **surface contradictions, never resolve them**; always include Gaps.
+- **Filing:** use the owning project for both single-project and cross-project work at `<project>/docs/compiled/{concept-slug}.md`. Commit `[research] Compile {concept} — {N} sources across {projects}`.
 
 ## Mode: `diff` (full procedure: [mode-diff.md](references/mode-diff.md))
 

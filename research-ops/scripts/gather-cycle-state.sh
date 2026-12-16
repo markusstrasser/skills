@@ -17,7 +17,8 @@ HASH_FILE=~/.claude/research-cycle-state-hash-${PROJECT_NAME}.txt
 GIT_HASH=$(cd "$PROJECT_ROOT" && git log --oneline -1 2>/dev/null || echo "na")
 CYCLE_HASH=$(test -f "$CYCLE_FILE" && md5 < "$CYCLE_FILE" 2>/dev/null || echo "na")
 QUEUE_HASH=$(ls "$QUEUE_DIR" "$DECISIONS_DIR" 2>/dev/null | md5 2>/dev/null || echo "na")
-CURRENT_HASH="${GIT_HASH}|${CYCLE_HASH}|${QUEUE_HASH}"
+PROPOSAL_HASH=$(cat "$HOME"/.claude/steward-proposals/*.md 2>/dev/null | md5)
+CURRENT_HASH="${GIT_HASH}|${CYCLE_HASH}|${QUEUE_HASH}|${PROPOSAL_HASH}"
 
 PREV_HASH=$(cat "$HASH_FILE" 2>/dev/null || echo "")
 echo "$CURRENT_HASH" > "$HASH_FILE"
@@ -81,26 +82,5 @@ for f in ~/.claude/steward-proposals/*.md; do
     fi
 done
 [[ -z "$(ls ~/.claude/steward-proposals/*.md 2>/dev/null)" ]] && echo "(none)"
-
-# --- Improvement signals (for signal-driven gap selection) ---
-echo ""
-echo "=== IMPROVEMENT SIGNALS (top 5) ==="
-PROPOSE_WORK=~/Projects/agent-infra/scripts/propose-work.py
-if [[ -f "$PROPOSE_WORK" ]]; then
-    uv run python3 "$PROPOSE_WORK" --json --project "$PROJECT_NAME" 2>/dev/null | \
-        python3 -c "
-import json,sys
-try:
-    signals = json.load(sys.stdin)
-    for s in signals[:5]:
-        tag = 'STEER' if s.get('steering_impact') else s.get('category','?')[:5].upper()
-        print(f\"  [{tag}] {s.get('severity','?')}: {s.get('description','?')[:80]}\")
-    if len(signals) > 5:
-        print(f'  ... and {len(signals)-5} more')
-except: print('  (no signals)')
-" 2>/dev/null || echo "  (propose-work.py unavailable)"
-else
-    echo "  (propose-work.py not found)"
-fi
 
 exit 0
