@@ -22,7 +22,7 @@ codex exec --full-auto -c model_reasoning_effort=medium '<PROMPT that invokes a 
 ## Why codex can do real research (not training-memory)
 
 - **Run from the repo root** so Codex discovers **project** skills via `.agents/skills/`
-  (symlinked from `.claude/skills/` by `just -f ~/Projects/agent-infra/justfile codex-parity --repo <name>`).
+  (symlinked from `.claude/skills/` by `uv run --no-project python3 ~/Projects/skills/hooks/codex_parity_sync.py --repo <name>`).
   Global skills come from `~/.agents/skills/` (mirrored from `~/.claude/skills` by
   `sync_agent_skills.py`). Do **not** use `~/.codex/skills/` for managed skills — that
   path is Codex-bundled `.system/` only; stale copies there caused false ABSENT / wrong

@@ -10,7 +10,7 @@ Use for `--adversarial` or a request to challenge, debunk, stress-test, or "call
 4. Verify the critique itself: source identity, numbers, population match, selective counter-evidence, overclaiming, and contrarian bias. Apply the same evidence standards to congenial and hostile results.
 5. Explain what survives and what the data support instead. A constructive null is better than a list of objections.
 
-For broad adversarial work, use the relevant examples in [the case library](/Users/alien/Projects/agent-infra/research/adversarial-case-library.md) and the matching domain query patterns in [DOMAINS.md](../DOMAINS.md). The case library's quality markers are evidence over rhetoric, a seriously believed target, structural critique, informed critics, engagement with rebuttals, and a constructive alternative. A critique's being unanswered is a finding to verify, not a quality guarantee.
+For broad adversarial work, use the relevant examples in [the case library](/Volumes/2TBPNY/archive/agent-infra-2026-12-15/research/adversarial-case-library.md) and the matching domain query patterns in [DOMAINS.md](../DOMAINS.md). The case library's quality markers are evidence over rhetoric, a seriously believed target, structural critique, informed critics, engagement with rebuttals, and a constructive alternative. A critique's being unanswered is a finding to verify, not a quality guarantee.
 
 Example query framings: "strongest case that X is noise", "celebrated Y finding failed to replicate", or a domain-specific failure mechanism. Refine these from actual sources rather than issuing every framing by default.
 

@@ -103,7 +103,7 @@ DECISIONS/RESULTS.
 
 ```bash
 cat ~/Projects/evals/BENCHMARKS.md ~/Projects/evals/DECISIONS.md   # settled questions
-grep -il "<topic>" ~/Projects/agent-infra/.claude/rules/vetoed-decisions.md
+grep -il "<topic>" ~/Projects/skills/.claude/rules/vetoed-decisions.md
 ```
 
 If the question is settled (extraction models, SaC routing, retrieval backend, judge

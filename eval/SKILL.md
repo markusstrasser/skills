@@ -38,7 +38,7 @@ Route by cadence + coupling — do **not** funnel everything into `~/Projects/ev
 ```bash
 # Phase 0 — Dedup against settled verdicts & vetoes
 cat ~/Projects/evals/BENCHMARKS.md ~/Projects/evals/DECISIONS.md
-grep -il "<topic>" ~/Projects/agent-infra/.claude/rules/vetoed-decisions.md
+grep -il "<topic>" ~/Projects/skills/.claude/rules/vetoed-decisions.md
 
 # Phase 2 — Scaffold + power + commit prereg FIRST (guard enforces order)
 cd ~/Projects/evals && just new-eval <slug>

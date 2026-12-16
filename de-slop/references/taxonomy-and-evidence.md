@@ -119,6 +119,6 @@ The patterns in this skill are not folk wisdom; the 2024–2026 literature has f
 | Multi-turn tic accumulation | Wu et al., arXiv:2604.19139 (Apr 2026) — Verbal Tic Index across 8 frontier models, tics accumulate over turns |
 | Post-edit > pre-prompt; external > self | Paech et al. arXiv:2510.15061 (FTPO + Antislop sampler, ICLR 2026); RefineBench on external vs self refinement |
 
-Full memo with claims table and verification log: `~/Projects/agent-infra/research/llm-slop-prose-patterns.md`.
+Full memo with claims table and verification log: `/Volumes/2TBPNY/archive/agent-infra-2026-12-15/research/llm-slop-prose-patterns.md`.
 
 Known follow-up: import the Antislop project's ~8 000-phrase banned-pattern list (`github.com/sam-paech/antislop-sampler`) to replace this skill's hand-curated vocabulary. Not done yet — license + maintenance check needed.

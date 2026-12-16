@@ -50,7 +50,7 @@ Fable 5.1 (web access) and GPT-6 Astra (no web).
 
 ## Elicitation research added 2026-10-24
 
-Prior work: `~/Projects/agent-infra/research/2026-06-18-elicitation-best-practices.md`
+Prior work: `/Volumes/2TBPNY/archive/agent-infra-2026-12-15/research/2026-06-18-elicitation-best-practices.md`
 (RE canon, Spec Kit assume-and-mark, Active Task Disambiguation). Its top recommendation,
 choosing questions by how they split the solution set, was missing from v1 of this skill.
 Graded HAD-LEVER and fixed in v2.
