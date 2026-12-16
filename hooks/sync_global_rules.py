@@ -21,9 +21,9 @@ do not receive user plugin rules. This flag emits the synced rules ONLY for swar
 workers so top-level sessions pay zero duplication.
 
 Usage:
-  uv run --no-project python3 scripts/sync_global_rules.py
-  uv run --no-project python3 scripts/sync_global_rules.py --check
-  python3 scripts/sync_global_rules.py --emit-agy-worker-context
+  uv run --no-project python3 hooks/sync_global_rules.py
+  uv run --no-project python3 hooks/sync_global_rules.py --check
+  python3 hooks/sync_global_rules.py --emit-agy-worker-context
 """
 # Gov-ID: tool:sync_global_rules
 # goal: keep global rules single-sourced across Claude Code, agy, and Codex with zero drift
@@ -542,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
             over_cap.append(cap)
     failed = False
     if args.check and drifted:
-        print(f"DRIFT: {drifted} global-rules target(s) out of sync — run scripts/sync_global_rules.py", file=sys.stderr)
+        print(f"DRIFT: {drifted} global-rules target(s) out of sync — run hooks/sync_global_rules.py", file=sys.stderr)
         failed = True
     if over_cap:
         summary = ", ".join(f"{c.name} {c.size_bytes} B > {c.max_bytes} B (+{c.over_by} B)" for c in over_cap)

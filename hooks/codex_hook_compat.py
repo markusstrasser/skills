@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 MIRRORED_REPOS = (
-    "agent-infra", "intel", "publishing", "personal",
+    "intel", "publishing", "personal",
     "imagegen", "ext",
     "genome-engine", "arena", "hutter", "evo",
 )

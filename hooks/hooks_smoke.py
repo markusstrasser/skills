@@ -3,7 +3,7 @@
 
 # Gov-ID: hook:hooks-smoke-gate
 # goal: silently-dead hooks (SyntaxError/missing-file/bad-shape hidden by fail-open traps) go undetected for weeks
-# verifier: scripts/hooks_smoke.py (self — deterministic, no LLM)
+# verifier: hooks/hooks_smoke.py (self — deterministic, no LLM)
 # blast_radius: local
 
 Pipes canned event JSON through every registered command hook in

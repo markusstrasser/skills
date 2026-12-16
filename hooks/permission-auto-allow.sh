@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # permission-auto-allow.sh — PermissionRequest hook.
-# Auto-approves known-safe read-only tools to reduce permission fatigue.
-# Deployed disabled (not in settings.json) until hook telemetry confirms
 # permission prompt frequency justifies it. the autonomy boundary in GOALS.md.
 #
 # Exit 0 with JSON {"hookSpecificOutput":{"hookEventName":"PermissionRequest",
@@ -42,9 +40,6 @@ case "$TOOL" in
         fi
         ;;
     mcp__context7__*|mcp__research__search_papers|mcp__research__list_*|mcp__research__get_*)
-        allow_tool "$TOOL"
-        ;;
-    mcp__agent-infra__*)
         allow_tool "$TOOL"
         ;;
     Bash)

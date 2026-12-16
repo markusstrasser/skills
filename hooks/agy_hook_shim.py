@@ -2,7 +2,7 @@
 """agy_hook_shim.py — run Claude-dialect hooks natively inside Antigravity (`agy`).
 
 Single-source parity layer mirroring `codex_hook_shim.py`: keeps every shared
-hook script under `~/Projects/skills/hooks/` and `~/Projects/agent-infra/scripts/`
+hook script under `~/Projects/skills/hooks/`
 untouched while translating Antigravity's camelCase JSON contracts at runtime.
 
 Event translations (`agy` <-> Claude):
@@ -25,9 +25,9 @@ Event translations (`agy` <-> Claude):
                     terminations; block/advisory -> `{"decision":"continue","reason":...}`.
 
 Usage in `~/.gemini/config/hooks.json`:
-    python3 /Users/alien/Projects/agent-infra/scripts/agy_hook_shim.py \
+    python3 /Users/alien/Projects/skills/hooks/agy_hook_shim.py \
       --event PreInvocation \
-      --run "python3 /Users/alien/Projects/agent-infra/scripts/gov_intake.py"
+      --run "python3 /Users/alien/Projects/skills/hooks/session-state-refresh.py"
 
 Fail-open by design: any internal shim failure emits a safe allow / `{}` and exits 0.
 """
