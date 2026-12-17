@@ -53,6 +53,8 @@ Evidence: the 2026-09-05 immigration review requested June–September material;
 the prior CLI exposed no time parameters and its returned sample began August 10.
 
 Rules it encodes (learned the expensive way):
+- Use `note_tweet.text` when present for the full post and `entities.urls[].expanded_url` to identify shared sources behind short links.
+- Archive search checks the $100 monthly ledger before the first request, allowing for one author resource per post across all requested pages. Its logged post-read estimate excludes expansions.
 - **verify handles BEFORE `from:` queries** — a wrong training-data handle reads as a
   silent zero, and squatters shadow real names (<100-follower flag printed).
 - **Quotes in, pure RTs out by default** (`-is:retweet` auto-appended; quotes carry the

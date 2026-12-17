@@ -33,14 +33,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from x_api import CostTally, load_token_from_dotenv, log_cost  # noqa: E402
+from x_api import CostTally, assert_budget, load_token_from_dotenv, log_cost  # noqa: E402
 
 import os  # noqa: E402
 
 import requests  # noqa: E402
 
 API = "https://api.x.com/2"
-FIELDS = "created_at,public_metrics,author_id,conversation_id,referenced_tweets"
+FIELDS = "created_at,public_metrics,author_id,conversation_id,referenced_tweets,note_tweet,entities"
 
 
 def _headers() -> dict:
@@ -98,6 +98,13 @@ def validate_window(start_time: str | None, end_time: str | None) -> None:
 def search_all(query: str, pages: int, max_results: int, tally: CostTally,
                *, start_time: str | None = None, end_time: str | None = None) -> list[dict]:
     validate_window(start_time, end_time)
+    if pages < 1 or not 10 <= max_results <= 500:
+        raise ValueError("expected at least one page and 10 to 500 results per page")
+    # Bound the entire search before incurring a partial page bill. The
+    # response can include one author resource per returned post.
+    limit = pages * max_results
+    projection = CostTally(tweet_reads=limit, user_lookups=limit)
+    assert_budget(100.0, round(projection.usd, 6), in_flight=tally.usd)
     rows: list[dict] = []
     next_token = None
     for _ in range(pages):

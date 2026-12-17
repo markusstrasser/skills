@@ -16,6 +16,27 @@ END = '2026-08-01T00:00:00Z'
 
 
 class DateSearchTest(unittest.TestCase):
+    def setUp(self):
+        checker = patch.object(search, 'assert_budget')
+        self.check = checker.start()
+        self.addCleanup(checker.stop)
+
+    def test_budget_covers_expansions_and_stops_before_first_read(self):
+        self.check.side_effect = RuntimeError("over cap")
+        with patch.object(search, '_get') as request, self.assertRaisesRegex(RuntimeError, "over cap"):
+            search.search_all('agent evals', 3, 10, search.CostTally())
+        self.check.assert_called_once_with(100.0, 0.45, in_flight=0.0)
+        request.assert_not_called()
+
+    def test_search_preserves_long_posts_and_link_targets(self):
+        post = {'text': 'intro…', 'note_tweet': {'text': 'intro and conclusion'},
+                'entities': {'urls': [{'expanded_url': 'https://youtu.be/RCHv_id4yJU'}]}}
+        with patch.object(search, '_get', return_value={'data': [post]}) as request:
+            row, = search.search_all('agent evals', 1, 10, search.CostTally())
+        self.assertTrue({'note_tweet', 'entities'} <= set(request.call_args.args[1]['tweet.fields'].split(',')))
+        self.assertEqual(row['note_tweet']['text'], 'intro and conclusion')
+        self.assertIn('expanded_url', row['entities']['urls'][0])
+
     def test_window_and_cap_survive_pagination(self):
         pages = [
             {'data': [{'id': '1'}], 'meta': {'next_token': 'page2'}},
