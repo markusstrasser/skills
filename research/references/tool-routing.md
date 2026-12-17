@@ -33,7 +33,13 @@ The web preference is Exa, then the built-in WebSearch. Using two engines does n
 
 Pick a lens with `frontier lenses`. Use `bio` for a broad survey, `synthoria` for genomes and blood testing, `bio-multiomics` for assays or `bio-providers` for services. Comma-separated lenses share retrieval. Match the window to the question.
 
-For computational biology announcements, GitHub projects, catalog changes or package releases, use `bio-tools` alone or include it in a focused scan such as `synthoria,bio-tools`. The full `bio` group already includes it. Check **all** its candidates against the project's pins. Version numbers can rank below the displayed results. Read the matched passage to identify the model actually evaluated. Confirm release status, package availability and compatibility from the original source. A repository creation or sitemap edit alone cannot establish a launch. See [watch coverage and limits](/Users/alien/Projects/frontier/README.md#software-and-model-announcements).
+The `bio` group includes three watches. For a focused scan combine any with `synthoria`. Check **all** watch candidates, including rows below the visible limit.
+
+- `bio-tools` covers model announcements, GitHub projects and software versions. Read the passage to identify the model evaluated. Inspect `pin_checks` against genome-engine by default or pass `--project NAME` for a different repo. Cached alerts can predate the scan window. Check versions and compatibility before suggesting a change.
+- `bio-development` covers selected merged PRs, development branches and benchmark changes. Compare revisions to avoid counting one change twice. Verify inclusion in a release.
+- `bio-data` covers datasets, reference data and registry updates. Check `date_kind`, access and version at the source. See [coverage and limits](/Users/alien/Projects/frontier/README.md#software-and-model-announcements).
+
+When a direct search uncovers a material public URL missing from the report, run `frontier miss URL --scan FILE --lens NAME --note "why it mattered"` against the saved JSON. Include `--date YYYY-MM-DD` when known and `--source FEED_URL` for a specific scoped feed. GitHub releases and PyPI versions infer their feeds. Preserve unknowns and check `pin_alerts`. Review recurring gaps with `frontier miss --list --lens NAME`. [Stage definitions](/Users/alien/Projects/frontier/README.md#audit-a-manual-discovery)
 
 ```sh
 scan_dir=$(mktemp -d)
