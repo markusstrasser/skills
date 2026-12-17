@@ -76,3 +76,7 @@ Append-only incident history. Consult for a matching failure; dated entries may 
 - **[2026-12-11] Fixture hid a timeout.** A staging call gained a 3.1 GB compression and indexing step but kept its 600-second timeout. The fixture passed and the full run timed out. Measure the changed call on representative inputs before launch.
 
 - **[2026-12-13] Inconsistent checksums.** Three in-function Python hashes of an 862 MB download disagreed with the manifest. Two independent `md5sum` runs matched it. The cause remains unresolved. Wait for the writer to exit and cross-check a mismatch with a second tool.
+
+- **[2026-12-17] genome-engine v5.2 · timeout replay & partial canary (.00 waste). check1 (ap-LoBHElfi, .30) hit 112.5m timeout on quadratic gap_reason range join and auto-replayed FunctionTimeoutError for another 34m; check2 (ap-K1HWdN8O, .70) ran a partial chr1 canary that stopped before scores.derive_slice and hit single-core scores (71 MB/min, 155m > 112.5m) on an 8c/64GiB container. Guards: canary one full-density unit end-to-end through every stage (never stop before tail stages), never auto-replay FunctionTimeoutError (preemption only; default --no-replay on first run after code changes), and add phase-rate self-abort inside >20m containers.**
+
+- **[2026-12-17] genome-engine v5.2 · replay marker collision. r8 (ap-Au8vu1oT) crashed in replay with FileExistsError: /fc-...annotations.started: already exists. Clear/replace attempt markers on replay just like partial output trees.**

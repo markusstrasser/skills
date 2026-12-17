@@ -25,7 +25,7 @@ The shell CLI is **1.6.4**. Read the consuming repo’s lockfile for its pin, an
 8. Over 30 min, put coordination in a remote Function. Use `driver.spawn(...)` under `modal run --detach` or against a deployment. Save the call ID for polling.
 9. Verify downloads against a producer SHA-256 or fully decode and validate before accepting them.
 10. Before relaunch, deduplicate by run and stage against `modal app list --json`. Reattach to matching live work.
-11. Parse the script, build the image, smoke a subset (<5 min) through every stage, checkers included, inside the built image (its tool versions can differ from the laptop gate's), then canary one full-size unit. Check rate and cost before fan-out. Re-smoke fixes. [Probes](references/debugging.md#launch-probes)
+11. Parse the script, build the image, smoke a subset (<5 min) through every stage, checkers included, inside the built image (its tool versions can differ from the laptop gate's), then canary one real-density unit (e.g. one full chromosome) end-to-end through **every** stage — never stop before tail stages like score retrieval or publish. Verify `projected_total < 0.7 × timeout`, default `--no-replay` on the first run of changed code (never auto-replay `FunctionTimeoutError`), and log phase rate/elapsed so slow stages self-abort early instead of burning to timeout. Re-smoke fixes. [Probes](references/debugging.md#launch-probes)
 
 ## Failure categories
 
@@ -33,7 +33,7 @@ The shell CLI is **1.6.4**. Read the consuming repo’s lockfile for its pin, an
 |---|---|---|---|
 | Preemption / restart | `Worker disappeared`, then publish raises `FileExistsError` | Replace partial output on replay. Verify fresh progress. | [Checkpoints](references/checkpointing.md#restartable-publishes-and-content-keyed-checkpoints) · [Retries](references/preemption.md) |
 | Memory | DuckDB cannot allocate 256 KiB with RAM to spare | Reproduce under engine and container limits. | [OOM incident](references/known-issues.md) |
-| Timeouts / stalls | Shard times out or client deadline expires while queued | Check worker start, shard walls, empty fan-out and stalled Volume RPCs. | [Timeouts](references/debugging.md#timeout-sizing) · [Gotchas](references/gotchas.md) |
+| Timeouts / stalls | Shard times out or client deadline expires while queued | Never auto-replay `FunctionTimeoutError` (only preemption). Abort on phase rate < needed throughput; check worker start, shard walls, empty fan-out, stalled Volume RPCs. | [Timeouts](references/debugging.md#timeout-sizing) · [Gotchas](references/gotchas.md) |
 | Client / coordinator death | Laptop sleeps between remote calls | Move the dispatch loop off-host. Reconnect by call ID. | [Disconnects](references/gotchas.md) |
 | Code identity at dispatch | Uncommitted edits ship or tracebacks show old lines | Check upload HEAD and answering container ID. | [Dispatch](references/known-issues.md) · [Redeploys](references/gotchas.md) |
 | Volume consistency / commit | Missing output or stale reader | Copy to mount, commit, publish marker. Isolate writers. Reload once. | [Volumes](references/volumes.md) · [Checkpoints](references/checkpointing.md) |
