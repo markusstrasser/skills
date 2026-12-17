@@ -58,12 +58,13 @@ When a direct search uncovers a material public URL missing from the report, run
 ```sh
 scan_dir=$(mktemp -d)
 frontier scan --lens synthoria --hours 168 --no-screen --json > "$scan_dir/scan.json"
-jq '.lenses[] | {lens, works, ranked, shown, warnings, missing_scores}' "$scan_dir/scan.json"
+jq '.lenses[] | {lens, works, ranked, primary_shown, additional_shown, shown, warnings, missing_scores}' "$scan_dir/scan.json"
 jq -c '.lenses[] | .lens as $lens | .candidates[] | select(.shown) |
-  {lens:$lens, title, url, doi, pmid, date_kind, date, article_date}' "$scan_dir/scan.json"
+  {lens:$lens, title, url, doi, pmid, date_kind, date, article_date, rank, stream, stream_rank, topic, screen_status}' "$scan_dir/scan.json"
 ```
 
-- Reuse the file for the same window and lenses. Give other agents its absolute path and distinct questions. Look beyond `shown` when needed. Ranks are per lens and the pool is capped. With `--no-screen` null scores are expected. With screening, missing scores mean unassessed. Flag degraded coverage and search the affected sources directly when material.
+- Reuse the file for the same window and lenses. Give other agents its absolute path and distinct questions. Look beyond `shown` when needed. Keep `rank` separate from `stream_rank`. A displayed `stream` marks an extra project, cross-field, evidence or release lead. Check `screen_status` for disabled, missing or bypassed screening. Only scored entries have a numeric score.
+- Check `project_input`, `project_topics` and `cross_field_search` before assuming the current experiment was covered. Repeat `--question "…"` for active questions absent from the committed project files. Set `--stream-limit 1` for a shorter list or 0 for primary-only. [Selection rules](/Users/alien/Projects/frontier/README.md#additional-discovery-results). Flag degraded coverage and search the affected sources directly when material.
 - Match the original URL for a revision. The DOI can span versions. `date_kind` distinguishes discovery events from publication. Check `article_date` and the primary record. Confirm vendor terms against a current order page or written quote.
 - Treat `source_text` as a lead. Search local paper bodies with `frontier find --corpus-only "distinctive terms"`. Read a cached paper with `frontier read DOI -q "question"` or `frontier read pmid:NUMBER`. On a miss, check the [canonical corpus](../../corpus/SKILL.md) and primary sources. Verify methods, denominators and limitations before relying on a result.
 
