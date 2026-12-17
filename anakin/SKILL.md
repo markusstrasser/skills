@@ -22,10 +22,7 @@ Before nominating anything, check what has already been tried, ruled out, or lan
    ```bash
    agentlogs search --project "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" "<topic keywords>" --limit 10
    ```
-3. When the target touches ML, research, or active literature, pull recent external signal:
-   ```bash
-   frontier brief --auto . --days 7 --no-screen --limit 10
-   ```
+3. For ML, research or active literature, use `frontier brief --auto . --days 7 --no-screen --limit 10` for a project overview. When recent developments in a tracked field matter, give workers the path to one [shared Frontier scan](../research/references/tool-routing.md#frontier-for-agents).
 
 Extract a crisp **3–5 line graveyard summary** (what failed and *why*) to hand to every worker.
 

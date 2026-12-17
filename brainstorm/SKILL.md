@@ -52,7 +52,7 @@ Generate ideas as breaking refactors with full migration — delete obsolete pat
 
 ## Pre-Flight
 
-1. **Prior-art, graveyard & dedup check:** Search `.brainstorm/` for `synthesis.md` <24h old, check `<repo>/.claude/mission-state.md` (`## Graveyard` / ruled-out items), and run `agentlogs search --project <repo> "<topic>" --limit 10`. For ML/CS/research topics, pull recent outside signal via `frontier brief --auto . --days 7 --no-screen --limit 10` before generating. If the space was already explored, target one non-duplicate survivor or an exhaustion proof.
+1. **Prior art.** Search `.brainstorm/` for `synthesis.md` <24h old, check `<repo>/.claude/mission-state.md` for ruled-out ideas, and run `agentlogs search --project <repo> "<topic>" --limit 10`. For ML/CS/research topics, use `frontier brief --auto . --days 7 --no-screen --limit 10` for project context or a [shared Frontier scan](../research/references/tool-routing.md#frontier-for-agents) for new developments in a tracked field. If the space was already explored, target one non-duplicate survivor or an exhaustion proof.
 2. **Goals & packet setup:** Inject `docs/GOALS.md` if present; reuse the shared packet spine (`references/synthesis-templates.md`) and create `$BRAINSTORM_DIR` (`YYYY-MM-DD-<slug>-<id>`).
 
 ## Process

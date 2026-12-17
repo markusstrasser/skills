@@ -51,7 +51,7 @@ Operator-initiated research workflows. For one-shot research questions, use `/re
 
 Research → dispatch → verify → plan → execute. Parent owns scope and final judgment; lanes return evidence to verify. Match depth ("just audit" → verified findings; "plan only" → plan; authorized fixes → carry through completion).
 
-1. **Recon:** read project instructions, relevant files, recent commits, prior audits; define resolving evidence.
+1. **Recon** starts with project instructions, relevant files, recent commits and prior audits. Define resolving evidence. When workers need the same recent literature, share one [Frontier scan](../research/references/tool-routing.md#frontier-for-agents) by absolute path. Assign distinct questions and leave source verification to each worker.
 2. **Dispatch:** split independent, substantial questions into bounded lanes (scope, budget, output contract, verification target; do small audits directly). See [prompt-construction.md](references/prompt-construction.md).
 3. **Verify:** check all findings (incl. counts/fix status) against declarations, call sites, tests, or primary evidence → confirmed / rejected / corrected. See [verification-procedure.md](references/verification-procedure.md).
 4. **Plan:** connect every confirmed finding to a fix or explicit deferral. See [plan-and-execute.md](references/plan-and-execute.md).

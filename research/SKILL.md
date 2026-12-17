@@ -1,6 +1,6 @@
 ---
 name: research
-description: "One-shot source-grounded research: /research, 'find papers about', 'what's known about', literature reviews, and science/benchmark memos. Match depth to the question. Not implementation; recurring research and compilation use /research-ops."
+description: "Use /research for 'find papers', 'what’s new', Frontier scans, literature reviews and source-grounded science or benchmark questions. For coordinated research cycles use /research-ops."
 user-invocable: true
 argument-hint: '[question] [--quick | --deep] [--adversarial]'
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent, WebSearch, WebFetch]
@@ -31,10 +31,7 @@ If no question is given, use the active conversation or a relevant project `sche
 Before searching from scratch on Standard, Deep, Adversarial, or literature-facing questions:
 
 1. **Local history & graveyard:** Check `<repo>/.claude/mission-state.md` (especially `## Graveyard` / ruled-out items) and prior sessions (`agentlogs search --project <repo> "<topic>" --limit 10`) so you build on existing memos instead of repeating dead ends.
-2. **Frontier snapshot (ML/CS/tracked lenses):** Pull recent curated papers/repos from the daily `frontier` index before fresh web discovery:
-   ```bash
-   frontier brief --auto . --days 7 --no-screen --limit 10   # or: frontier find "<topic>"
-   ```
+2. For **what's new** in a tracked field, use `frontier lenses` then `frontier scan --lens NAME --hours 168 --no-screen --json`. Save the output once. Check warnings, then select candidates for the actual question. For focused prior work use `frontier find --no-refresh "one question"`. For a project overview use `frontier brief --auto . --days 7 --no-screen --limit 10`. See [Frontier routing](references/tool-routing.md#frontier-for-agents) for retrieval, evidence and sharing.
 3. **Public X posts & Articles:** Use `xread <url>` (handles `/status/<id>`, `/article/<id>`, and threads without login) rather than asking for raw browser copy-pastes.
 
 ## Evidence constraints

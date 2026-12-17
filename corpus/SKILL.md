@@ -34,6 +34,11 @@ corpus --corpus-root ~/Projects/corpus show doi_10_1000_example
 `lookup` is the cheap presence probe. `show` returns metadata and the active
 parsed path. Read `parsed.<parser_id>/page.md` from that returned path.
 
+To search across parsed papers, use `frontier find --corpus-only "distinctive terms"`.
+For passages in one indexed paper, use `frontier read DOI -q "question"`.
+Check `corpus lookup` on a miss. After ingesting a batch, `frontier body-refresh --corpus`
+updates the local search index without fetching anything.
+
 ## Ingest
 
 ```bash

@@ -15,8 +15,8 @@ Use this reference when the source route is unclear or retrieval fails. Discover
 | UniProt / gnomAD / ClinVar / PDB facts | Query the relevant database; paper search returns papers about the database |
 | Citation stance | scite `search_literature` if available; inspect the supporting/contrasting source papers |
 | Patents / grants / trial or device records | The authoritative register; configured scite tools can assist discovery |
-| What is new in an ML/CS area (last days) | `frontier scan --lens <name> [--deep N]` (arXiv, HF, HN, lab feeds, citations of exemplar papers; ranked top 12; `--deep N` hydrates full-text code repos, appendix counts and caveat passages and emits 3/3 DOIs for scite) and `frontier feed --lens <name>` (repos the lens's people starred); `frontier lenses` lists lenses, `~/Projects/frontier/README.md` explains them |
-| Is there ML/CS work on this problem since December 2025, and did we already see it | `frontier find "<one problem and the idea you would try, in the field's terms>" [--deep N]` first (never pack multiple problems into one paragraph — measured 8% vs 70% recall; use a second quoted query for a second problem): searches arXiv, bioRxiv/PsyArXiv/EdArXiv, HF, HN, alphaXiv, AF, four ML subreddits, lab blogs, older classics, and X bookmarks with no model call. Older low-citation work needs `search_papers` |
+| New developments in a tracked field, including ML, biology and sequencing providers | [Frontier for agents](#frontier-for-agents). For starred repos use `frontier feed --lens NAME`. |
+| Existing papers and prior work | `frontier find --no-refresh "one question" "a separate question"` searches the local index. Coverage varies by source. Extend with targeted primary searches. |
 | Paper appendices, caveats, failure modes, hyperparameters, or official code repos (arXiv / alphaXiv) | `frontier read <id> [--caveats] [--code] [--section 3,appendices --max-chars 4000] [-q "..."]`: fetches once (HTML or PDF, no model call), extracts GitHub/GitLab/HF repo links from raw HTML hrefs outside References, emits `doi 10.48550/arXiv.<id>` for scite/`traverse_citations`, and surfaces limitation/failure/hyperparameter sections and passages |
 | What an ML/CS field did in the months the model's training covers thinly | `frontier survey --lens <name>` (the index since 2025-12-01 plus papers citing the lens's exemplars, screened and ranked; minutes, run it under `bgrun`) |
 | What ML is talking about right now, in any field | `frontier hot [--days 14] [--source arxiv,hn,af,reddit]`: the most discussed works of the window with no lens, query or model call, each ranked by its standing at the place that discussed it most. Run it before assuming a field is quiet: it surfaces work no lens covers |
@@ -28,6 +28,24 @@ Use this reference when the source route is unclear or retrieval fails. Discover
 | API or framework details | Current official documentation or a configured documentation tool |
 
 The web preference is Exa, then the built-in WebSearch. Using two engines does not establish independent evidence: trace whether their sources share an upstream source. Historical routing experiments and spending observations are in [tool-history.md](tool-history.md); they are not current performance guarantees.
+
+## Frontier for agents
+
+Pick a lens with `frontier lenses`. Use `bio` for a broad survey, `synthoria` for genomes and blood testing, `bio-multiomics` for assays or `bio-providers` for services. Comma-separated lenses share retrieval. Match the window to the question.
+
+```sh
+scan_dir=$(mktemp -d)
+frontier scan --lens synthoria --hours 168 --no-screen --json > "$scan_dir/scan.json"
+jq '.lenses[] | {lens, works, ranked, shown, warnings, missing_scores}' "$scan_dir/scan.json"
+jq -c '.lenses[] | .lens as $lens | .candidates[] | select(.shown) |
+  {lens:$lens, title, url, doi, pmid, date_kind, date, article_date}' "$scan_dir/scan.json"
+```
+
+- Reuse the file for the same window and lenses. Give other agents its absolute path and distinct questions. Look beyond `shown` when needed. Ranks are per lens and the pool is capped. With `--no-screen` null scores are expected. With screening, missing scores mean unassessed. Flag degraded coverage and search the affected sources directly when material.
+- Match the original URL for a revision. The DOI can span versions. `date_kind` distinguishes discovery events from publication. Check `article_date` and the primary record. Confirm vendor terms against a current order page or written quote.
+- Treat `source_text` as a lead. Search local paper bodies with `frontier find --corpus-only "distinctive terms"`. Read a cached paper with `frontier read DOI -q "question"` or `frontier read pmid:NUMBER`. On a miss, check the [canonical corpus](../../corpus/SKILL.md) and primary sources. Verify methods, denominators and limitations before relying on a result.
+
+See [Frontier's agent workflow](/Users/alien/Projects/frontier/README.md#agent-workflow) for output details.
 
 ## Cost and breadth
 
