@@ -33,6 +33,8 @@ The web preference is Exa, then the built-in WebSearch. Using two engines does n
 
 Pick a lens with `frontier lenses`. Use `bio` for a broad survey, `synthoria` for genomes and blood testing, `bio-multiomics` for assays or `bio-providers` for services. Comma-separated lenses share retrieval. Match the window to the question.
 
+To audit a shortlist from a large scan, run [`frontier spotcheck --scan FILE --lens NAME --sample 5`](/Users/alien/Projects/frontier/README.md#check-what-the-shortlist-left-out) before reading ranks. It mixes the displayed items with a repeatable sample of candidates hidden across the report. Judge them on the same question, then reveal rank or screening status with `frontier miss URL --scan FILE --lens NAME --dry-run`. This tests selection within the saved pool. Check missing sources separately.
+
 The `bio` group includes three watches. For a focused scan combine any with `synthoria`. Check **all** watch candidates, including rows below the visible limit.
 
 - `bio-tools` covers model announcements, GitHub projects and software versions. Read the passage to identify the model evaluated. Inspect `pin_checks` against genome-engine by default or pass `--project NAME` for a different repo. Cached alerts can predate the scan window. Check versions and compatibility before suggesting a change.

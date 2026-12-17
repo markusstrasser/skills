@@ -38,6 +38,7 @@ Before searching from scratch on Standard, Deep, Adversarial, or literature-faci
 ## Evidence constraints
 
 - Discovery results locate evidence. Read the primary document, official database record, or full paper supporting the claim. Verify that identifiers and titles match; never invent citations, authors, sample sizes, or numbers.
+- When a new lead could change a decision, [test the claim](references/topic-review.md#test-the-emerging-answer) separately from judging its importance if true. For a large Frontier scan, `frontier spotcheck --scan FILE --lens NAME` can mix in overlooked results before you see the ranks.
 - Before citing a paper as support, read its relevant full text and apply [paper evidence checks](references/paper-evidence.md). If only an abstract is available, identify that limit and do not imply a full-text assessment.
 - Keep retrieved evidence, reproducible analysis, inference, estimates, and training knowledge distinct. Cite empirical claims at the claim; label an unresolved claim instead of promoting it to fact.
 - For date-sensitive questions, state the date anchor and verify source dates. A backend failure or empty search is not evidence that the claim is false or no source exists.

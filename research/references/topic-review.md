@@ -22,7 +22,13 @@ For academic claims, follow [paper evidence checks](paper-evidence.md). A saved 
 
 ## Test the emerging answer
 
-For evaluative conclusions, articulate the claim and what would contradict it. Search for failures, null results, limitations, and alternative explanations. Check whether results come from one lab or independent groups; check population and endpoint transfer. If a serious search found no contradiction, say "no contradictory evidence found," not "none exists."
+For a promising lead, separate what was observed from the proposed explanation. Check the closest prior work before calling it new. Combine reports that trace to the same observation. A second agent reading the same source adds no independent evidence.
+
+State what would contradict the claim and try to rule out the strongest alternative explanation. When feasible, reproduce the decisive comparison from the original inputs without relying on the author's conclusion. Distinguish a successful rerun from replication on independent data. Keep failed checks and missing evidence visible. Narrow the claim to what survives.
+
+Judge importance separately. If that narrower claim holds, which decision changes? If a consequential claim remains uncertain, name the cheapest observation that would distinguish the explanations and what result would change the recommendation. To estimate a hit rate, check the denominator and how cases were selected for verification. Selected successes alone cannot establish it.
+
+For evaluative conclusions, search for failures, null results and limitations. Check whether results come from one lab or independent groups and whether the population and endpoint transfer. If a serious search found no contradiction, say "no contradictory evidence found."
 
 Claims about literature consensus need a citation-stance check when scite is available, plus inspection of the relevant supporting and contrasting papers. Report `[SCITE: NO COVERAGE]` for zero coverage; if the tool is unavailable, say so and inspect later citations, replications, and reviews directly. Neither a coverage gap nor a stance count establishes consensus.
 
