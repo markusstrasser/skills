@@ -33,6 +33,8 @@ The web preference is Exa, then the built-in WebSearch. Using two engines does n
 
 Pick a lens with `frontier lenses`. Use `bio` for a broad survey, `synthoria` for genomes and blood testing, `bio-multiomics` for assays or `bio-providers` for services. Comma-separated lenses share retrieval. Match the window to the question.
 
+Share the scan JSON across agents. Check `lenses[].arxiv_coverage` and warnings before claiming recent coverage. `OAI + Atom` covers new papers and cross-lists through the listing day. Revisions depend on the OAI snapshot. Report partial windows. Avoid parallel retries or repeated `--fresh` scans during a cooldown. Frontier, Research MCP and the citation verifier share the same arXiv request budget on this account.
+
 To audit a shortlist from a large scan, run [`frontier spotcheck --scan FILE --lens NAME --sample 5`](/Users/alien/Projects/frontier/README.md#check-what-the-shortlist-left-out) before reading ranks. It mixes the displayed items with a repeatable sample of candidates hidden across the report. Judge them on the same question, then reveal rank or screening status with `frontier miss URL --scan FILE --lens NAME --dry-run`. This tests selection within the saved pool. Check missing sources separately.
 
 The `bio` group includes three watches. For a focused scan combine any with `synthoria`. Check **all** watch candidates, including rows below the visible limit.

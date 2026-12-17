@@ -28,8 +28,7 @@ import argparse
 import json
 import re
 import sys
-import threading
-import time
+import arxiv_gate
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -84,29 +83,21 @@ class Unreachable(Exception):
     """Transient failure (timeout / 5xx / network) — NOT a hallucination."""
 
 
-# export.arxiv.org asks for one request per 3 s; parallel workers drew HTTP 429 on 25 of 70 ids
-# (2026-10-13), each reported "unreachable". Serialize arXiv calls and back off on 429/503.
-ARXIV_MIN_INTERVAL = 3.0
+# Frontier and research-mcp share this cache, connection lock and Retry-After deadline.
 ARXIV_RETRIES = 3
-_arxiv_lock = threading.Lock()
-_arxiv_last = 0.0
 
 
 def _get(url: str) -> bytes:
     if url.startswith(ARXIV.split("?")[0]):
-        global _arxiv_last
-        with _arxiv_lock:
-            for attempt in range(ARXIV_RETRIES + 1):
-                wait = _arxiv_last + ARXIV_MIN_INTERVAL - time.monotonic()
-                if wait > 0:
-                    time.sleep(wait)
-                _arxiv_last = time.monotonic()
-                try:
-                    return _get_once(url)
-                except _Throttled as e:
-                    if attempt == ARXIV_RETRIES:
-                        raise Unreachable(f"{url} -> HTTP {e.code} after {ARXIV_RETRIES} retries") from None
-                    time.sleep(min(e.retry_after or ARXIV_MIN_INTERVAL * 2 ** (attempt + 1), 60))
+        aid = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["id_list"][0]
+        for attempt in range(ARXIV_RETRIES + 1):
+            try:
+                return arxiv_gate.query(aid, lambda: _get_once(url))
+            except _Throttled as e:
+                if attempt == ARXIV_RETRIES:
+                    raise Unreachable(f"{url} -> HTTP {e.code} after {ARXIV_RETRIES} retries") from None
+            except (OSError, ValueError) as e:
+                raise Unreachable(f"arXiv: {e}") from e
     try:
         return _get_once(url)
     except _Throttled as e:
@@ -128,8 +119,7 @@ def _get_once(url: str) -> bytes:
         if e.code == 404:
             return b""  # definitive: does not exist
         if e.code in (429, 503):
-            ra = e.headers.get("Retry-After") if e.headers else None
-            raise _Throttled(e.code, float(ra) if ra and ra.isdigit() else None) from None
+            raise _Throttled(e.code, arxiv_gate.retry_delay(e, None)) from None
         raise Unreachable(f"{url} -> HTTP {e.code}")
     except Exception as e:  # noqa: BLE001 — URLError, timeout, socket, etc.
         raise Unreachable(f"{url} -> {e}")
