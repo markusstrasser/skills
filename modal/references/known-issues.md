@@ -47,6 +47,8 @@ Append-only incident history. Consult for a matching failure; dated entries may 
 
 - **[2026-11-16] NeMo 2.4 ASR image: pin datasets==3.6.0 pyarrow==17.0.0 (unpinned pip takes datasets 5 + pyarrow 21, which refuse NeMo numpy<2); set CC=gcc CXX=g++ for texterrors under add_python; Parakeet TDT long-form on L4 OOMs and fragments across files: local attention for every file + bf16 autocast + gc/empty_cache per file, L40S (24 files of 13-21 min ok, WER 2.9% vs 3.4% fp32 full)**
 
+- **[2026-12-02] Corrupt SQLite download.** `modal volume get` returned the expected 2.07 GB, but one B-tree page was corrupt. A second download had a different SHA-256 and passed `quick_check`. Compare the downloaded digest with one computed on the producer.
+
 - **[2026-12-08] genome-engine v4 · preemption.** `ap-95vZJ1n2` lost ~$1.8 when Modal restarted the same input and `copytree` raised `FileExistsError` at `lakehouse/tests/modal_wg.py:637` on the first attempt’s partial Volume tree. Replace that input’s incomplete tree on replay. Plant a stale file and require only fresh files after republish (genome-engine `faf343a`).
 - **[2026-12-08] genome-engine v4 · DuckDB buffer OOM.** About 55 min into `ap-v5DTeL6YSOcHGE01TZpjTy`, loading larger production packs failed with `could not allocate block of size 256 KiB (3.9/4.0 GiB used)`. Peak RSS was 5.0 GB in a 16 GiB container with a 4 GiB DuckDB limit. Probe the memory-heaviest step locally on the actual release inputs under both limits before launch (genome-engine `fa8f7f8`).
 - **[2026-12-07/08] genome-engine v4 · VEP shard timeout.** In `ap-GJWNKV0R`, two VEP calls waited for a CPU worker with zero containers running until the client deadline expired. Size shard count and execution timeout from measured shard walls (+50%), bound the client wait separately, and check workspace spend before extending it (genome-engine `5e05778`, `db2f6a3`).
@@ -54,3 +56,23 @@ Append-only incident history. Consult for a matching failure; dated entries may 
 - **[2026-12-08] genome-engine v4 · dispatch identity.** While peers edited the checkout, launch uploaded working-tree files that could differ from the logged revision (same class as genomics, 2026-07-09). Refuse a dirty tree for the uploaded paths, log HEAD and isolate the upload from concurrent edits (genome-engine `fa8f7f8`).
 - **[2026-12-07/08] genome-engine v4 · laptop coordinator.** A non-detached local entrypoint awaited remote calls and dispatched later stages from the laptop. It needed `caffeinate` to stay awake and a network change or killed client could end the run. Move the dispatch loop into a remote Function and use the laptop only to launch and poll.
 - **[2026-12-08] genome-engine v4 · tool version split.** In `ap-wAMNjmhFkPbL9MqmNfFaX4`, both builds finished (982 s, 1084 s) and the span check then died on `tabix: invalid option -- 'u'`: the image's apt htslib is 1.16, the laptop gate's 1.25 (`-u` = `--unique`). The check had never run in the image before. Run each stage's fixture, checkers included, inside the built image before launch.
+
+- **[2026-12-08] Missing libcurl.** The pysam wheel loaded libcurl at runtime. On `Image.debian_slim`, opening a remote CRAM failed with `Errno 93` even though `samtools --version` reported libcurl support. Installing `libcurl4` and `ca-certificates` resolved the missing dependency.
+
+- **[2026-12-08] Remote seeks.** Reading 4,064 regions of one S3 object reached 0.26 MB/s while the CPU sat idle. Parallel 32 MiB range requests reached 42 MB/s in the same container. Compare the time to copy the object locally with the cost of repeated remote seeks.
+
+- **[2026-12-08] Empty volume path.** A failed lookup left the download path empty and `modal volume get` began copying the volume root. Check the lookup and validate the final source path with `${p:?}` before a recursive operation.
+
+- **[2026-12-08] Scratch disk size.** A request below 524,288 MiB failed during setup. The reported range was 512 GiB to 3 TiB. Omit `ephemeral_disk` for small scratch directories.
+
+- **[2026-12-08] Serialized paths.** A `serialized=True` function in `__main__` captured a module-level `Path` by value. The worker tried to open the laptop path and failed with `ENOENT`. Pass the worker path explicitly.
+
+- **[2026-12-08] Lost progress.** Two jobs timed out after 1,175 and 3,600 seconds. A single-core extractor read the same 53 GB file repeatedly at about 4 MB/s and left all output in temporary storage. Measure throughput on the real input and checkpoint completed steps.
+
+- **[2026-12-10] Spawned results.** With SDK 1.6.4, results larger than 8 KiB triggered a blob upload. Restricted access denied `BlobCreate` and a network block stopped the upload. Return a digest or a volume path for large outputs.
+
+- **[2026-12-10] Starved heartbeat.** During a 5.7-second `pysam.view` call, a Python ticker thread advanced once. A long decode missed the 900-second runner heartbeat and the retry collided with partial output. Run blocking native calls in a child process and make retries safe.
+
+- **[2026-12-11] Fixture hid a timeout.** A staging call gained a 3.1 GB compression and indexing step but kept its 600-second timeout. The fixture passed and the full run timed out. Measure the changed call on representative inputs before launch.
+
+- **[2026-12-13] Inconsistent checksums.** Three in-function Python hashes of an 862 MB download disagreed with the manifest. Two independent `md5sum` runs matched it. The cause remains unresolved. Wait for the writer to exit and cross-check a mismatch with a second tool.

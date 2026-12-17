@@ -204,4 +204,6 @@ Controls use the real shared helper artifact lifecycle for both fallback success
 
 - **[2026-11-18] 2026-11-17 genomics kir-ligand-absence: Gemini axes (gemini-4-carbon, api auth) returned 400 FAILED_PRECONDITION 'User location is not supported for the API use' — Google refusing the Mac's VPN exit location, not a transient transport error; retries fail the same way until the operator moves the exit; the panel then has no Gemini reading, so say so in the verdict**
 
+- **[2026-11-21] Direct review and closeout.** A direct `llmx` review produced no `findings.json` or `verified-disposition.md`. Without those files, `review_gate --mode close`, `integration_audit` and `outcome_link` could not run. An import step would need to extract and verify the findings.
+
 - **[2026-11-27] Research worktrees and the llmx tool can share a Python executable while using different installed packages.** The Gemini preflight reported `No module named 'llmx'` when both uv environments pointed to the same base Python. The review runner now compares the active environment prefix with the llmx tool prefix before relaunching. The regression exercises two prefixes with one executable and checks that the tool environment never relaunches itself.
