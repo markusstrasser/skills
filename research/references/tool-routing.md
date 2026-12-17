@@ -33,6 +33,8 @@ The web preference is Exa, then the built-in WebSearch. Using two engines does n
 
 Pick a lens with `frontier lenses`. Use `bio` for a broad survey, `synthoria` for genomes and blood testing, `bio-multiomics` for assays or `bio-providers` for services. Comma-separated lenses share retrieval. Match the window to the question.
 
+For computational biology announcements, GitHub projects, catalog changes or package releases, use `bio-tools` alone or include it in a focused scan such as `synthoria,bio-tools`. The full `bio` group already includes it. Check **all** its candidates against the project's pins. Version numbers can rank below the displayed results. Read the matched passage to identify the model actually evaluated. Confirm release status, package availability and compatibility from the original source. A repository creation or sitemap edit alone cannot establish a launch. See [watch coverage and limits](/Users/alien/Projects/frontier/README.md#software-and-model-announcements).
+
 ```sh
 scan_dir=$(mktemp -d)
 frontier scan --lens synthoria --hours 168 --no-screen --json > "$scan_dir/scan.json"
