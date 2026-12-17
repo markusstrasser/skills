@@ -116,7 +116,7 @@ class ArxivThrottleTests(unittest.TestCase):
 
     def setUp(self):
         root = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(patch.object(vc.arxiv_gate, "ROOT", Path(root)))
+        self.enterContext(patch.object(vc.request_gate, "ROOT", Path(root)))
 
     def test_429_then_success_resolves(self):
         url = vc.ARXIV.format(aid="2610.07447")
@@ -128,13 +128,13 @@ class ArxivThrottleTests(unittest.TestCase):
                 raise item
             return item
 
-        with patch.object(vc, "_get_once", side_effect=fake_once), patch.object(vc.arxiv_gate.time, "sleep"):
+        with patch.object(vc, "_get_once", side_effect=fake_once), patch.object(vc.request_gate.time, "sleep"):
             self.assertEqual(vc._get(url), b"<ok/>")
 
     def test_persistent_429_is_unreachable(self):
         url = vc.ARXIV.format(aid="2610.07447")
         with patch.object(vc, "_get_once", side_effect=vc._Throttled(429, None)), \
-                patch.object(vc.arxiv_gate.time, "sleep"):
+                patch.object(vc.request_gate.time, "sleep"):
             with self.assertRaises(vc.Unreachable):
                 vc._get(url)
 

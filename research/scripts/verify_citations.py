@@ -28,7 +28,7 @@ import argparse
 import json
 import re
 import sys
-import arxiv_gate
+import request_gate
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -92,14 +92,17 @@ def _get(url: str) -> bytes:
         aid = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["id_list"][0]
         for attempt in range(ARXIV_RETRIES + 1):
             try:
-                return arxiv_gate.query(aid, lambda: _get_once(url))
+                return request_gate.query(aid, lambda: _get_once(url))
             except _Throttled as e:
                 if attempt == ARXIV_RETRIES:
                     raise Unreachable(f"{url} -> HTTP {e.code} after {ARXIV_RETRIES} retries") from None
             except (OSError, ValueError) as e:
                 raise Unreachable(f"arXiv: {e}") from e
     try:
-        return _get_once(url)
+        with request_gate.provider(urllib.parse.urlsplit(url).hostname):
+            return _get_once(url)
+    except BlockingIOError as e:
+        raise Unreachable(str(e)) from e
     except _Throttled as e:
         raise Unreachable(f"{url} -> HTTP {e.code}") from None
 
@@ -119,7 +122,7 @@ def _get_once(url: str) -> bytes:
         if e.code == 404:
             return b""  # definitive: does not exist
         if e.code in (429, 503):
-            raise _Throttled(e.code, arxiv_gate.retry_delay(e, None)) from None
+            raise _Throttled(e.code, request_gate.retry_delay(e, None)) from None
         raise Unreachable(f"{url} -> HTTP {e.code}")
     except Exception as e:  # noqa: BLE001 — URLError, timeout, socket, etc.
         raise Unreachable(f"{url} -> {e}")
