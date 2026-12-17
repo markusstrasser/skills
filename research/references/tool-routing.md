@@ -39,6 +39,8 @@ The `bio` group includes three watches. For a focused scan combine any with `syn
 - `bio-development` covers selected merged PRs, development branches and benchmark changes. Compare revisions to avoid counting one change twice. Verify inclusion in a release.
 - `bio-data` covers datasets, reference data and registry updates. Check `date_kind`, access and version at the source. See [coverage and limits](/Users/alien/Projects/frontier/README.md#software-and-model-announcements).
 
+For service terms and reference changes, inspect `page_checks` in `bio-providers` and `bio-data` separately from candidates. A first check establishes a baseline. Verify changes on the linked page. For recent genomics papers check archive warnings and full candidate lists. An identifier date is approximate. A revision can be newer than the work's DOI. [30-day replay](/Users/alien/Projects/frontier/docs/bio-agentlogs-replay.md)
+
 When a direct search uncovers a material public URL missing from the report, run `frontier miss URL --scan FILE --lens NAME --note "why it mattered"` against the saved JSON. Include `--date YYYY-MM-DD` when known and `--source FEED_URL` for a specific scoped feed. GitHub releases and PyPI versions infer their feeds. Preserve unknowns and check `pin_alerts`. Review recurring gaps with `frontier miss --list --lens NAME`. [Stage definitions](/Users/alien/Projects/frontier/README.md#audit-a-manual-discovery)
 
 ```sh
