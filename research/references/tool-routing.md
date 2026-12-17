@@ -43,6 +43,10 @@ The `bio` group includes three watches. For a focused scan combine any with `syn
 
 For service terms and reference changes, inspect `page_checks` in `bio-providers` and `bio-data` separately from candidates. A first check establishes a baseline. Verify changes on the linked page. For recent genomics papers check archive warnings and full candidate lists. An identifier date is approximate. A revision can be newer than the work's DOI. [30-day replay](/Users/alien/Projects/frontier/docs/bio-agentlogs-replay.md)
 
+For a release alert, use `pin_checks[].declaration` to locate the consuming manifest entry. A catalog and its enclosing tool can have different versions. In a miss audit, `matched_url` can identify another view of the same revision. Treat `related_urls` as leads only. Match service pages by exact URL before inferring which decision is affected.
+
+If a project decision changed, translate the new question into research terms and also search older evidence with `frontier find --no-refresh --source medrxiv,biorxiv -k 5 "question"`. Report the decision date and evidence date separately. [Worked examples and limitations](/Users/alien/Projects/frontier/docs/discovery-experiments.md)
+
 When a direct search uncovers a material public URL missing from the report, run `frontier miss URL --scan FILE --lens NAME --note "why it mattered"` against the saved JSON. Include `--date YYYY-MM-DD` when known and `--source FEED_URL` for a specific scoped feed. GitHub releases and PyPI versions infer their feeds. Preserve unknowns and check `pin_alerts`. Review recurring gaps with `frontier miss --list --lens NAME`. [Stage definitions](/Users/alien/Projects/frontier/README.md#audit-a-manual-discovery)
 
 ```sh
