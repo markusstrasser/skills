@@ -1,33 +1,28 @@
-# Skills — Claude Code Instructions
+# Shared skills and hooks
 
-Shared skills and hooks for Claude Code agent infrastructure.
-
-This codebase is yours: how it's built is your call, and you'll keep building on it. What it's for stays with Markus.
+Markus owns the purpose of this project. You can decide how to implement it.
 
 ## Structure
 
-```
-skills/
-├── Claude.md              # This file
-├── README.md              # Public docs
-├── hooks/                 # Shared hooks (referenced by path from settings.json)
-├── archive/               # Superseded skill versions
-└── [skill-name]/          # Each skill: SKILL.md + optional companion files
-    └── SKILL.md           # Frontmatter (name, description, triggers) + instructions
-```
+- `AGENTS.md` links to `CLAUDE.md`. Keep the filename case exact.
+- Each skill lives in `<skill-name>/`. Superseded versions live in `_archive/`.
+- `hooks/` holds the shared hooks and their tests.
 
 ## Skill Authoring
 
-Required: `SKILL.md` with YAML frontmatter (`name`, `description`). Description must include trigger words.
+Give each `SKILL.md` YAML frontmatter with a `name` and a `description`
+that includes the phrases users will use to invoke it.
 
 - Keep `SKILL.md` focused. Move reference material to companion files (DOMAINS.md, REFERENCE.md).
-- Use `allowed-tools` in frontmatter for read-only skills.
-- Test: start Claude Code and ask questions matching your trigger words.
-- **Wrapping an external HTTP API?** Follow `references/api-skill-conventions.md` (required `--limit`, file/structured output, error-body-in-exception, in-code rate limiting). Adapted from google-deepmind/science-skills.
+- For read-only skills, limit any `allowed-tools` grants to the reads needed.
+- Test discovery in a fresh session with a prompt matching the trigger phrases.
+- For HTTP API wrappers follow [the API conventions](references/api-skill-conventions.md)
+  for `--limit`, structured output, error bodies and rate limiting.
 
-## Conventions
+## Discovery and checks
 
-- Skills are copied (not symlinked) into projects via SessionStart hooks.
-- Hooks are referenced by absolute path from `~/.claude/settings.json` or project settings.
-- `archive/` holds old versions that were rewritten, not deleted content.
-- No build step, no dependencies — skills are plain markdown.
+- Select skills in the user or project `.claude/skills/` directory.
+  [Discovery and sync](README.md#cross-tool-discovery) explains the mirrors.
+- Run focused hook tests with `uv run --locked python3 -m pytest` and the
+  relevant test paths. Use `just -f ~/Projects/justfile hooks-health`
+  to check the generated mirrors and exercise the installed hooks.

@@ -4,13 +4,15 @@ Shared skills following the [Agent Skills open standard](https://github.com/anth
 
 ## Cross-Tool Discovery
 
-All three tools discover skills via user-level symlinks pointing here:
+Select individual skills in Claude Code's discovery directories. The
+[sync script](scripts/sync_skill_links.py) mirrors the selection using symlinks.
 
-| Tool | Discovery path | Status |
-|------|---------------|--------|
-| Claude Code | `~/.claude/skills/` or per-project `.claude/skills/` | Per-project symlinks (selective) |
-| OpenAI Codex | `~/.agents/skills/` or per-project `.agents/skills/` | `~/.agents/skills → ~/Projects/skills` |
-| Gemini CLI | `~/.gemini/skills/` or `~/.agents/skills/` | `~/.gemini/skills → ~/Projects/skills` |
+| Tool | User directory | Project directory |
+|------|----------------|-------------------|
+| Claude Code | `~/.claude/skills/` | `.claude/skills/` |
+| OpenAI Codex | `~/.agents/skills/` | `.agents/skills/` |
+| Gemini CLI | `~/.gemini/skills/` | No project mirror |
+| Kimi | `~/.kimi/skills/` | Uses `.claude/skills/` directly |
 
 ## Skills
 
@@ -69,23 +71,24 @@ All three tools discover skills via user-level symlinks pointing here:
 
 ## Usage
 
-Skills are discovered automatically via the symlinks above. For per-project selection in Claude Code, symlink individual skills:
+To add the research skill to one project, run these commands from its root.
 
 ```bash
-ln -s ~/Projects/skills/researcher /your-project/.claude/skills/researcher
+mkdir -p .claude/skills
+ln -s ~/Projects/skills/research .claude/skills/research
 ```
 
-For this machine, sync the intended user-level symlink layout with:
+From the skills repository, preview changes to the user directories and
+projects under `~/Projects`. Review the output before applying the sync.
 
 ```bash
-uv run python3 scripts/sync_skill_links.py --dry-run
-uv run python3 scripts/sync_skill_links.py
+uv run --locked python3 scripts/sync_skill_links.py --dry-run
+uv run --locked python3 scripts/sync_skill_links.py
 ```
 
-Codex uses one full-tree symlink at `~/.agents/skills`. Claude Code and Gemini
-use budget-safe core top-level skill symlinks so large nested source bundles and
-low-frequency skills do not consume the skills context budget. Use
-`--full` only for a session profile where discovery matters more than context.
+The preview can create missing mirror directories. Applying the sync
+can prune stale links and replace identical copies with links.
+It skips project directories that already point to the same location.
 
 ## Lane CLI
 
@@ -136,4 +139,4 @@ bin/lane run fix-r2 --repo ~/Projects/genomics --brief /tmp/fix-r2.md --worker o
 
 ## Archive
 
-`archive/` contains superseded skill versions.
+`_archive/` contains superseded skill versions.
