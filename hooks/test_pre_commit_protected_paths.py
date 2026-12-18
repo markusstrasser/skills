@@ -18,6 +18,31 @@ HOOK = pathlib.Path(__file__).resolve().parent / "pre-commit-protected-paths.sh"
 GUARDS = "PRECOMMIT_PROTECTED_PATHS='\\.bed$'\n"
 
 
+def test_dispatcher_requires_the_protected_path_step(tmp_path):
+    import shutil
+
+    steps = tmp_path / "scripts"
+    steps.mkdir()
+    dispatcher = shutil.copy(HOOK.with_name("pre-commit-guards.sh"), steps)
+    installed = tmp_path / "pre-commit"
+    installed.symlink_to(dispatcher)
+    for name in ("pre-commit-no-large-binaries.sh", "pre-commit-secrets-scan.sh",
+                 "validate-changed-hooks.sh", "pre-commit-deid-guard.sh"):
+        (steps / name).symlink_to("/usr/bin/true")
+    guard = steps / HOOK.name
+    guard.write_text("#!/bin/sh\necho checked\n")
+    for mode in (0o755, 0o644, None):
+        if mode is None:
+            guard.unlink()
+        else:
+            guard.chmod(mode)
+        result = subprocess.run([installed], text=True, capture_output=True)
+        if mode == 0o755:
+            assert result.returncode == 0 and result.stdout == "checked\n"
+        else:
+            assert result.returncode != 0 and guard.name in result.stderr
+
+
 def run_hook(change) -> tuple[int, str]:
     with tempfile.TemporaryDirectory() as t:
         repo = pathlib.Path(t) / "repo"
