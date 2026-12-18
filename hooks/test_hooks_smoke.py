@@ -28,6 +28,47 @@ def write_settings(tmp_path: Path, command: str, event: str = "Stop") -> Path:
     return settings
 
 
+def test_default_smoke_covers_only_reviewed_projects_once(tmp_path, monkeypatch):
+    import hooks_smoke as smoke
+
+    monkeypatch.setattr(smoke, "HOME", tmp_path)
+    files = []
+    for name in ("hutter", "iq-sex-differences", "unreviewed"):
+        folder = tmp_path / "Projects" / name / ".claude"
+        folder.mkdir(parents=True)
+        files.append(write_settings(folder, f"echo {name}"))
+    hooks, _ = smoke.collect(None, True)
+    assert sorted(h.command for h in hooks) == ["echo hutter", "echo iq-sex-differences"]
+    issues = smoke.lint_settings(files, check_coverage=True)
+    assert [(item.source, item.status) for item in issues] == [(str(files[-1]), "fail")]
+    assert len(smoke.collect(["hutter", "hutter"], True)[0]) == 1
+
+
+def test_disconnected_volume_only_degrades_bulk_checks(tmp_path, monkeypatch, capsys):
+    import codex_hook_compat as compat
+    import codex_parity_sync as sync
+
+    monkeypatch.setattr(compat, "PROJECTS", tmp_path)
+    monkeypatch.setattr(sync, "PROJECTS", tmp_path)
+    monkeypatch.setattr(compat, "REPOS", ("intel", "personal"))
+    (tmp_path / "personal" / ".codex").mkdir(parents=True)
+    write_settings(tmp_path / "personal" / ".codex", "true").rename(
+        tmp_path / "personal" / ".codex" / "hooks.json"
+    )
+    link = tmp_path / "intel"
+    link.symlink_to(tmp_path / "Volumes" / "drive" / "intel")
+    monkeypatch.setattr(compat, "VOLUMES", tmp_path / "Volumes")
+    args = ["--project-only", "--json"]
+    assert compat.main(args) == 0
+    assert [r["status"] for r in json.loads(capsys.readouterr().out)] == ["degraded", "pass"]
+    assert compat.main([*args, "--repo", "intel"]) == 1
+    assert sync.main(["--check", "--repo", "intel"]) == 1
+    (tmp_path / "Volumes" / "drive").mkdir(parents=True)
+    assert compat.main(args) == 1
+    link.unlink()
+    assert compat.main(args) == 1
+
+
 def test_failopen_syntaxerror_detected(tmp_path):
     """The 2026-06-11 class: SyntaxError swallowed by a fail-open trap, exit 0."""
     hook = tmp_path / "dead.sh"

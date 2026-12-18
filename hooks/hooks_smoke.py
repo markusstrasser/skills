@@ -60,6 +60,7 @@ from codex_hook_compat import (  # noqa: E402
 
 HOME = Path.home()
 GLOBAL_SETTINGS = HOME / ".claude" / "settings.json"
+SMOKE_REPOS = (*MIRRORED_REPOS, "evals", "iq-sex-differences")
 SESSION_ID = "hooks-smoke"
 
 # Interpreter-death markers on stderr — fail even when exit code is 0,
@@ -178,13 +179,20 @@ def relative_script(command: str) -> str | None:
     return None
 
 
-def lint_relative_paths(files: list[Path]) -> list[SmokeResult]:
+def lint_settings(files: list[Path], *, check_coverage: bool) -> list[SmokeResult]:
     out = []
     for path in files:
         try:
             refs = load_hooks(path)
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as exc:
+            out.append(SmokeResult(str(path), "settings", "<all>", "", 1, "fail", str(exc)))
             continue
+        # Discover new hooks without running code from an unreviewed checkout.
+        if check_coverage and refs and path != GLOBAL_SETTINGS and path.parent.parent.name not in SMOKE_REPOS:
+            out.append(SmokeResult(
+                str(path), "coverage", "<all>", "", 1, "fail",
+                "Command hooks outside the smoke set. Review before adding this project to SMOKE_REPOS.",
+            ))
         for ref in refs:
             if tok := relative_script(ref.command):
                 out.append(SmokeResult(
@@ -453,14 +461,14 @@ def run_rewrite_cases(
 
 
 def collect(
-    repos: list[str], project_only: bool, explicit: Path | None = None
+    repos: list[str] | None, project_only: bool, explicit: Path | None = None
 ) -> tuple[list[HookRef], set[tuple[str, str]]]:
     files: list[Path] = []
     if explicit is not None:
         files.append(explicit)
     if not project_only and GLOBAL_SETTINGS.exists():
         files.append(GLOBAL_SETTINGS)
-    for repo in repos:
+    for repo in dict.fromkeys(SMOKE_REPOS if repos is None else repos):
         for name in ("settings.json", "settings.local.json"):
             p = HOME / "Projects" / repo / ".claude" / name
             if p.exists():
@@ -492,8 +500,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.settings_file:
         hooks, async_hooks = collect([], True, explicit=args.settings_file)
     else:
-        repos = args.repo or list(MIRRORED_REPOS) + ["evals", "hutter"]
-        hooks, async_hooks = collect(repos, args.project_only)
+        for name in args.repo or []:
+            if not (HOME / "Projects" / name).is_dir():
+                print(f"missing project directory: {name}", file=sys.stderr)
+                return 1
+        hooks, async_hooks = collect(args.repo, args.project_only)
     if args.event:
         hooks = [h for h in hooks if h.event in set(args.event)]
     if not hooks:
@@ -554,7 +565,7 @@ def main(argv: list[str] | None = None) -> int:
         lint_files = [args.settings_file] if args.settings_file else [
             GLOBAL_SETTINGS, *sorted((HOME / "Projects").glob("*/.claude/settings*.json"))
         ]
-        results.extend(lint_relative_paths([p for p in lint_files if p.exists()]))
+        results.extend(lint_settings([p for p in lint_files if p.exists()], check_coverage=full_set))
         # Hermetic live-telemetry guard: verify smoke never appended synthetic rows to live skill-triggers.jsonl.
         skill_log = HOME / ".claude" / "skill-triggers.jsonl"
         if _live_skill_log_size() > skill_log_before and skill_log.is_file():

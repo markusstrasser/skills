@@ -68,7 +68,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sync_global_rules  # noqa: E402
-from codex_hook_compat import MIRRORED_REPOS  # noqa: E402
+from codex_hook_compat import MIRRORED_REPOS, offline_volume  # noqa: E402
 
 
 class _Console:
@@ -545,9 +545,6 @@ def reconcile_mcp_config(cfg_path: Path, emit: dict[str, dict], *, check: bool) 
 def sync_repo(repo: str, check: bool) -> dict:
     repo_dir = PROJECTS / repo
     result = {"repo": repo, "mcp": 0, "hooks": 0, "skills": None, "drift": [], "would_update": 0}
-    if not repo_dir.exists():
-        con.warn(f"{repo}: repo dir missing — skipped")
-        return result
     con.step(repo)
 
     # 1. MCP delta -> .codex/config.toml
@@ -633,15 +630,25 @@ def sync_repo(repo: str, check: bool) -> dict:
     return result
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Mirror Claude project assets into Codex layers.")
     ap.add_argument("--repo", action="append", choices=REPOS, help="limit to repo(s)")
     ap.add_argument("--check", action="store_true", help="report drift, write nothing")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     con.header("Codex parity sync" + (" (check)" if args.check else ""))
-    repos = args.repo or REPOS
-    results = [sync_repo(r, args.check) for r in repos]
+    results = []
+    offline = []
+    for repo in dict.fromkeys(args.repo or REPOS):
+        root = PROJECTS / repo
+        if not root.is_dir():
+            if not args.repo and (volume := offline_volume(root)):
+                con.warn(f"[DEGRADED] {repo}: {volume} offline, mirror not checked")
+                offline.append(repo)
+                continue
+            con.fail(f"{repo}: missing project directory {root}")
+            return 1
+        results.append(sync_repo(repo, args.check))
 
     # Global ~/.codex/hooks.json is hand-maintained, not a generated mirror; shim
     # its commands so they speak Codex's output contract. Skipped with --repo.
@@ -689,6 +696,8 @@ def main() -> int:
         total_stale += 1
     if args.check and total_stale:
         con.warn(f"{total_stale} file(s) out of sync — run without --check to regenerate")
+    elif args.check and offline:
+        con.warn(f"[DEGRADED] checked mirrors in sync, unavailable: {', '.join(offline)}")
     elif args.check:
         con.ok("all .codex/ mirrors in sync")
     if total_div:

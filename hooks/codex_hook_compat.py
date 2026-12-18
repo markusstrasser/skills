@@ -33,6 +33,7 @@ MIRRORED_REPOS = (
 
 HOME = Path.home()
 PROJECTS = HOME / "Projects"
+VOLUMES = Path("/Volumes")
 GLOBAL_CODEX_HOOKS = HOME / ".codex" / "hooks.json"
 REPOS = MIRRORED_REPOS
 
@@ -97,6 +98,19 @@ class HookResult:
 
 def repo_dir(name: str) -> Path:
     return PROJECTS / name
+
+
+def offline_volume(root: Path) -> Path | None:
+    """Only a project symlink to an absent volume explains a missing checkout."""
+    if root.is_symlink():
+        target = root.readlink()
+        if target.is_relative_to(VOLUMES):
+            parts = target.relative_to(VOLUMES).parts
+            if parts and parts[0] != "..":
+                volume = VOLUMES / parts[0]
+                if not volume.exists():
+                    return volume
+    return None
 
 
 def load_hooks(path: Path) -> list[HookRef]:
@@ -381,6 +395,9 @@ def print_text(results: list[HookResult]) -> None:
     for result in results:
         if result.status == "pass":
             continue
+        if result.status == "degraded":
+            print(f"[DEGRADED] {result.repo}: {result.problem}")
+            continue
         print(f"\n[{result.status}] {result.repo} {result.event} {result.matcher}")
         print(f"source: {result.source}")
         print(f"command: {result.command}")
@@ -411,17 +428,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=8, help="hooks run in parallel (1 = serial)")
     args = parser.parse_args(argv)
 
-    repos = args.repo or list(REPOS)
+    repos = dict.fromkeys(args.repo or REPOS)
     events = set(args.event or [])
     results: list[HookResult] = []
     for repo in repos:
         root, hooks = collect_hooks(repo, args.include_global, args.project_only, args.hooks_file, events or None)
         if args.project_root is not None:
             root = args.project_root
-        if not root.exists():
-            results.append(
-                HookResult(repo, str(root), "meta", "<all>", "", 1, "", "", "fail", "repo root missing")
-            )
+        if not root.is_dir():
+            volume = offline_volume(root)
+            optional = volume is not None and not (args.repo or args.project_root or args.hooks_file)
+            reason = f"{volume} offline, hooks not checked" if volume else "repo root missing"
+            results.append(HookResult(
+                repo, str(root), "meta", "<all>", "", 1, "", "",
+                "degraded" if optional else "fail", reason,
+            ))
             continue
         # Hooks are independent (own temp dir + spin state each), and Claude/Codex
         # already fire matching hooks concurrently; serial runs cost ~86 s of smoke.
