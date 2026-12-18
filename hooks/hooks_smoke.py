@@ -54,6 +54,7 @@ from codex_hook_compat import (  # noqa: E402
     HookRef,
     load_hooks,
     matcher_tools,
+    offline_volume,
     select_tool_name,
     smoke_payload,
 )
@@ -103,7 +104,7 @@ class SmokeResult:
     matcher: str
     command: str
     returncode: int
-    status: str  # pass | intentional_block | async_timeout | load_timeout | leak (report-only) | fail
+    status: str  # pass | intentional_block | async_timeout | load_timeout | leak | degraded | fail
     problem: str | None = None
     stdout: str = ""
     stderr: str = ""
@@ -462,15 +463,25 @@ def run_rewrite_cases(
 
 def collect(
     repos: list[str] | None, project_only: bool, explicit: Path | None = None
-) -> tuple[list[HookRef], set[tuple[str, str]]]:
+) -> tuple[list[HookRef], set[tuple[str, str]], list[SmokeResult]]:
     files: list[Path] = []
+    issues: list[SmokeResult] = []
     if explicit is not None:
         files.append(explicit)
     if not project_only and GLOBAL_SETTINGS.exists():
         files.append(GLOBAL_SETTINGS)
     for repo in dict.fromkeys(SMOKE_REPOS if repos is None else repos):
+        root = HOME / "Projects" / repo
+        if not root.is_dir():
+            volume = offline_volume(root)
+            issues.append(SmokeResult(
+                str(root), "coverage", "<all>", "", 1,
+                "degraded" if repos is None and volume else "fail",
+                f"{volume} offline, hooks not checked" if volume else "missing project directory",
+            ))
+            continue
         for name in ("settings.json", "settings.local.json"):
-            p = HOME / "Projects" / repo / ".claude" / name
+            p = root / ".claude" / name
             if p.exists():
                 files.append(p)
     refs: list[HookRef] = []
@@ -483,7 +494,7 @@ def collect(
                 for hook in group.get("hooks", []):
                     if hook.get("async") and hook.get("command"):
                         async_hooks.add((event, hook["command"]))
-    return refs, async_hooks
+    return refs, async_hooks, issues
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -498,13 +509,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.settings_file:
-        hooks, async_hooks = collect([], True, explicit=args.settings_file)
+        hooks, async_hooks, issues = collect([], True, explicit=args.settings_file)
     else:
-        for name in args.repo or []:
-            if not (HOME / "Projects" / name).is_dir():
-                print(f"missing project directory: {name}", file=sys.stderr)
-                return 1
-        hooks, async_hooks = collect(args.repo, args.project_only)
+        hooks, async_hooks, issues = collect(args.repo, args.project_only)
+    if any(issue.status == "fail" for issue in issues):
+        return report(issues, args.json)
     if args.event:
         hooks = [h for h in hooks if h.event in set(args.event)]
     if not hooks:
@@ -605,7 +614,11 @@ def main(argv: list[str] | None = None) -> int:
                     problem=f"a hook wrote to the real repo {r.name} during smoke (sandbox leak — $CLAUDE_PROJECT_DIR write or git-in-cwd). Add CLAUDE_HOOK_SMOKE guard to the offending hook. New changes:\n" + "\n".join(new_lines[:10]),
                 ))
 
-    if args.json:
+    return report(results + issues, args.json)
+
+
+def report(results: list[SmokeResult], as_json: bool) -> int:
+    if as_json:
         print(json.dumps([asdict(r) for r in results], indent=2))
     else:
         counts: dict[str, int] = {}
@@ -613,8 +626,8 @@ def main(argv: list[str] | None = None) -> int:
             counts[r.status] = counts.get(r.status, 0) + 1
         print("hooks smoke: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
         for r in results:
-            if r.status == "leak":
-                print(f"\n[LEAK] {r.source}\n  {r.problem}")
+            if r.status in {"leak", "degraded"}:
+                print(f"\n[{r.status.upper()}] {r.source}\n  {r.problem}")
                 continue
             if r.status == "load_timeout":
                 print(f"\n[SLOW UNDER LOAD] {r.event} {r.matcher}\n  command: {r.command[:200]}\n  {r.problem}")

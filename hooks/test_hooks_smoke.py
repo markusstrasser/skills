@@ -37,7 +37,7 @@ def test_default_smoke_covers_only_reviewed_projects_once(tmp_path, monkeypatch)
         folder = tmp_path / "Projects" / name / ".claude"
         folder.mkdir(parents=True)
         files.append(write_settings(folder, f"echo {name}"))
-    hooks, _ = smoke.collect(None, True)
+    hooks, _, _ = smoke.collect(None, True)
     assert sorted(h.command for h in hooks) == ["echo hutter", "echo iq-sex-differences"]
     issues = smoke.lint_settings(files, check_coverage=True)
     assert [(item.source, item.status) for item in issues] == [(str(files[-1]), "fail")]
@@ -47,26 +47,39 @@ def test_default_smoke_covers_only_reviewed_projects_once(tmp_path, monkeypatch)
 def test_disconnected_volume_only_degrades_bulk_checks(tmp_path, monkeypatch, capsys):
     import codex_hook_compat as compat
     import codex_parity_sync as sync
+    import hooks_smoke as smoke
 
-    monkeypatch.setattr(compat, "PROJECTS", tmp_path)
-    monkeypatch.setattr(sync, "PROJECTS", tmp_path)
+    projects = tmp_path / "Projects"
+    monkeypatch.setattr(compat, "PROJECTS", projects)
+    monkeypatch.setattr(sync, "PROJECTS", projects)
     monkeypatch.setattr(compat, "REPOS", ("intel", "personal"))
-    (tmp_path / "personal" / ".codex").mkdir(parents=True)
-    write_settings(tmp_path / "personal" / ".codex", "true").rename(
-        tmp_path / "personal" / ".codex" / "hooks.json"
+    monkeypatch.setattr(smoke, "HOME", tmp_path)
+    monkeypatch.setattr(smoke, "SMOKE_REPOS", compat.REPOS)
+    (projects / "personal" / ".claude").mkdir(parents=True)
+    write_settings(projects / "personal" / ".claude", "true")
+    (projects / "personal" / ".codex").mkdir(parents=True)
+    write_settings(projects / "personal" / ".codex", "true").rename(
+        projects / "personal" / ".codex" / "hooks.json"
     )
-    link = tmp_path / "intel"
+    link = projects / "intel"
     link.symlink_to(tmp_path / "Volumes" / "drive" / "intel")
     monkeypatch.setattr(compat, "VOLUMES", tmp_path / "Volumes")
     args = ["--project-only", "--json"]
     assert compat.main(args) == 0
     assert [r["status"] for r in json.loads(capsys.readouterr().out)] == ["degraded", "pass"]
+    assert smoke.main(args) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert any(r["status"] == "degraded" and "intel" in r["source"] for r in rows)
+    assert any(r["status"] == "pass" and r["command"] == "true" for r in rows)
+    assert smoke.main([*args, "--repo", "intel"]) == 1
     assert compat.main([*args, "--repo", "intel"]) == 1
     assert sync.main(["--check", "--repo", "intel"]) == 1
     (tmp_path / "Volumes" / "drive").mkdir(parents=True)
     assert compat.main(args) == 1
+    assert smoke.main(args) == 1
     link.unlink()
     assert compat.main(args) == 1
+    assert smoke.main(args) == 1
 
 
 def test_failopen_syntaxerror_detected(tmp_path):
