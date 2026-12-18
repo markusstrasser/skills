@@ -15,7 +15,7 @@ def run_smoke(settings: Path) -> tuple[list[dict], int]:
     proc = subprocess.run(
         [sys.executable, str(SCRIPTS / "hooks_smoke.py"),
          "--settings-file", str(settings), "--project-only", "--json", "--timeout", "5"],
-        capture_output=True, text=True,
+        capture_output=True, text=True, check=False,
     )
     return json.loads(proc.stdout), proc.returncode
 
@@ -194,7 +194,7 @@ def _run_parallel(settings: Path, jobs: str) -> tuple[list[dict], int]:
     proc = subprocess.run(
         [sys.executable, str(SCRIPTS / "hooks_smoke.py"), "--settings-file", str(settings),
          "--project-only", "--json", "--timeout", "1", "--jobs", jobs],
-        capture_output=True, text=True,
+        capture_output=True, text=True, check=False,
     )
     return json.loads(proc.stdout), proc.returncode
 
@@ -228,6 +228,7 @@ def test_hooks_smoke_and_codex_compat_do_not_pollute_live_skill_triggers(tmp_pat
     Positive control: a hook that hardcodes the real home path and leaks skill:'unknown'
     triggers hooks_smoke.py's live-telemetry guard and exits 1."""
     import os
+
     import codex_hook_compat as chc
 
     fake_live_home = tmp_path / "live-home"
@@ -297,6 +298,7 @@ def test_g2_hooks_smoke_and_codex_compat_do_not_pollute_live_peer_registry(tmp_p
     """Hermetic check: running session-state-refresh.py via hooks_smoke.py and
     codex_hook_compat.py must leave /tmp/session-state-refresh/peers/ unpolluted."""
     import os
+
     import codex_hook_compat as chc
 
     live_peers = Path("/tmp/session-state-refresh/peers")

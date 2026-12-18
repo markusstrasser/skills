@@ -22,6 +22,7 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -57,7 +58,7 @@ PLAIN_TEXT_OK_EVENTS = {
     "SubagentStart",
 }
 
-BLOCK_RE = re.compile(r"\b(BLOCK(?:ED)?|DENY|DENIED|FORBID|FORBIDDEN|ABORT|STOP)\b", re.I)
+BLOCK_RE = re.compile(r"\b(BLOCK(?:ED)?|DENY|DENIED|FORBID|FORBIDDEN|ABORT|STOP)\b", re.IGNORECASE)
 DEFAULT_EVENTS = tuple(sorted(JSON_STDOUT_EVENTS))
 CODEX_OUTPUT_KEYS = {
     "continue",
@@ -181,9 +182,7 @@ def smoke_payload(event: str, tool_name: str, temp_file: Path) -> dict[str, Any]
         tool_input = {"file_path": str(temp_file)}
     elif tool_name == "Agent":
         tool_input = {"description": "compat smoke", "prompt": "No-op compatibility smoke."}
-    elif tool_name in {"WebSearch", "WebFetch"}:
-        tool_input = {"query": "codex hook compatibility smoke"}
-    elif tool_name.startswith("mcp__"):
+    elif tool_name in {"WebSearch", "WebFetch"} or tool_name.startswith("mcp__"):
         tool_input = {"query": "codex hook compatibility smoke"}
     else:
         tool_input = {}
@@ -272,6 +271,7 @@ def run_hook(repo: str, root: Path, hook: HookRef, timeout: float) -> HookResult
                 cwd=root,
                 env=env,
                 timeout=timeout_for_hook(hook, timeout),
+                check=False,
             )
         except subprocess.TimeoutExpired as exc:
             return HookResult(
@@ -447,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
         # Hooks are independent (own temp dir + spin state each), and Claude/Codex
         # already fire matching hooks concurrently; serial runs cost ~86 s of smoke.
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            results.extend(pool.map(lambda h: run_hook(repo, root, h, args.timeout), hooks))
+            results.extend(pool.map(partial(run_hook, repo, root, timeout=args.timeout), hooks))
 
     if args.json:
         print(json.dumps([asdict(result) for result in results], indent=2))

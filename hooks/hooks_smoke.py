@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from codex_hook_compat import (  # noqa: E402
+from codex_hook_compat import (
     BLOCK_RE,
     MIRRORED_REPOS,
     HookRef,
@@ -354,6 +354,7 @@ def run_hook(
             cwd=root,
             env=env,
             timeout=timeout,
+            check=False,
         )
         returncode, stdout, stderr = proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired as exc:
@@ -539,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
         """
         try:
             proc = subprocess.run(["git", "-C", str(root), "status", "--porcelain"],
-                                  capture_output=True, text=True, timeout=10)
+                                  capture_output=True, text=True, timeout=10, check=False)
             if proc.returncode != 0:
                 return None
             paths = set()
@@ -548,7 +549,7 @@ def main(argv: list[str] | None = None) -> int:
                 path = line[3:]
                 paths.add(path.split(" -> ", 1)[-1] if " -> " in path else path)
             return paths
-        except Exception:
+        except (OSError, subprocess.TimeoutExpired, UnicodeError):
             return None
 
     def _live_skill_log_size() -> int:

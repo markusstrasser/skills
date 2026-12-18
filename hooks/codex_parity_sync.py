@@ -67,8 +67,8 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sync_global_rules  # noqa: E402
-from codex_hook_compat import MIRRORED_REPOS, offline_volume  # noqa: E402
+import sync_global_rules
+from codex_hook_compat import MIRRORED_REPOS, offline_volume
 
 
 class _Console:
@@ -369,9 +369,10 @@ def stale_hook_scripts(command: str) -> list[str]:
             pass
     missing = []
     for tok in toks:
-        if tok.startswith("/") and tok.endswith((".sh", ".py")) and "hook" in tok.lower():
-            if not Path(tok).exists() and tok not in missing:
-                missing.append(tok)
+        if not (tok.startswith("/") and tok.endswith((".sh", ".py")) and "hook" in tok.lower()):
+            continue
+        if tok not in missing and not Path(tok).exists():
+            missing.append(tok)
     return missing
 
 
