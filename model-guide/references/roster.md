@@ -5,9 +5,9 @@
 
 > Moved verbatim from model-guide/SKILL.md (2026-10-26, context-cost reduction; SKILL.md keeps a one-line rule for each actionable item).
 
-## Roster (Pareto frontier, 2026-12-11)
+## Roster (Pareto frontier, 2026-12-19)
 
-Current picks: `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-opus-5-5`, `gemini-4-carbon` (replaced `gemini-4-argon` 2026-11-11, operator).
+Current picks include `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-opus-5-5`, `gemini-4-neon` and `gemini-4-carbon`. See [closed-book factual Q&A](BENCHMARKS.md#closed-book-factual-qa) for the accuracy tradeoff.
 
 | Model | Role | Why it is on the frontier | Transport |
 |---|---|---|---|
@@ -19,11 +19,11 @@ Current picks: `gpt-6.2-sol`, `gpt-6.3-astra`, `claude-opus-5-5`, `gemini-4-carb
 | [gpt-6.3-astra](models/gpt-6.3-astra.md) | Default GPT. Use `high`/`xhigh`/`max` for complex/unattended coding, formal checks and consequential audits; `medium` only for routine bounded edits/reviews; `low` for short chat and scouts | OpenAI's flagship for demanding coding and reasoning. Standard API costs $8/$40 per million tokens | API or codex-cli subscription (`llmx --subscription`, `codex exec`) |
 | [gpt-6.2-sol](models/gpt-6.2-sol.md) | Metered bulk work at low, verified reasoning at medium and scout fallback at high | Standard API costs $2/$10 per million tokens | Codex subscription + API |
 | [grok-4.7](references/models/grok-4-7.md) | Opt-in read-only repo critique axis; Grok Build headless | Separate lab with workspace access; cost and speed edge | cursor-agent `grok-4.7-<effort>[-fast]`; `grok` CLI; xAI API unverified |
-| [gemini-4-carbon](references/models/gemini.md) | Default Gemini since 2026-11-11 (operator: "better than argon"): the one Gemini call per critique (`arch`), never the sole reviewer | Same price as Argon; no benchmark read yet beyond AutomationBench 53.9 (Fable 5.2 card). Argon's measured profile (knowledge-work lead, weak agentic coder) is the prior until Carbon is measured | agy subscription (`llmx -p agy`, `lane --worker agy`); metered API (`-p google`) only on explicit request (operator 2026-12-14) |
-| [gemini-4-neon](references/models/gemini.md) | Registered 2026-11-20 and on trial for the critique `arch` axis (`--model arch=gemini-4-neon`): a paired run against Carbon on five packets, 2026-11-20 | Google: it "balances depth and efficiency" at 32% lower cost per task than Carbon at high, while Carbon keeps "your hardest, long-horizon projects". $3/$15 with no December rise | agy subscription (`llmx -p agy`, `lane --worker agy`); metered API (`-p google`) only on explicit request (operator 2026-12-14) |
+| [gemini-4-carbon](models/gemini.md) | Closed-book factual questions at `high` when a wrong answer costs more than an omission | Fewest outright errors in the supplied AA-Omniscience snapshot | agy subscription (`llmx -p agy`, `lane --worker agy`); metered API (`-p google`) only on explicit request (operator 2026-12-14) |
+| [gemini-4-neon](models/gemini.md) | Redesign and exploration at `xhigh`. The `arch` critique axis uses `deep_review` at `high` alongside other reviewers | Strong factual recall with few outright errors at `xhigh`. Verify the scope of repository claims independently | agy subscription (`llmx -p agy`, `lane --worker agy`); metered API (`-p google`) only on explicit request (operator 2026-12-14) |
 | [gemini-4-hydrogen](references/models/gemini.md) | Registered and priced, not routed: Google's fast everyday Gemini (2026-11-12) | $1.50/$7.50 with a free tier | agy subscription (`llmx -p agy`, `lane --worker agy`); metered API (`-p google`) only on explicit request (operator 2026-12-14) |
 | DeepSeek V4.1 Flash on LithosAI | Metered bulk and opencode `lane` work where price or wall time beats quality | Cheapest metered reasoning lane; same weights at three speeds (measured 2026-10-24, effort high: base 92 t/s, fast 123, ultra 288). Calibration unread for V4.1 Flash; DeepSeek V4 Pro abstained on only ~6% of misses (BENCHMARKS.md), so facts come from tools | `llmx -p lithosai -m deepseek-flash` / `-fast` / `-ultra` ($0.15/$0.60, $0.25/$1.00, $0.35/$1.40 early-access); opencode lanes |
-| [GLM-5.2](references/models/glm-5-2.md) | Opt-in review cosigner and epistemic guardrail; not an extractor | Separate training lab; best measured calibration among routed models | OpenRouter/zai metered, `--axes …,glm` |
+| [GLM-5.2](references/models/glm-5-2.md) | Opt-in review cosigner and epistemic guardrail; not an extractor | Separate training lab; 72% non-hallucination in the June 2026 snapshot | OpenRouter/zai metered, `--axes …,glm` |
 | [kimi-k3](references/models/kimi-k3.md) | Opt-in long-horizon coding probe | Open-weight model from a separate lab; cache-cheap repeated context | `llmx -p kimi` metered; Kimi Code CLI |
 
 Older / pinned only: `gemini-3.8-flash` (cheap diverse reviewer; still llmx's `-p google`, vision and batch default), `gemini-3.1-pro-preview` (explicit `-m` one-offs), `gemini-3.5/3.1-flash-lite` (priced, not routed). DeepInfra retired 2026-10-26 (operator: "no more deepinfra ... lithos is the goat").

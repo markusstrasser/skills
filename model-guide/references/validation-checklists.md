@@ -41,7 +41,7 @@
 - [ ] Make sure the task justified pro-mode token spend.
 
 ### After GLM-5.2 (opt-in review)
-- [ ] Best measured calibration among large routed models (72% non-hallucination on AA-Omniscience misses) — still verify novel specifics; abstention is better, not perfect.
+- [ ] Verify novel details. GLM-5.2 scored 72% non-hallucination in June 2026. The [newer snapshot](BENCHMARKS.md#closed-book-factual-qa) tests different models.
 - [ ] Expensive by structure (`high`/`xhigh` only); don't promote to default cosigner or extractor without `evals/critique_replay` measurement.
 - [ ] Weight its reasoning on impossibility/contradiction flags; don't treat its factual recall as ground truth without sources.
 

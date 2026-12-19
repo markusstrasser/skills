@@ -4,19 +4,18 @@
 
 **Policy (2026-12-14):** Gemini runs on the agy subscription (`llmx -p agy`, `lane --worker agy`). The metered API (`-p google`, `GEMINI_API_KEY_METERED`) needs an explicit request. Operator: "no more gemini agy on api ... subscription is back".
 
-**Policy (2026-11-25):** Gemini is off the default menu since 2026-11-25 (operator: reduce Gemini calls "unless really necessary ... not as habit"): reach for it only for something the subscription lanes cannot do (Deep Research, multimodal embedding, video or audio input, or a Google-only result to check), plus the one Neon call on the critique `arch` axis. **Earlier policy:** Gemini is an ordinary metered provider; the key arrives as `GEMINI_API_KEY_METERED` like other paid keys. It was critique-only from 2026-07-14 (`agent-infra/decisions/2026-07-14-gemini-critique-only-policy.md`) until the operator lifted it on 2026-10-14 (llmx 2a6e46f removed the `LLMX_GEMINI_OK` gate). Frontier ids (2026-09-25; cosigner updated 2026-10-14): `gemini-4-argon` (critique cosigner since 2026-10-14), `gemini-3.8-flash` (cosigner until 2026-10-14; search-grounded and vision dispatch), `gemini-3.1-pro-preview` (explicit `-m` one-offs only), `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite` (registered for pricing, not routed).
+**Selection.** Use Carbon `high` or Neon `xhigh` for [closed-book factual questions](../BENCHMARKS.md#closed-book-factual-qa). For redesigns use Neon `xhigh`, then check the measured scope and correctness independently. The [local incidents](../BENCHMARKS.md#repository-claims) give no comparative overclaim rate for Neon and Opus.
 
 - **Flash-Lite pair is REGISTERED, NOT ROUTED.** `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` are in llmx only so the spend guard can price them. Prices (ai.google.dev pricing, 2026-07-22): 3.5 Flash-Lite **$0.30/$2.50**, 3.1 Flash-Lite **$0.25/$1.50**. Effort ladders probed live: 3.5-Flash-Lite accepts `minimal`, 3.1-Flash-Lite **rejects** it.
 - **Do NOT reach for Flash-Lite as the cheap extraction lane — Astra or Sol at low effort on the subscription is the current route. Compare API prices before metered bulk work.** GPT tiers are
   **$0 on the ChatGPT subscription**; Flash-Lite is metered. A metered lane cannot beat a $0 lane on cost, so Flash-Lite would have to win big on
   quality, and our own screening probe says it does not (see below).
 
-- **`gemini-3.1-pro-preview` is RETIRED as a routing option (2026-06-13, operator).** Do not route here for critique/synthesis/review — the cosigner is `gemini-4-argon` since 2026-10-14 (`gemini-3.8-flash` before). (Benchmark records in `references/BENCHMARKS.md` are kept as evidence; this is a routing retirement, not a data scrub. Callable via explicit `-m` if a one-off ever needs ARC-AGI-2/GPQA/video, but it is not a default anywhere.)
+- `gemini-3.1-pro-preview` is retired from routing. Older benchmark records remain historical evidence.
 
 ## Gemini 4 Neon (`gemini-4-neon`, launched 2026-11-18) and Hydrogen (`gemini-4-hydrogen`, 2026-11-12)
 
-Registered in llmx 2026-11-20 (llmx `9eb291e`). Neon is on trial for the critique `arch` axis; Carbon keeps it until
-the paired measurement below is read. Hydrogen is registered and priced, not routed.
+Neon runs the `arch` critique axis through `deep_review` at `high` alongside other reviewers. Hydrogen is registered and priced, with no default route.
 
 - **Google's positioning (launch post, read 2026-11-20):** "While Carbon tackles your hardest, long-horizon projects
   and Hydrogen handles fast everyday execution, Neon balances depth and efficiency." Four thinking levels, default
@@ -53,10 +52,7 @@ the paired measurement below is read. Hydrogen is registered and priced, not rou
   does not show why. `findings=0` for Carbon on two packets was a failed panel extraction (exit 2), not an empty
   review; the axis files were read directly.
 
-  **Decision:** on short packets Neon equals Carbon at about 0.3x the thinking tokens, 3x the speed and 57% of the
-  cost. Carbon keeps the `arch` axis and the `deep_review` profile until one long packet (10k+ tokens, for example a
-  plan close) runs a Neon arm beside Carbon, because Google positions Carbon for long, hard work and these packets
-  did not test that. Decide before 2026-12-01, when Carbon's price rises to $4/$20. Source: genomics
+  **Scope.** The short packets did not establish parity on long inputs. See the genomics file
   `docs/audit/2026-11-18-science-assumptions/policy-decisions.md` (2026-11-20 section) and the run directories
   under genomics `.model-review/2026-11-20-*`.
 
@@ -76,7 +72,7 @@ the paired measurement below is read. Hydrogen is registered and priced, not rou
 
 - **Multi-day designer lane (genome-engine bake-off round 4, 2026-11-30 to 12-02; `gemini-4-neon` in an operator-driven agy session; n=1 project, directional per Principle 8; process lessons in [multi-designer-bakeoff.md](../multi-designer-bakeoff.md)):**
   - **The basin-escape strength held over days.** It rebuilt the read and tool plane and deleted most of the legacy tree. Self-reported: 2,505 files removed, `scripts/` cut from 945,678 to 407,958 lines. Measured levers on chr22 include a DeepVariant split into CPU example-making plus an L4 call step (-62.7% compute) and reading CRAM without a BAM decode. Its shipping path passed every case of the shared real-data perturbation battery on both samples at checkpoint 2 (score file read by the parent).
-  - **Watch-item: check what a headline number includes.** Its "whole 30x genome in 137 s" read a stored annotation file, so it left out the annotation step, which is 83–85% of a rival's runtime (`gemini-r4/benchmarks/modal_30x_falsifier.py:456-462`). Its whole-genome cost table puts summed `[PROJECTED]` totals beside measured per-tool anchors. Before comparing a Neon timing or cost, check which steps the run covered and whether each figure is measured or projected.
+  - **Check what a headline number includes.** The [137-second benchmark](../BENCHMARKS.md#repository-claims) consumed stored annotations (`gemini-r4/benchmarks/modal_30x_falsifier.py:456-462`). Inspect the timed stages and separate projected totals from measured steps.
   - **Watch-item: correctness under ambitious scope.** Two of its earlier-checkpoint defects became shared battery cases: it took the first VCF sample column instead of the target sample, and it silently dropped a producer's output on a truncated BGZF. Rival red-teaming found them; its own tests had not. Keep the Neon-generates, Astra-verifies pairing, and give Neon a real-data perturbation battery with planted defects, not unit tests alone.
   - **Watch-item: it can delete the baseline.** Deleting production's scripts in its checkout broke production's own battery entry there, so the baseline had to run from another checkout. Name the baseline entry points a deleting designer must keep runnable.
 
@@ -85,22 +81,22 @@ aistudio.google.com/docs/pricing · the Gemini API model list (v1beta/models), 2
 
 ## Gemini 4 Carbon (`gemini-4-carbon`, on the public API 2026-11-11)
 
-The default Gemini pick since 2026-11-11 (operator: "gemini 4 carbon is out ... which is better than argon ... we can update"). It runs the `deep_review` profile, which is the one Gemini call per critique (`arch`). Registered in llmx the same day.
+Carbon is the conservative factual Q&A pick at `high` in the [supplied snapshot](../BENCHMARKS.md#closed-book-factual-qa). Neon holds the `deep_review` profile.
 
 - **Live facts (probed 2026-11-11):** on the paid key's model list with 1,048,576 input and 32,768 output tokens. `thinkingLevel` accepts `low|medium|high|xhigh|max`; `minimal` → 400 "not supported", `none` → 400 invalid enum. `xhigh` and `max` are accepted but are not deeper levels: on one scheduling problem, two runs each, reasoning tokens were `high` 8,539 and 9,079 (91-99 s), `xhigh` 1,006 and 1,179, `max` 906 and 1,167 (21 s), `low` 0. Google's thinking docs list `low|medium|high`, default medium, and llmx offers those three (llmx 1c10c26 and its follow-up).
 - **Thinking counts against the output ceiling.** With `maxOutputTokens=1500` at `high` Carbon returned `MAX_TOKENS`, 1,497 thought tokens and no text. llmx raises on an empty cut-off reply and records `stop_reason`. Carbon's combined ceiling is unmeasured: the model list says 32,768 output tokens, while Argon reviews reached 65,536 combined, and 13 of 154 large Argon review calls passed 32K. The smoke review at `high` used 21,043 on a 5.6 KB packet.
 - **Price:** the same schedule as Argon, intro $2/$10 per MTok through 2026-11-30 and $4/$20 from 2026-12-01 (aistudio.google.com/docs/pricing, read 2026-11-11).
-- **Not yet read or measured:** the launch post, third-party benchmarks and any in-house cosigner probe. "Better than Argon" is the operator's statement. The only number on file is AutomationBench 53.9, from the Fable 5.2 card. The `deep_review` 1500 s bound is Argon's measurement.
+- The five-packet comparison above tested short critiques. Carbon’s long-context review performance remains unmeasured here.
 
 ## Gemini 4 Argon (`gemini-4-argon`, stable 2026-10-13; superseded as the default by Carbon 2026-11-11)
 
-Registered in llmx 2026-10-14 (llmx `7aba790`). The default Gemini pick since 2026-10-26 (operator: "newest models always"); llmx's own `-p google`, vision and batch defaults are still `gemini-3.8-flash`, so pass `-m gemini-4-argon`.
+Argon is superseded. The results below apply only to Argon.
 
 - **Live facts (probed 2026-10-14):** `generateContent` works on the paid key. `thinkingLevel` accepts `low|medium|high`; `minimal` → 400 "not supported", `none`/`xhigh`/`max` → 400 invalid enum. Unified 1M in+out token window. `high` on a one-sentence prompt: 507 reasoning / 40 output tokens, 7.9 s.
 - **Price:** intro $2/$10 per MTok, then $4/$20 (ai.google.dev says from 2026-12-01; the launch blog says 2026-11-30). Output includes thinking. Implicit caching only. Not on the free tier. Vals measured $15.68 per Vals Index test versus $32.14 for Opus 5.5 and $28.71 for Fable 5.1.
 - **Strengths that hold up under third-party measurement:** professional knowledge-work agents (Vals Index #1 at 68.9 ± 1.0 vs Opus 5.5 67.0, at about half the cost; Finance Agent v2 #1 65.4; LegalBench 88.3, #3), and math/olympiad (IOI 100, tied with Astra). Google's own long-context run (GraphWalks 256K–1M: 84.2 vs Astra 71.8, Opus 5.5 66.8) is the largest margin in the launch table but has no independent replication yet. If that margin holds, the routing value is reading whole documents or whole repo dumps in a single pass for critique.
 - **Weak or inflated:** agentic coding and terminal work. It loses third-party FrontierSWE v2 (55.0 vs Astra 65.5, Opus 5.5 62.3) and Terminal-Bench 4.0 (57.4 vs Opus 5.5 66.4). Google's 57.6 on Terminal-Bench Science used a verifier timeout six times the default; Vals measured 44.3. The headline DeepSWE 77.9 comes from Google's own harness. LVBench gave Argon 1 fps against 300–800 frames per video for rivals. OSWorld is a best-of-3 run with partial credit. Vals CUA-bench ranks it 8th of 9, and ProgramBench scores 2.5%. The Artificial Analysis Intelligence Index puts it at 53, versus 58 for Opus 5.5.
 - **Read on the "benchmaxxed" suspicion:** partly true. The numbers Google ran itself are optimistic, and the launch post leads with DeepSWE while leaving its FrontierSWE and Terminal-Bench losses to the table. The third-party Vals knowledge-work rows hold. Treat Argon as a strong document-reasoning model and a weak autonomous coder. There is no in-house measurement yet. The next useful probe is to run it as a cosigner on a /critique packet with planted defects against `gemini-3.8-flash` and record tokens.
-- **Routing (adopted 2026-10-14, operator: "critique should use argon from now on"):** Argon is the Gemini cosigner on the critique `arch`/`gaps` axes (`deep_review` profile, high effort, 1500 s bound) and the successor to `gemini-3.1-pro-preview` for explicit `-m` one-offs. First use, 2026-10-14: as a one-off reviewer on two genomics packets (23 KB, 83 KB), 6–7 min each; its findings were specific and mostly verified at source. The planted-defect comparison against `gemini-3.8-flash` is still unrun.
+- **Historical observation.** Two genomics packets (23 KB, 83 KB) took 6–7 minutes each. Most findings held up at source.
 
 Sources: blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-argon/ · ai.google.dev/gemini-api/docs/pricing · vals.ai/models/google_gemini-4-argon · emergent.sh/learn/gemini-4-argon-benchmarks (per-row source attribution) — all read 2026-10-14.

@@ -1,7 +1,7 @@
 # Frontier Model Benchmarks
 
-**Last updated:** 2026-12-11
-**Active scope:** Claude Opus 5.5 (primary since 2026-09-22), Fable 5.2 (replaced 5.1 on 2026-11-10; 5.1 columns stay as vendor baselines), Claude Opus 5 (exact-ID lanes), GPT-6.3 Astra and GPT-6.2 Sol, Grok 4.7 (vendor launch table in [grok-4-7.md](models/grok-4-7.md)). Retired models' tables were removed 2026-09-25; git history keeps them. Comparisons to retired models remain only where a vendor used them as a baseline for a current model.
+**Last updated:** 2026-12-19
+**Active scope:** Claude Opus 5.5 (primary since 2026-09-22), Fable 5.2 (replaced 5.1 on 2026-11-10; 5.1 columns stay as vendor baselines), Claude Opus 5 (exact-ID lanes), GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Neon, Grok 4.7 (vendor launch table in [grok-4-7.md](models/grok-4-7.md)). Retired models' tables were removed 2026-09-25; git history keeps them. Comparisons to retired models remain only where a vendor used them as a baseline for a current model.
 
 ## GPT-6.3 Astra and GPT-6.2 Sol (2026-12-11)
 
@@ -111,7 +111,7 @@ Vendor-run except where noted; max effort, mean of five trials. Full tables, eff
 | Chartography no tools / tools | **64.4** / **89.0** | 44.8 / 88.4 | 29.8 / 83.4 | – | |
 | AA-Omniscience public split, incorrect / abstain | **17%** / 7% | 21% / 2% (Mythos 5.1) | 22% / 6% | – | Anthropic's run; not comparable with AA's published rates |
 
-Price $4/$20 (Fable 5.1 $10/$50; Opus 5 $5/$25). Independent remeasure still pending: AA Intelligence Index and AA-Omniscience.
+Price $4/$20 (Fable 5.1 $10/$50; Opus 5 $5/$25). See [independent factual Q&A results](#closed-book-factual-qa).
 
 ## Claude Opus 5 launch (2026-07-24) — vendor Pareto claims
 
@@ -135,9 +135,29 @@ Anthropic did **not** publish a full fixed-score table like prior system cards f
 
 Our own 12 hard boolean canaries × 10 runs, `llmx --subscription`, agent-infra 9227a9a8 (script retired right after: the hard set saturated). Accuracy / Brier / output tok / reasoning tok: **Opus 5.5** 100% / 0.000 / 4.8K / 3.8K; **Fable 5.2** 100% / 0.000 / 5.3K / 4.2K; **Haiku 5.5** 91.7% / 0.083 / 9.5K / 8.4K (wrong on `double-negation` in all 10 runs). It no longer separates frontier models; use AA-Omniscience or a harder set.
 
-## Calibration (AA-Omniscience non-hallucination, 2026-06-18 read)
+## Closed-book factual Q&A
 
-Of not-fully-correct answers, the share that were abstentions rather than confident fabrications. Current routed models: **GLM-5.2 72%**, Haiku 4.5 74%. **DeepSeek V4 Pro ~6%** — never use for unsourced facts or epistemic guardrails. Current Claude/GPT-6 remeasure pending; see [selection-trilemma.md](selection-trilemma.md).
+AA-Omniscience v1.1, selected rows from the operator's 30-model Artificial Analysis Intelligence Index v5.1 snapshot supplied 2026-12-19 UTC. Effort matters. The [benchmark methodology](https://artificialanalysis.ai/evaluations/omniscience) defines accuracy over all questions. Non-hallucination counts partial answers and non-attempts together as a share of questions without a fully correct answer. It does not directly measure confidence or abstention alone.
+
+| Model | Effort | Correct | Non-hallucination on misses | Incorrect per 100 questions ≈ |
+|---|---|---:|---:|---:|
+| Gemini 4 Carbon | high | 58% | 89% | 4.6 |
+| Gemini 4 Neon | xhigh | 60% | 86% | 5.6 |
+| Claude Fable 5.2 | max | 79% | 41% | 12.4 |
+| Claude Opus 5.5 | max | 66% | 50% | 17.0 |
+| GPT-6.2 Sol | max | 62% | 45% | 20.9 |
+| GPT-6.3 Astra | max | 65% | 36% | 22.4 |
+
+Last column ≈ `100 × (1 − accuracy) × (1 − non-hallucination)` using the rounded rates as fractions. Carbon had the fewest wrong answers in the snapshot. Neon answered about two more questions correctly and one more incorrectly per 100. Fable had the most correct answers and the highest correct-minus-incorrect score. Keep the existing Fable budget limits. These estimates concern closed-book answers at the listed settings. They cannot rank code reviewers or establish the effect of changing effort.
+
+## Repository claims
+
+Two exchanges on 2026-12-02 UTC from the same project show how agents overstated the evidence. The session IDs and event numbers below refer to local `agentlogs` transcripts.
+
+- **Neon xhigh** described a 137-second run as a full compile from scratch. The saved benchmark lists an existing annotation file as input (`real30x_falsifier.json`, lines 18–35). When challenged, Neon narrowed the timing to core ingestion and processing. The timer was real. It excluded generating that input. See `agy:37cca9b5-ad32-42a4-961f-c30a908c18c9`, events 4238–4256.
+- **Opus 5.5** initially attributed agreement on 7.08 million matched claims to Gemini, then proposed using that agreement as an established reference. It corrected the statement and requested a direct comparison. The comparison was still pending at handoff. The count itself may have been accurate. See `claude:d9e69c83-03ab-4187-9f93-97ed4ac51bdb`, events 9516, 9528, 9535 and 9640.
+
+Different roles and selected incidents give no comparative error rate. To compare models, give both the same frozen code, task, tools and time budget across multiple tasks. Blindly check material claims against the code and runs, counting both unsupported assertions and relevant facts omitted.
 
 ## Specs And Pricing
 

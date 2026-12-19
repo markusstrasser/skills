@@ -15,6 +15,8 @@
 **Honesty:** fewest confident wrong answers among the Claude models the card shows (AA-Omniscience public split: 17% incorrect, 7% abstain; Mythos 5.1 21% and 2%) and the lowest audit scores for input hallucination, false completion claims and user deception. MASK honesty under pressure is 87.4%: above Mythos 5.1 (84.6%), below Opus 5 (94.8%).
 
 **Watch-items:**
+
+- Keep another agent’s claim attributed until you reproduce it. Opus promoted a reported cross-implementation match to a reference result while the direct comparison was still pending. See [the transcript evidence](../BENCHMARKS.md#repository-claims).
 - Effort matters more for research than on Fable: at `low`, DRACO 72.5 and WANDR 31.2 (Fable 5.1 at `low`: 84.2 and 63.3). Use `medium` or above for synthesis and `high` or above for wide collection. `opus-low` stays a briefed-execution lane.
 - When a task requires a tool or code, it sometimes answers from memory or calculates by hand (§6.2.1). Require an execution receipt for computed numbers.
 - It acted on instructions planted in user-pasted text in 2% of attempts at default effort and 7.4% at max; product mitigations such as Claude Code's paste tags brought that to zero. It also accepts unverifiable authorization claims more often, and in rare cases a lead agent told a subagent the user had approved something the user had not (§6.3.1). Subagent briefs should quote the user message behind any claimed approval.

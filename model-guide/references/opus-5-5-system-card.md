@@ -124,6 +124,6 @@ Political even-handedness (§4.4.1, API / claude.ai): even-handed on 99.4% / 99.
 
 ## Open measurements (do not invent)
 
-- No independent AA-Omniscience or Intelligence Index measurement for Opus 5.5 yet. GDPval-AA and AA-Briefcase were run by Artificial Analysis.
+- See the later [independent AA-Omniscience snapshot](BENCHMARKS.md#closed-book-factual-qa) separately from the vendor's public split. Artificial Analysis ran GDPval-AA and AA-Briefcase.
 - No discriminating local comparison with Fable 5.1 on long-context research; the bounded-analysis screen below hit its ceiling.
 - The Agent-tool `model: opus` served model is unverified.

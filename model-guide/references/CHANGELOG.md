@@ -1,5 +1,9 @@
 # Model Guide Changelog
 
+## 2026-12-19 — Factual recall and repository evidence
+
+Added the [AA-Omniscience v1.1 snapshot](BENCHMARKS.md#closed-book-factual-qa) with effort settings and estimated outright errors. Documented [two local overclaims](BENCHMARKS.md#repository-claims) and the checks that distinguish a measured result from an inference. The coding and review routes stay unchanged.
+
 ## 2026-12-14 — Gemini back on the agy subscription
 
 Gemini calls go through agy on the subscription (`llmx -p agy`, `lane --worker agy`). The metered API (`-p google`) needs an explicit request. The critique dispatcher already defaults to agy (`--gemini-api` opts into the API), so no code changed.
