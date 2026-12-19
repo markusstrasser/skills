@@ -1,7 +1,4 @@
-"""Composable, deterministic gates for /observe — inspectable promotion R/P.
-
-Consumers: observe_gates.py CLI, tests, future harness-eval. No LLM calls.
-"""
+"""Deterministic promotion checks for /observe. Never dispatch models here."""
 from __future__ import annotations
 
 import json
@@ -21,8 +18,11 @@ from observe_artifacts import (
     improvement_log_path,
     project_root,
 )
+from observe_replay import review_replay
 
 DEFAULT_DB = Path.home() / ".claude" / "agentlogs.db"
+
+
 def observe_runs_dir(artifact_dir: Path) -> Path:
     """Parent `artifacts/observe/` dir (handles dated run subdirs)."""
     p = artifact_dir.resolve()
@@ -70,6 +70,7 @@ class PromotionVerdict:
     gates: dict[str, str]
     reasons: list[str]
     lifecycle: str = "suppress"  # add | modify | suppress — L1 act-drain anti-accretion
+    replay: dict | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -79,6 +80,7 @@ class PromotionVerdict:
             "lifecycle": self.lifecycle,
             "gates": self.gates,
             "reasons": self.reasons,
+            "replay": self.replay,
         }
 
 
@@ -103,14 +105,12 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         return []
     out: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            out.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.strip():
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{path}:{n}: invalid candidate JSON") from exc
     return out
 
 
@@ -246,6 +246,7 @@ def verdict_for_candidate(
     log_text: str,
     digest_text: str,
     promotions_allowed: bool,
+    artifact_dir: Path | None = None,
 ) -> PromotionVerdict:
     cid = cand.get("candidate_id") or cand.get("id") or "unknown"
     reasons: list[str] = []
@@ -293,23 +294,29 @@ def verdict_for_candidate(
     else:
         gates["indexer_health"] = "pass"
 
-    failed = [g for g, v in gates.items() if v == "fail"]
-    if failed:
-        if "checkable" in failed and gates.get("existing_coverage") == "matched":
-            verdict = "obs"
-        elif "recurrence" in failed or "session_manifest" in failed:
-            verdict = "needs_evidence"
+    replay = None
+    if cand.get("kind") in ("harness", "rule", "skill", "hook", "prompt") or "replay" in cand:
+        try:
+            replay = review_replay(artifact_dir or artifact_root(), cand)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            gates["replay"] = "missing"
+            reasons.append(f"unverified replay: {exc}")
         else:
-            verdict = "suppress"
-    elif gates.get("existing_coverage") == "matched":
-        verdict = "obs"
-    elif checkable and gates.get("recurrence") == "pass":
-        verdict = "promote"
-    else:
+            retained = replay["retained"]
+            gates["replay"] = "pass" if retained else "fail"
+            reasons.append(f"replay {replay['run_id']}: retain {retained or 'current'}")
+
+    if not verified or distinct < _MIN_RECURRENCE or gates.get("replay") == "missing":
         verdict = "needs_evidence"
+    elif "fail" in gates.values():
+        verdict = "suppress"
+    elif gates["existing_coverage"] == "matched":
+        verdict = "obs"
+    else:
+        verdict = "promote"
 
     lifecycle = lifecycle_for_verdict(verdict, gates)
-    return PromotionVerdict(cid, verdict, gates, reasons, lifecycle)
+    return PromotionVerdict(cid, verdict, gates, reasons, lifecycle, replay)
 
 
 def promote_check(
@@ -342,6 +349,7 @@ def promote_check(
             log_text=log_text,
             digest_text=digest_text,
             promotions_allowed=promotions_allowed,
+            artifact_dir=root,
         )
         for c in by_id.values()
     ]
@@ -363,7 +371,7 @@ def saturation_check(
         current_tokens.update(t.lower() for t in re.findall(r"[A-Za-z][A-Za-z0-9_-]{4,}", summary))
 
     prior_dirs = sorted(
-        [p for p in observe_root.iterdir() if p.is_dir()],
+        [p for p in observe_root.glob("*") if p.is_dir()],
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
@@ -426,8 +434,11 @@ def run_preflight(artifact_dir: Path | None = None) -> dict[str, Any]:
         "health": health.to_dict(),
         "saturation": saturation,
         "promotion_counts": counts,
-        "promotions_allowed": health.promotions_allowed and not saturation["saturated"],
+        "promotable_ids": [] if saturation["saturated"] else [
+            v.candidate_id for v in verdicts if v.verdict == "promote"
+        ],
     }
+    report["promotions_allowed"] = bool(report["promotable_ids"])
     out = root / "preflight.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

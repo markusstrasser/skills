@@ -12,7 +12,7 @@
       "intent_class": "observational",
       "requires_packet": false,
       "requires_gpt": false,
-      "artifacts": ["manifest.json", "digest.md", "candidates.jsonl"]
+      "artifacts": ["manifest.json", "digest.md", "candidates.jsonl", "preflight.json", "promotion-verdicts.jsonl"]
     },
     "retro": {
       "intent_class": "observational",
@@ -58,6 +58,7 @@
   "references": [
     "observe/SKILL.md",
     "observe/references/health.md",
+    "observe/references/replay.md",
     "observe/references/retro.md",
     "observe/references/audit.md",
     "observe/references/lever.md",

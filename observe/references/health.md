@@ -42,7 +42,16 @@ Group confirmed findings into four buckets, ranked by frequency × blast radius:
 3. **Cost of checks and instructions** — Inspect the raw turns and hook logs for repeated work or unnecessary waits. Check what a quiet guard prevents before proposing removal. The operator decides whether to disable a shared guard for measurement.
 4. **Behavioral / session-shape anomalies (`sessions`)** — fix spirals, compaction amnesia, wasted turns.
 
-Before promoting any candidate into `improvement-log.md`, enforce 2+ recurrence and run:
+## 4. Check proposed changes
+
+Use the full session IDs from the miners and save the extractor outputs as `input.md` (Claude) or `codex.md` (Codex) under the run directory. Only a unique short citation can resolve to a full identity. A claimed count cannot establish recurrence.
+
+For shared instructions, skills and hooks, [run the paired replay](replay.md) before recommending a change. It records a `kind: harness` candidate. Ordinary tool repairs keep their own regression tests. Leave one-off findings as observations.
+
+Before adding any actionable entry to `improvement-log.md`, run the check below.
+
 ```bash
-uv run python3 ~/Projects/skills/observe/scripts/observe_gates.py --artifact-root <run-dir> preflight
+uv run --no-project python3 ~/Projects/skills/observe/scripts/observe_gates.py --artifact-root "$run" preflight
 ```
+
+Use only IDs in `preflight.json` → `promotable_ids`. A successful exit can cover a different candidate in the same batch. Read `promotion-verdicts.jsonl` for the reason, rejected edits and evidence. Cite the run ID and the retained edit in the existing log. This check never applies a change.

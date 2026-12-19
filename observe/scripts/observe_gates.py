@@ -8,14 +8,13 @@ Subcommands (composable; each writes inspectable JSON):
   preflight       → preflight.json + promotion-verdicts.jsonl (run before digest promotion)
 
 Usage:
-  python3 observe_gates.py preflight --artifact-root artifacts/observe/2026-06-21-v3
+  python3 observe_gates.py --artifact-root artifacts/observe/2026-06-21-v3 preflight
   python3 observe_gates.py promote-check --json
 """
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 from observe_artifacts import artifact_root
@@ -68,7 +67,6 @@ def main() -> int:
                 print(f"{v.verdict:16} {v.candidate_id}  ({gates})")
                 for r in v.reasons:
                     print(f"    · {r}")
-        out = root / "promotion-verdicts.jsonl"
         if not args.json:
             print(f"\n→ {len(verdicts)} verdict(s); re-run `preflight` to refresh preflight.json")
         return 0
@@ -83,6 +81,9 @@ def main() -> int:
             print(f"  indexer_ok={h['indexer_ok']}  promotions_allowed={report['promotions_allowed']}")
             print(f"  saturation={s['saturated']} (id_overlap={s['id_overlap']}, token={s['token_overlap']})")
             print(f"  verdicts: {c}")
+            print(f"  promotable IDs: {report['promotable_ids']}")
+            if c.get("needs_evidence") or c.get("suppress"):
+                print(f"  see {root / 'promotion-verdicts.jsonl'} for reasons and replay results")
             if h.get("warnings"):
                 for w in h["warnings"]:
                     print(f"  ! {w}")

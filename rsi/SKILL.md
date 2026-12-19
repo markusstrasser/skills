@@ -44,7 +44,7 @@ After two misses or a flat score, stop retrying the same explanation and climb o
 Every time a bug is caught (by you, a review, or the operator), **never stop at the point fix** — explicitly record: (1) its **defect category** (unless truly one-off), (2) **what boundary check would have caught the entire class automatically**, and (3) either land that class-level check or explicitly log the category so we stay aware of the blind spot:
 
 - **First occurrence:** Add a positive-control regression test or report-only receipt/alarm proving it fires on broken runs and stays quiet on healthy ones.
-- **Second occurrence of the same class:** Promote to a fail-loud assertion inside the producing command.
+- **Second occurrence of the same class:** Prefer an assertion inside the producing command. For shared agent rules, prompts, skills or hooks, route the evidence to [paired replay](../observe/references/replay.md) in `/observe health` before promotion. Keep session close local.
 - **Anti-bloat rule:** Never add generic prose, Stop-hooks, or gates without a positive control. Delete noisy checks.
 
 ---
