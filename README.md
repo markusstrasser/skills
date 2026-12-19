@@ -23,6 +23,7 @@ Select individual skills in Claude Code's discovery directories. The
 
 | Skill | What it does |
 |-------|--------------|
+| `align` | Use only for /align or an explicit request like "let's align first". Compare concrete outcomes to settle a tradeoff together before acting. |
 | `analyze` | Reusable reasoning lenses: null/base-rate, causal attribution, DAG adjustment, ACH hypotheses, weakest-link audit, and decision-impact stop. Use for why/root-cause/regression/confounder/anomaly questions when a project workflow needs sharper reasoning. Local only. |
 | `bio-verify` | Verify hardcoded bio constants (coords, genes, ratios) vs Ensembl/ClinVar/ISBT/gnomAD/PanelApp. |
 | `brainstorm` | Divergent ideation via systematic perturbation — denial cascades, domain forcing, constraint inversion. Multi-model dispatch optional (volume, not diversity). For convergent critique, use /critique. |
