@@ -32,15 +32,9 @@ def observe_runs_dir(artifact_dir: Path) -> Path:
         return p
     return project_root() / "artifacts" / "observe"
 
-MANIFEST_ROW = re.compile(r"\|\s*([0-9a-f]{8})\s*\|")
-SESSION_IN_TEXT = re.compile(
-    r"(?:session[_\s-]?id|Session|uuid)\s*[:=]?\s*([0-9a-f]{8})\b", re.I
-)
-HEX8 = re.compile(r"\b([0-9a-f]{8})\b")
-_LAUNCHD_MARKERS = re.compile(
-    r"\b(launchctl|LaunchAgents|pulse-tick|maintain-tick|agentlogs\s+index|"
-    r"com\.agent-infra\.)\b",
-    re.I,
+MANIFEST_ROW = re.compile(
+    r"\|\s*([0-9a-f]{8})\s*\|\s*(\1-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*\|",
+    re.IGNORECASE,
 )
 _MIN_RECURRENCE = 2
 _STALE_INDEX_HOURS = 6
@@ -95,12 +89,12 @@ def lifecycle_for_verdict(verdict: str, gates: dict[str, str]) -> str:
     - modify: known-open item — drain/reinforce existing backlog, do not re-enter as fresh
     - suppress: not actionable; no new [ ] row
     """
+    if verdict in ("needs_evidence", "suppress"):
+        return "suppress"
     matched = gates.get("existing_coverage") == "matched"
     if matched:
         return "modify"
     if verdict == "promote":
-        return "add"
-    if verdict == "needs_evidence":
         return "add"
     return "suppress"
 
@@ -121,13 +115,20 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def manifest_session_ids(*paths: Path) -> set[str]:
+    """Only trust the extractor's UUID table, never IDs quoted in raw turns."""
     ids: set[str] = set()
     for p in paths:
         if not p.is_file():
             continue
-        ids.update(MANIFEST_ROW.findall(p.read_text(encoding="utf-8", errors="ignore")))
-        for m in SESSION_IN_TEXT.finditer(p.read_text(encoding="utf-8", errors="ignore")):
-            ids.add(m.group(1))
+        with p.open(encoding="utf-8") as stream:
+            heading = next((line for line in stream if line.startswith("## ")), "")
+            if not heading.startswith("## VALID SESSION IDS"):
+                continue
+            for line in stream:
+                if not line.startswith("|"):
+                    break
+                if match := MANIFEST_ROW.match(line):
+                    ids.add(match[2].lower())
     return ids
 
 
@@ -229,15 +230,13 @@ def _coverage_hits(summary: str, log_text: str, digest_text: str) -> list[str]:
     return hits
 
 
-def _session_gate(sessions: list[str], manifest: set[str]) -> tuple[str, str]:
-    if not sessions:
-        return "fail", "no sessions listed"
-    known = [s for s in sessions if any(s.startswith(m) or m.startswith(s[:8]) for m in manifest)]
-    if not known and manifest:
-        return "fail", f"sessions {sessions} not in manifest ({len(manifest)} ids)"
-    if not manifest:
-        return "warn", "no manifest session table — cannot verify ids"
-    return "pass", f"{len(known)}/{len(sessions)} sessions in manifest"
+def _resolve_session(ref: str, manifest: set[str]) -> str | None:
+    """Agentlogs prefixes UUIDs with the vendor. A short reference must be unique."""
+    sid = ref.rpartition(":")[2].lower()
+    if len(sid) != 8:
+        return sid if sid in manifest else None
+    matches = [s for s in manifest if s.startswith(sid)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def verdict_for_candidate(
@@ -247,27 +246,27 @@ def verdict_for_candidate(
     log_text: str,
     digest_text: str,
     promotions_allowed: bool,
-    require_recurrence: bool = True,
 ) -> PromotionVerdict:
     cid = cand.get("candidate_id") or cand.get("id") or "unknown"
     reasons: list[str] = []
     gates: dict[str, str] = {}
 
-    recurrence = int(cand.get("recurrence") or 0)
-    sessions = list(cand.get("sessions") or [])
+    sessions = cand.get("sessions") or []
     if not sessions and cand.get("session_id"):
         sessions = [cand["session_id"]]
-    distinct = len({s[:8] for s in sessions})
-    if require_recurrence and distinct < _MIN_RECURRENCE and recurrence < _MIN_RECURRENCE:
+    if not isinstance(sessions, list) or not all(isinstance(s, str) for s in sessions):
+        sessions = []
+    resolved = {_resolve_session(s, manifest) for s in sessions}
+    verified = bool(sessions) and None not in resolved
+    gates["session_manifest"] = "pass" if verified else "fail"
+    if not verified:
+        reasons.append("missing or ambiguous sessions — cite full UUIDs from input.md or codex.md")
+    distinct = len(resolved - {None})
+    if distinct < _MIN_RECURRENCE:
         gates["recurrence"] = "fail"
-        reasons.append(f"recurrence {recurrence} / {distinct} sessions < {_MIN_RECURRENCE}")
+        reasons.append(f"{distinct} distinct verified sessions < {_MIN_RECURRENCE}")
     else:
         gates["recurrence"] = "pass"
-
-    sg_status, sg_note = _session_gate(sessions, manifest)
-    gates["session_manifest"] = sg_status
-    if sg_status == "fail":
-        reasons.append(sg_note)
 
     summary = cand.get("summary") or cand.get("pattern_summary") or ""
     hits = _coverage_hits(summary, log_text, digest_text)
@@ -283,13 +282,12 @@ def verdict_for_candidate(
     else:
         gates["existing_coverage"] = "novel"
 
-    checkable = bool(cand.get("checkable"))
+    checkable = cand.get("checkable") is True
     gates["checkable"] = "pass" if checkable else "fail"
     if not checkable:
         reasons.append("not checkable — route to [obs] not [ ]")
 
-    mode = cand.get("mode") or ""
-    if mode in ("failures", "supervision", "blindspot") and not promotions_allowed:
+    if not promotions_allowed:
         gates["indexer_health"] = "fail"
         reasons.append("indexer unhealthy — block agentlogs-sourced promotion")
     else:

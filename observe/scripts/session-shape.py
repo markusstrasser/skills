@@ -370,6 +370,7 @@ def main():
         for s in shapes:
             output.append({
                 "uuid": short_session_id(s.uuid),
+                "session_id": s.uuid,
                 "project": s.project,
                 "date": s.start_ts[:10],
                 "anomaly_score": round(s.anomaly_score, 2),

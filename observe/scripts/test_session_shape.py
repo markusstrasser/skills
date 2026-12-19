@@ -140,6 +140,7 @@ def test_session_shape_cli_counts_actual_calls_and_strips_uuid_prefix(tmp_path):
     data = json.loads(proc.stdout)
     by_id = {row["uuid"]: row for row in data}
     assert set(by_id) == {"01a215be", "00071fa4", "7abc1234"}
+    assert by_id["01a215be"]["session_id"] == sessions[0][1]
     assert "codex:01" not in by_id and "claude:7" not in by_id
     # Actual call counts preserved: 1 unique tool / 10 calls = 0.1 diversity, 10/10 = 1.0 bash_fraction
     assert abs(by_id["01a215be"]["features"]["tool_diversity"] - 0.1) < 1e-3

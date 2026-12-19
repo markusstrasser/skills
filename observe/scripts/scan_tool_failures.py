@@ -46,16 +46,6 @@ _CLASSIFY_MARKERS = (
 )
 
 
-_VENDOR_PREFIX_RE = re.compile(r"^[a-z0-9_-]+:", re.IGNORECASE)
-
-
-def short_session_id(session_uuid: str | None) -> str:
-    """Strip vendor prefix (e.g. 'claude:', 'codex:', 'agy:') before slicing [:8]."""
-    if not session_uuid:
-        return ""
-    return _VENDOR_PREFIX_RE.sub("", session_uuid, count=1)[:8]
-
-
 def _hook_block(text: str) -> bool:
     return bool(_PRETOOL_HOOK_BLOCK.search(text))
 
@@ -149,7 +139,7 @@ def scan(days: int = 21) -> list[dict]:
             d = (r["ts_start"] or "")[:10]
             e["days"].add(d)
             e["runs"].add(r["run_id"])
-            sid = short_session_id(r["session_uuid"])
+            sid = r["session_uuid"]
             if sid:
                 e["sessions"].add(sid)
             kind = invoker_kind(r["args_json"], r["vendor"])
@@ -168,6 +158,7 @@ def scan(days: int = 21) -> list[dict]:
             "distinct_days": len(v["days"]),
             "distinct_runs": len(v["runs"]),
             "distinct_sessions": len(v["sessions"]),
+            "sessions": sorted(v["sessions"]),
             "interactive_agent": v["interactive_agent"],
             "harness": v["harness"],
             "unknown": v["unknown"],

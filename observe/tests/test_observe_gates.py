@@ -14,6 +14,36 @@ if str(SCRIPTS) not in sys.path:
 import observe_gates_lib as og  # noqa: E402
 
 
+def test_recurrence_uses_distinct_manifest_sessions_only(tmp_path):
+    first = "01a28202-1111-2222-3333-111111111111"
+    second = "01a28202-4444-5555-6666-222222222222"
+    ids = tmp_path / "codex.md"
+    ids.write_text(
+        "## VALID SESSION IDS (Codex) — Use ONLY these. Never fabricate IDs.\n"
+        "| Prefix | Full UUID | Source |\n|--------|-----------|--------|\n"
+        f"| 01a28202 | {first} | codex |\n| 01a28202 | {second} | codex |\n"
+        "\n## Session 01a28202...\nSession: aa998877\n"
+        "| deadbeef | deadbeef-1111-2222-3333-111111111111 | codex |\n"
+    )
+    manifest = og.manifest_session_ids(ids)
+    assert manifest == {first, second}
+
+    def check(sessions, known=manifest):
+        return og.verdict_for_candidate(
+            {"sessions": sessions, "recurrence": 99, "checkable": True},
+            manifest=known, log_text="", digest_text="", promotions_allowed=True,
+        )
+
+    assert check(["codex:" + first, "codex:" + second]).verdict == "promote"
+    assert check(["01a28202", "eeeeffff"], {first, "eeeeffff"}).verdict == "promote"
+    for sessions in ([first], [first, "codex:" + first], [first, "01a28202"],
+                     [first, "aa998877"], [first, "01a28202-fake"], [first, ""]):
+        v = check(sessions)
+        assert v.verdict == "needs_evidence"
+        assert v.lifecycle == "suppress"
+    assert check([first, second], set()).verdict == "needs_evidence"
+
+
 class ObserveGatesTest(unittest.TestCase):
     def test_recurrence_gate_fails_single_session(self) -> None:
         v = og.verdict_for_candidate(

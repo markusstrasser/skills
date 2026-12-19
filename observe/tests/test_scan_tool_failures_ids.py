@@ -44,7 +44,7 @@ def _build_db(path: Path) -> None:
     sessions = [
         (1, "codex:01a215be-5e56-77f0-8fee-409e3e61a869"),
         (2, "codex:01b99999-5e56-77f0-8fee-409e3e61a869"),
-        (3, "codex:01c88888-5e56-77f0-8fee-409e3e61a869"),
+        (3, "codex:01b99999-9999-77f0-8fee-409e3e61a869"),
         (4, "claude:7aaaaaaa-1111-2222-3333-444444444444"),
         (5, "claude:7bbbbbbb-1111-2222-3333-444444444444"),
         (6, "agy:00071fa4-926c-42b5-9eb4-9d3b890d5359"),
@@ -60,8 +60,7 @@ def _build_db(path: Path) -> None:
     ]
     con.executemany("INSERT INTO runs VALUES (?, ?, ?)", runs)
     tb = "Traceback (most recent call last):\n  File \"x.py\", line 1\nModuleNotFoundError: No module named 'numpy'\n"
-    # Session 1 has TWO failed tool calls (must still count as 1 distinct session);
-    # Sessions 1..6 are 6 distinct sessions that pre-fix collapsed to 3 ('codex:01', 'claude:7', 'agy:0007').
+    # One repeated session and two distinct Codex sessions with the same UUID prefix.
     calls = [
         ("tc1a", "r1", "{}", now_iso, "error"),
         ("tc1b", "r1", "{}", now_iso, "error"),
@@ -78,14 +77,6 @@ def _build_db(path: Path) -> None:
     con.close()
 
 
-def test_short_session_id_strips_vendor_prefix():
-    assert stf.short_session_id("codex:01a215be-5e56-77f0") == "01a215be"
-    assert stf.short_session_id("claude:7abc1234-9999") == "7abc1234"
-    assert stf.short_session_id("agy:00071fa4-926c") == "00071fa4"
-    assert stf.short_session_id("10fe8b2a-b8a1-4ec1") == "10fe8b2a"
-    assert stf.short_session_id(None) == ""
-
-
 def test_scan_counts_distinct_sessions_without_vendor_prefix_collapse(tmp_path, monkeypatch):
     """Positive control: 3 codex:01* + 2 claude:7* + 1 agy:0007* = 6 distinct sessions (not 3).
     Negative control: 2 failures in same codex session still count as 1 distinct session (7 fails, 6 sessions)."""
@@ -99,4 +90,5 @@ def test_scan_counts_distinct_sessions_without_vendor_prefix_collapse(tmp_path, 
     assert row["cluster"] == "missing-module:numpy"
     assert row["fails"] == 7
     assert row["distinct_sessions"] == 6
+    assert len([s for s in row["sessions"] if s.startswith("codex:01b99999-")]) == 2
     assert row["invoker_primary"] == "interactive_agent"
