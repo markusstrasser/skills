@@ -4,7 +4,6 @@ description: "Use when: why/root-cause, confounder, regression, ACH, DAG adjustm
 user-invocable: true
 argument-hint: "[lens] [question or target]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
-effort: high
 ---
 
 # Analyze

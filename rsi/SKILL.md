@@ -4,7 +4,6 @@ description: "Use when: /rsi (active anti-local-optimum & self-building harness:
 user-invocable: true
 argument-hint: "[diagnose|harden|close]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
-effort: high
 ---
 
 # RSI — Active Local-Optimum Breaker & Session Close

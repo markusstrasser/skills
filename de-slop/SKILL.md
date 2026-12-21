@@ -3,7 +3,6 @@ name: de-slop
 description: "Use when: 'de-slop', AI-prose cleanup, pre-publish voice check. Hunts vocabulary/structure tells — NOT full drafting (/writing-style)."
 argument-hint: '[paste text, file path, or git diff range]'
 user-invocable: true
-effort: high
 ---
 
 # De-Slop: AI Prose Pattern Detection

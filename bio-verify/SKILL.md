@@ -2,7 +2,6 @@
 name: bio-verify
 description: "Use when: hardcoded gene coords/ratios/constants need external check (Ensembl, ClinVar, gnomAD). NOT full variant interpretation (/life-science-research)."
 argument-hint: "[file or glob] [--domain nutrigenomics|blood|hla|traits|carrier|pgx|all] [--fix] [--sweep]"
-effort: high
 ---
 
 # Bio-Verify — Hardcoded Biological Claim Verification

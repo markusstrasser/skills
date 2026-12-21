@@ -82,7 +82,7 @@ All fields optional. Only `description` is strongly recommended.
 
 ### Effort
 
-Leave `effort:` out. It replaces the session's effort for the rest of the turn, so a lookup skill opened halfway through hard work lowers all the work after it. A session on `xhigh` drops even with `effort: high`. `scripts/test_skill_effort.py` refuses `low` and `medium`. In a `context: fork` skill the field sets only the forked subagent's effort, so it is safe there.
+Leave `effort:` out. It replaces the session's effort for the rest of the turn, so a lookup skill opened halfway through hard work lowers all the work after it. A session on `xhigh` drops even with `effort: high`. `scripts/test_skill_effort.py` refuses the field. In a `context: fork` skill the field sets only the forked subagent's effort, so it is safe there.
 
 ## Writing Descriptions
 

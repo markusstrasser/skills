@@ -3,7 +3,6 @@ name: anakin
 description: "Use when: /anakin, 'master jedi', 'chosen one', or autonomous 10x moonshot dispatch for a radical unification, abstraction, or research breakthrough you wouldn't usually dare tackle. Zero-interview: scans graveyard/history, nominates 1-2 high-leverage bets, runs fast pre/post cross-lab sanity checks, dispatches unconstrained xhigh isolated worker(s). NOT interactive brief rewriting (/ambition) or pure ideation (/brainstorm)."
 user-invocable: true
 argument-hint: "[domain, problem, or target repo/subsystem]"
-effort: high
 ---
 
 # Anakin — Zero-Interview Autonomous Moonshot Dispatch

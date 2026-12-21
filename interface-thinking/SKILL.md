@@ -4,7 +4,6 @@ description: "Use when: designing/critiquing any interface, tool, UI, feedback l
 user-invocable: true
 argument-hint: "[lens] [the interface/tool/loop to think about]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
-effort: high
 ---
 
 # Interface Thinking

@@ -4,7 +4,6 @@ description: "Use when: /critique, 'review plan', 'what's wrong', fact-check pla
 user-invocable: true
 argument-hint: "<mode> [target] [--cadence <min> --effort high --post-if-blocking]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent]
-effort: high
 ---
 
 # Critique

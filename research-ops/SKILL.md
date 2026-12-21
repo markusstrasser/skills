@@ -5,7 +5,6 @@ description: "Use when: 'compile memos', training-data diff, parallel research d
 user-invocable: true
 argument-hint: <mode> [topic]
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent, WebSearch, WebFetch]
-effort: high
 ---
 
 # Research Ops

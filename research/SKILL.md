@@ -4,7 +4,6 @@ description: "Use /research for 'find papers', 'what’s new', Frontier scans, l
 user-invocable: true
 argument-hint: '[question] [--quick | --deep] [--adversarial]'
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent, WebSearch, WebFetch]
-effort: high
 ---
 
 # Research
