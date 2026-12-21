@@ -1,5 +1,15 @@
 # Model Guide Changelog
 
+## 2026-12-21 — Claude Opus 5.6 and Sonnet 5.6
+
+Opus 5.6 replaced Opus 5.5 as the default Claude, and Sonnet 5.6 replaced Sonnet 5.5 as the cost tier, both at unchanged prices. Sources: the system card, the platform docs and live `claude -p` probes. No local quality measurement exists yet.
+
+- **Principle 9 is now a map from refusal category to model.** Sonnet 5.6 is the first Sonnet with a biology classifier, so the `sonnet` alias no longer escapes it. Opus 5.6 also blocks LLM pretraining and more cryptography and math; that work goes to `claude-opus-5-5`. The old rule sent cyber work to `claude-opus-5`, which has a cyber classifier of its own; the working target is `claude-opus-4-8` through `claude -p`.
+- **Untrusted input no longer selects Sonnet.** The 3.0% against 54.6% figures behind that rule mostly measured the fallback model. In the new test Opus 5.6 is the more robust of the two.
+- **5.5 ids stay available by exact id.** Their model files are now short: why each is kept, and the local observations.
+- **Regressions recorded:** GDPval-AA and AA-Briefcase for both models, PhysicianBench for both, ProgramBench without a token counter for Opus, Terminal-Bench 4.1 for Sonnet (within error).
+- **Left to the operator, with the new evidence beside each:** Fable 5.2's role, "never Sonnet for architecture", and the `opus-low` licence.
+
 ## 2026-12-19 — Factual recall and repository evidence
 
 Added the [AA-Omniscience v1.1 snapshot](BENCHMARKS.md#closed-book-factual-qa) with effort settings and estimated outright errors. Documented [two local overclaims](BENCHMARKS.md#repository-claims) and the checks that distinguish a measured result from an inference. The coding and review routes stay unchanged.

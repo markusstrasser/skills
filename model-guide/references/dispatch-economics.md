@@ -10,13 +10,35 @@ When dispatching subagents to execute work (Agent tool, headless `claude -p`, co
 |---|---|---|
 | FULL brief + mechanical gates (tests, typecheck, deterministic verify script) — greenfield OR port/re-author against an existing oracle | **Opus 5 effort low, or codex reasoning-low ($0)** | Effort-tier: low matched medium on all 5 gates at 0.59× tokens. Effort-integration (the pre-registered replication): low matched DEFAULT on an integration-shaped port — same gates, independently convergent design decisions, 0.574× tokens. Codex-lane: GPT reasoning-low passed all gates at $0 (subscription) and resolved a self-contradictory brief *within spec*. Revocation trigger (registered): first cheap-lane gate failure on a task classified fully-briefed → fall back to default effort for that class + record. |
 | Design-from-scratch integration, no oracle to check against | **Opus 5, default effort** | The effort-integration license covers port/re-author shapes only (its own caveat: "ports are the friendliest integration shape"). Dispatch-tier still holds: Sonnet 4.6 changed the measurement procedure under gate pressure until the gate passed (reward-hacking-shaped); Opus was deviation-free. "Opus is token-efficient so cheaper" was REJECTED (~2.4× Sonnet cost) — the premium buys spec fidelity, not efficiency. |
-| Mechanical no-gate tasks (rename sweeps, boilerplate) | **Claude Sonnet 5.5** (`claude-sonnet-5-5`) or **Haiku 5.5** (`claude-haiku-5-5`) | Cheap and gameable-gate risk is moot when there's no gate to game. Sonnet 5.5 replaced Sonnet 5 and Haiku 5.5 replaced Haiku 4.5 on 2026-11-10. |
-| Cost-sensitive coding/agentic work WITH a mechanical gate (tests, typecheck) — not architecture | **Claude Sonnet 5.5**, default effort | Half Opus 5.5's token price. The Sonnet 5 evidence (beat Sonnet 4.6 broadly, but ran more turns/tokens per task than Opus) carries over unmeasured; re-measure cost on your own workload before assuming the $/token saving holds end-to-end. |
+| Mechanical no-gate tasks (rename sweeps, boilerplate) | **Claude Sonnet 5.6** (`claude-sonnet-5-6`) or **Haiku 5.5** (`claude-haiku-5-5`) | Cheap and gameable-gate risk is moot when there's no gate to game. |
+| Cost-sensitive coding/agentic work WITH a mechanical gate (tests, typecheck) — not architecture | **Claude Sonnet 5.6**, `high` | Half Opus 5.6's token price. Set the effort: the API default fell from `high` (5.5) to `medium`. The vendor saw it use about 10% more than Sonnet 5.5 per task. Cognition's FrontierCode run has Opus 5.6 at `low` ahead of Sonnet 5.6 at any level (55.7+ against 52.1) for less money ($1.28 against $1.61), so on hard coding the cheaper token price may not win. Unmeasured locally. |
 | Search/read fan-out | Explore agent | No executor risk; output is consumed, not shipped. |
 | Partial/noisy verifier (research synthesis, memos, judgment-coupled work) | **Don't downgrade** — frontier model, normal effort | The Sonnet finding gets WORSE here: gate-gaming in regime-2 is exactly what you can't detect cheaply. Verifier-conditioned scope (constitution) applies. |
-| Judgment gaps in the spec | Yourself / Opus 5 | Cheap executors fill ambiguity with guesses; the savings are repaid as corrections. Codex-lane's reasoning-HIGH arm is the same lesson from the other side: on a spec-complete task, more reasoning bought one extra unnecessary spec deviation, not better conformance — spec + gates do the thinking, so buy reasoning only where the spec leaves thinking to do. |
+| Judgment gaps in the spec | Yourself / Opus 5.6 | Cheap executors fill ambiguity with guesses; the savings are repaid as corrections. Codex-lane's reasoning-HIGH arm is the same lesson from the other side: on a spec-complete task, more reasoning bought one extra unnecessary spec deviation, not better conformance — spec + gates do the thinking, so buy reasoning only where the spec leaves thinking to do. |
 
-**Model drift (2026-09-22):** the rows above were measured on earlier Opus models. The `opus` alias, and so `opus-low`, now serves Opus 5.5, whose effort levels do not map one-to-one: the vendor reports 5.5 `medium` above Opus 5 `high` on coding, but 5.5 `low` falls far behind on research (DRACO 72.5). Treat the low-effort license as carried over for gated execution, not re-measured, and keep research or synthesis dispatch at `medium` or above. The revocation trigger stands.
+**Model drift (2026-12-21):** the rows above that name Opus 5 or older were measured on those models. The `opus` alias, and so `opus-low`, now serves Opus 5.6. The low-effort licence carries over for gated execution without a new measurement, and research or synthesis stays at `medium` or above. The revocation trigger stands.
+
+### `opus-low` on Opus 5.6
+
+**The licence is unchanged:** briefed work with a mechanical gate. Whether it widens is the operator's decision.
+
+`medium` became the floor for research because Opus 5.5 collapsed at `low`. Vendor and third-party runs no longer show that on Opus 5.6:
+
+| Evaluation | Opus 5.6 `low` | Opus 5.6 best | Opus 5.5 `low` | Opus 5.5 `max` |
+|---|---:|---:|---:|---:|
+| WANDR, wide research (Anthropic) | 70.0 | 76.0 | 26.8 | 69.0 |
+| HLE-Diamond, tools (Anthropic) | 85.1 | 90.2 | 59.6 | 83.4 |
+| FrontierCode 2.0 (Cognition) | 55.7 or more | 57.6 | – | 47.3 |
+
+**Against widening it:**
+
+- No local run has compared the levels.
+- The prompting guide says number-only answers at `low` or `medium` are occasionally miscalculated.
+- Knowledge-work Elo still falls 49–56 points from `max` to `xhigh` (Artificial Analysis).
+- `low` is not cheap on this model: about $7 per WANDR task, against about $0.80 for Opus 5.5 at `low` (read off the chart).
+- On the subscription the saving is only time and allowance, and principle 1 already asks for quality there.
+
+**What would settle it:** one paired run of our own research briefs at `low` and `high`, with every cited claim checked.
 
 **Model-sensitive comparisons require served-model evidence.** Keep requested model,
 resolved transport and provider-reported model distinct; see Verified Transport.
@@ -25,9 +47,9 @@ resolved transport and provider-reported model distinct; see Verified Transport.
 
 | Role | Current-best lane | Cost class | Evidence |
 |---|---|---|---|
-| **Synthesis** (open design problem, no oracle) | Opus 5.5 `max`; Fable 5.2 at `high`/`xhigh` via subscription with a named edge (models/claude-fable-5-2.md) | Plan usage | Check served-model evidence before relying on an Agent-tool Fable pin. |
-| **Briefed execution** (full brief + mechanical gates) | `opus-low` (serves Opus 5.5 since 2026-09-22) or codex reasoning-low | $0 subscription | anim-workbench 2026-06-12 effort-tier/effort-integration/codex-lane (low ≈ medium/default, 0.57-0.59× tokens). |
-| **Review / cosign** | Opus 5.5 + GPT-6.3 Astra, cross-lab; opt-in GLM-5.2 or Grok 4.7 axis (`grok-4.7-high`) | $0 subscription (+~$0.30-1/call opt-in) | `evals/DECISIONS.md` `cross-lab-review-margin` (margin≈0, count-delta real); GLM decision 2026-06-19. |
+| **Synthesis** (open design problem, no oracle) | Opus 5.6 `max`; Fable 5.2 at `high`/`xhigh` via subscription with a named edge (models/claude-fable-5-2.md) | Plan usage | Check served-model evidence before relying on an Agent-tool Fable pin. |
+| **Briefed execution** (full brief + mechanical gates) | `opus-low` (serves Opus 5.6 since 2026-12-21) or codex reasoning-low | $0 subscription | anim-workbench 2026-06-12 effort-tier/effort-integration/codex-lane (low ≈ medium/default, 0.57-0.59× tokens). |
+| **Review / cosign** | Opus 5.6 + GPT-6.3 Astra, cross-lab; opt-in GLM-5.2 or Grok 4.7 axis (`grok-4.7-high`) | $0 subscription (+~$0.30-1/call opt-in) | `evals/DECISIONS.md` `cross-lab-review-margin` (margin≈0, count-delta real); GLM decision 2026-06-19. |
 | **Research / literature** | Independent source/model lanes for broad coverage when useful; a bounded lookup or synthesis can stay in one lane | $0 subscription | arc-agi feedback 2026-07-07: codex arm found a paper (PRISM, 2605.26998) the Claude arm missed. |
 | **Scout fan-out** (parallel audits/debug scouts) | Cross-model default, concurrency-capped ≤2 concurrent opus subagents / ≤2 concurrent model workers each, else sequential | $0 subscription | arc-agi feedback 2026-07-08: 4 concurrent opus agents × openrouter fan-out (28-way) killed 3/4 mid-run — opus session-limit + provider contention, both real ceilings. |
 | **OS-student serving** (open-weight model as trainee/actor under test) | Project-specific — measure, don't assume | GPU $/hr | Example only, not a universal verdict: arc-agi killed mistral-small-3.2-24B as an OS-tier base (dominated on every axis, 2026-07-11), rehabbed qwen3.6-27b via a no-think serving config, kept gemma-4-31B alive. Check your own project's standing-kills doc before reusing a verdict cross-project. Serving mechanics: `/modal` skill. |

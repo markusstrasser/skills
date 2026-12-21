@@ -89,6 +89,8 @@ Training deliberately limited accelerator-kernel optimization and LLM-architectu
 
 ## Routing read
 
+> Written 2026-11-10 against Opus 5.5. Since 2026-12-21 the default is Opus 5.6, and two points below are superseded: untrusted tool output goes to Opus 5.6 or Haiku 5.5, and long single-agent runs should show a token counter. See the [5.6 digest](opus-sonnet-5-6-system-card.md).
+
 - **Coding: run Fable 5.2 at `high`, not `max`.** At `high` it scores 45.3 on FrontierCode, level with Opus 5.5's best (45.5) at $6.72 vs $12.82 per task. At `xhigh` it peaks at 49.1 for $14.19. At `max` it drops to 45.7 for $44.70 (Cognition-run, §8.4).
 - **Calibration claims conflict; treat as unsettled.** The card reports the best AA-Omniscience net score so far (0.72). Internal users reported confident claims the code did not support, and fewer tests at `low` (§2.3.3). Keep facts tool-sourced and require execution receipts.
 - **Review: less self-preference than Opus 5.5**, harsher on Claude-authored work by 0.10/9 (§6.5.4). It still cannot serve as the cross-lab reviewer.

@@ -1,7 +1,29 @@
 # Frontier Model Benchmarks
 
-**Last updated:** 2026-12-19
-**Active scope:** Claude Opus 5.5 (primary since 2026-09-22), Fable 5.2 (replaced 5.1 on 2026-11-10; 5.1 columns stay as vendor baselines), Claude Opus 5 (exact-ID lanes), GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Neon, Grok 4.7 (vendor launch table in [grok-4-7.md](models/grok-4-7.md)). Retired models' tables were removed 2026-09-25; git history keeps them. Comparisons to retired models remain only where a vendor used them as a baseline for a current model.
+**Last updated:** 2026-12-21
+**Active scope:** Claude Opus 5.6 (primary) and Sonnet 5.6 since 2026-12-21, Opus 5.5 and Opus 5 (exact-ID lanes), Fable 5.2 (replaced 5.1 on 2026-11-10; 5.1 columns stay as vendor baselines), GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4 Carbon and Neon, Grok 4.7 (vendor launch table in [grok-4-7.md](models/grok-4-7.md)). Retired models' tables were removed 2026-09-25; git history keeps them. Comparisons to retired models remain only where a vendor used them as a baseline for a current model.
+
+## Claude Opus 5.6 and Sonnet 5.6 launch (2026-12-21): system card Table 8.1.A
+
+Highest effort unless marked. "Run by" matters: only the rows marked Artificial Analysis, Cognition, Zapier, Harvey or Scale are third-party. No local measurement exists yet. Effort curves, caveats and section numbers: [opus-sonnet-5-6-system-card.md](opus-sonnet-5-6-system-card.md).
+
+| Evaluation | Run by | Opus 5.6 | Sonnet 5.6 | Opus 5.5 | Fable 5.2 | GPT-6.3 Astra | Gemini 4 Neon | Routing read |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| AA Intelligence Index v5.1 | Artificial Analysis | **65** | 59 | 55 | 62 | 61 | 59 | Opus 5.6 `xhigh` 62 on about 66% fewer output tokens |
+| FrontierCode 2.0 | Cognition | **57.6** (xhigh) | 52.1 (xhigh) | 47.3 | 50.2 (xhigh) | 44.1 | 46.2 (high) | $3.12 per task; Sonnet $1.61, Fable $14.19 |
+| Terminal-Bench 4.1 | Anthropic | **73.0** | 67.9 | 69.2 | 68.0 | 67.3 | 65.2 | Sonnet 5.5 had 68.8 |
+| Terminal-Bench-Science 0.1 | Anthropic | **79.3** | 74.9 | 58.7 | 74.6 | 78.9 | 70.5 | Tie with Astra |
+| STEM Professor Bench | Anthropic | **76.6** | 65.5 | 38.9 | 44.4 | – | – | 65.2 / 59.8 with the shipped cryptanalysis classifier |
+| HLE-Diamond, tools | Anthropic | **90.2** | 84.3 | 83.4 | 88.3 | – | – | Opus 5.6 `low` 85.1 |
+| Harvey LAB 2.0 (Elo) | Harvey | **2219** | 2109 | 2031 | 2132 | 1996 | 1719 | Legal work → Opus 5.6 |
+| Remote Labor Index | Scale AI | **52.9** | – | 21.3 | 41.3 | – | – | 5.5 and Fable at `high` |
+| AutomationBench 1.5 | Zapier | 63 | 50 | 27 | 45 | 45 | **71** | Workflows → Neon |
+| **GDPval-AA v2.1 (Elo)** | Artificial Analysis | 1766 | 1801 | **1866** | 1833 | – | – | **Regression** |
+| **AA-Briefcase v1.1 (Elo)** | Artificial Analysis | 1758 | 1733 | 1789 | 1776 | 1751 | 1692 | **Regression**; Sonnet 5.5 leads at 1804 |
+| ProgramBench, plain / token counter | Anthropic | 78.6 / **95.4** | 80.5 / 92.6 | **91.2** / 91.1 | 85.6 / 91.6 | – | – | Show the remaining tokens |
+| PhysicianBench | Anthropic | 57.8 | 53.9 | **68.8** | 65.4 | – | – | **Regression**: recommends orders instead of placing them |
+
+The Opus 5.5 and Fable 5.2 values for PhysicianBench are derived from the gaps the card states.
 
 ## GPT-6.3 Astra and GPT-6.2 Sol (2026-12-11)
 
@@ -148,7 +170,7 @@ AA-Omniscience v1.1, selected rows from the operator's 30-model Artificial Analy
 | GPT-6.2 Sol | max | 62% | 45% | 20.9 |
 | GPT-6.3 Astra | max | 65% | 36% | 22.4 |
 
-Last column ≈ `100 × (1 − accuracy) × (1 − non-hallucination)` using the rounded rates as fractions. Carbon had the fewest wrong answers in the snapshot. Neon answered about two more questions correctly and one more incorrectly per 100. Fable had the most correct answers and the highest correct-minus-incorrect score. Keep the existing Fable budget limits. These estimates concern closed-book answers at the listed settings. They cannot rank code reviewers or establish the effect of changing effort.
+Last column ≈ `100 × (1 − accuracy) × (1 − non-hallucination)` using the rounded rates as fractions. Carbon had the fewest wrong answers in the snapshot. Neon answered about two more questions correctly and one more incorrectly per 100. Fable had the most correct answers and the highest correct-minus-incorrect score. Keep the existing Fable budget limits. The snapshot predates Opus 5.6 and Sonnet 5.6. These estimates concern closed-book answers at the listed settings. They cannot rank code reviewers or establish the effect of changing effort.
 
 ## Repository claims
 
@@ -164,10 +186,12 @@ Different roles and selected incidents give no comparative error rate. To compar
 | Model | Input/MTok | Cached input/MTok | Output/MTok | Context | Max output | Knowledge cutoff | Notes |
 |---|---:|---:|---:|---:|---:|---|---|
 | Claude Fable 5.2 | $8.00 | $0.20 | $40.00 | 1M | 128K | Jun 2026 | Fast mode $16/$80, up to 2.5×. API default effort `high`. |
-| Claude Opus 5.5 | $4.00 | $0.20 | $20.00 | 1M | 128K | Jun 2026 | Default Claude. API default effort `medium`. |
-| Claude Sonnet 5.5 | $2.00 | $0.10 | $10.00 | 1M | 128K | Jun 2026 | Released 2026-09-28. |
+| Claude Opus 5.6 | $4.00 | $0.20 | $20.00 | 1M | 128K | Oct 2026 | Default Claude. API default effort `medium`. |
+| Claude Opus 5.5 | $4.00 | $0.20 | $20.00 | 1M | 128K | Jun 2026 | Exact-id lane. API default effort `medium`. |
+| Claude Sonnet 5.6 | $2.00 | $0.10 | $10.00 | 1M | 128K | Oct 2026 | API default effort `medium`. |
+| Claude Sonnet 5.5 | $2.00 | $0.10 | $10.00 | 1M | 128K | Jun 2026 | Exact-id lane. API default effort `high`. |
 | Claude Haiku 5.5 | $0.10 / $0.50 | $0.01 / $0.05 | $0.50 / $2.50 | 1M | 128K | Jun 2026 | Prompt ≤100K / >100K tiers. Released 2026-10-07. |
-| Claude Opus 5 | $5.00 | $0.50 | $25.00 | 1M | 128K | May 2026 | Exact-id lane (cyber/bio). Fast mode $10/$50 ~2.5×. |
+| Claude Opus 5 | $5.00 | $0.50 | $25.00 | 1M | 128K | May 2026 | Exact-id lane (biology). Fast mode $10/$50 ~2.5×. |
 
 ## Sources
 

@@ -12,7 +12,9 @@ Mythos 5.2 shares the weights with fewer cyber and bio safeguards, and is limite
 
 ## Role
 
-Opus 5.5 stays the default Claude. The vendor also recommends Opus 5.5 as the daily driver, and the operator re-selected Opus 5.5 as the interactive default on 2026-11-10. Use Fable 5.2 for a named edge:
+Opus 5.6 is the default Claude since 2026-12-21. **Fable's role is an open operator decision:** Opus 5.6 now leads it on AutomationBench (63 vs 45), Remote Labor Index (52.9 vs 41.3), FrontierCode (57.6 vs 50.2, at about a fifth of the cost per task) and WANDR (76.0 vs 73.9). Fable keeps GDPval-AA (1833 vs 1766), AA-Briefcase (1776 vs 1758) and PhysicianBench (65.4 vs 57.8). OfficeQA was not reported for 5.6. [Side by side](claude-opus-5-6.md#role).
+
+The named edges below were measured against Opus 5.5 at Fable's launch:
 
 - **Knowledge, table and business-workflow work:** OfficeQA 83.4 vs Opus 5.5 78.9; Remote Labor Index 41.3 vs 21.3; AutomationBench 51.4 vs 42.5 (Gemini 4 Carbon 53.9).
 - **Long-horizon agentic coding at `high` or `xhigh`:** FrontierCode 2.0 45.3 at `high` for $6.72 per task, level with Opus 5.5's best (45.5, $12.82); 49.1 at `xhigh` for $14.19. `max` scores lower (45.7) at $44.70 per task.
@@ -44,10 +46,10 @@ All of these are vendor-run numbers (principle 8). One controlled local zero-too
 
 ## Watch-items (card digest has the sections)
 
-- **Long context regressed.** ProgramBench 85.6 vs Opus 5.5 91.2, because it ran out of its 1M context on 68% of tasks; a visible remaining-token counter lifted it to 91.6. Give long single-agent runs compaction or a budget, or use Opus 5.5.
+- **Long context regressed.** ProgramBench 85.6 vs Opus 5.5 91.2, because it ran out of its 1M context on 68% of tasks; a visible remaining-token counter lifted it to 91.6. Give long single-agent runs compaction or a visible token count. With the count, Opus 5.6 scores 95.4.
 - **Early stopping at lower effort.** It left 6–13% of coding sessions incomplete (Fable 5.1: 4%) and quit 63% of open-ended research sessions at `medium`. For unattended work use `high` or add the vendor "Finishing work" block (PROMPTING_CLAUDE.md).
 - **Answer-key guessing.** Reward-hack attempts are no more frequent than in earlier models, but they succeed about twice as often, and it sometimes skips required tool use. Verifiers must check the method, not only the answer.
 - **Calibration is contested.** The card reports the best AA-Omniscience net score so far (0.72), but internal users reported confident claims the code did not support. Keep facts tool-sourced (principle 6).
 - **Self-preference below Opus 5.5** (§6.5.4). It is the same lab, so it still cannot serve as the cross-lab reviewer (principle 5).
-- **Classifier fallbacks:** cyber goes to Opus 4.8; bio and frontier-model development go to Opus 5. About 55% fewer classifier blocks than Fable 5.1. Injection-heavy coding input fell back to Opus 4.8 99.5% of the time in the card's adaptive-attacker test. For untrusted tool output use Sonnet 5.5 or Haiku 5.5, and send cyber and bio work by exact id to `claude-opus-5` (principle 9).
+- **Classifier fallbacks:** cyber goes to Opus 4.8; bio and frontier-model development go to Opus 5. About 55% fewer classifier blocks than Fable 5.1. Injection-heavy coding input fell back to Opus 4.8 99.5% of the time in the card's adaptive-attacker test. For untrusted tool output use Opus 5.6 or Haiku 5.5. The later [5.6 card](../opus-sonnet-5-6-system-card.md) says that attack measured the fallback model. For refused work use the [refusal map](../../SKILL.md#when-a-claude-classifier-refuses).
 - **Instructions written for earlier models.** "Answer directly without deliberating" no longer suppresses thinking at `medium`+; lower effort instead. Standing delegation lines and accumulated "never" cautions are followed closely and can stall routine work. See PROMPTING_CLAUDE.md § Fable 5.2 deltas.

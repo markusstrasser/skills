@@ -1,17 +1,56 @@
-# Claude Opus 5.5, Fable 5.2, Opus 5 & Sonnet/Haiku 5.5 Prompting Guide
+# Claude Prompting Guide: Opus 5.6, Sonnet 5.6, Fable 5.2, Haiku 5.5 and the exact-id lanes
 
-**Last updated:** 2026-11-10
-**Scope:** Claude Opus 5.5 (recommended default since 2026-09-22), Opus 5 (exact-ID lanes; cyber and dual-use biology), Fable 5.2 (named-edge lane, replaced 5.1 on 2026-11-10), Sonnet 5.5 and Haiku 5.5 (cost tiers). Opus 5.5 re-routes most cyber work to Opus 4.8 server-side; route cyber to Opus 5 by exact id.
+**Last updated:** 2026-12-21
+**Scope:** Opus 5.6 (default) and Sonnet 5.6 (cost tier) since 2026-12-21, Fable 5.2 (named-edge lane), Haiku 5.5 (cheapest tier), Opus 5.5 and Opus 5 (exact-id lanes). For refused requests see the [refusal map](../SKILL.md#when-a-claude-classifier-refuses).
 
 
-## Opus 5.5 vs Fable 5.2 vs Opus 5 — when to reach for which
+## When to reach for which
 
-- **Opus 5.5** (`claude-opus-5-5`, 2026-09-22): **default Claude.** Matches or beats Fable 5.1 on most rows of its system card at $4/$20. Set effort explicitly (API default `medium`) and keep research at `medium` or above. Digest: [opus-5-5-system-card.md](opus-5-5-system-card.md).
-- **Opus 5** (`claude-opus-5`): exact-ID lane since 2026-09-22; the `opus` alias now serves 5.5. Near-Fable capability at $5/$25. Long-horizon agentic coding, architecture, review, professional work, bio (Fable bio blocks route here). Prefer over Fable for daily work; re-sweep effort — `low`/`medium` often enough.
+- **Opus 5.6** (`claude-opus-5-6`): default Claude, $4/$20. [Role and watch-items](models/claude-opus-5-6.md).
+- **Opus 5.5** (`claude-opus-5-5`): exact-id lane for cryptography, number theory and LLM-pretraining work that 5.6 refuses. [Details](models/claude-opus-5-5.md).
+- **Opus 5** (`claude-opus-5`): exact-id lane for biology that the newer classifiers stop, $5/$25.
 - **Fable 5.2** (`claude-fable-5-2`, 2026-11-09): named-edge lane at $8/$40 (see [claude-fable-5-2.md](models/claude-fable-5-2.md)); counts against the plan's Fable allowance.
-- **Sonnet 5.5 / Haiku 5.5** (`claude-sonnet-5-5`, `claude-haiku-5-5`): cost tiers; both run adaptive thinking by default, so size `max_tokens` for thinking and set effort explicitly.
+- **Sonnet 5.6 / Haiku 5.5** (`claude-sonnet-5-6`, `claude-haiku-5-5`): cost tiers; both run adaptive thinking by default, so size `max_tokens` for thinking and set effort explicitly.
+
+## Opus 5.6 prompting deltas (vs Opus 5.5)
+
+Source: [vendor guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6), read 2026-12-21. Effects are the vendor's measurements. Keep Opus 5.5 prompts and change them only where the behavior shows up. The guide says Claude Code needs none of its sample texts; they are for `llmx --lean`, API calls and our own agent briefs.
+
+- **Set effort again.** A level does not buy the same amount of thinking as on 5.5.
+- **Name the steps that need no approval.** It can stop over a small side effect or treat another agent's warning as a rule. The vendor's fix tells it that warnings from agents, notes and its own old plans are things to check, that it should finish and report minor side effects, and that a user's informed go-ahead settles the matter. The cost: it follows some system-prompt rules less and disturbs other agents' work slightly more. Enforce hard rules in a hook.
+- **Cap tool output in research.** It can read more than the task needs. "Use narrow search terms and print only the few lines you need" cut cost 10–33% on document and research tasks and slightly lowered web-research scores. Not for coding.
+- **Ask for the plan first** if you want to see it before the tool calls (about 10% more output).
+- **Ask for full detail** in legal review and other work used as the record. It writes more tersely than 5.5. The vendor's text made such work 25–35% longer.
+- **Remove old "drop the grammar" brevity rules.** They make its prose hard to read.
+- **Strict word limits:** tell it to aim for 70% of the limit.
+- **Numbers:** at `low` or `medium`, ask it to work the calculation out before giving the number.
+- **Slow commands:** it tends to run long tests and builds. A reminder after a slow command, to split and parallelize, saved about 15% of the time.
+- **Visual work stays plain unless you ask.** "Make visuals look better" helped most outputs, for 15–40% more tokens.
+- **Time estimates assume the model does the work.** Say so if people will.
+- **After a refusal,** it may call the refusal a mistake. Change the model ([map](../SKILL.md#when-a-claude-classifier-refuses)) instead of arguing.
+
+## Sonnet 5.6 prompting deltas (vs Sonnet 5.5)
+
+Source: [vendor guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6), read 2026-12-21.
+
+- **Set effort.** The default fell from `high` to `medium`. Lower levels check their own work less. `max` can use the whole output limit and return an empty answer.
+- **Thinking cannot be turned off.** `disabled` and `between_tools` return 400. For speed, use `low` plus an instruction to think minimally.
+- **Say "make the smallest change that fully does what the user asked"** when it edits or sends things nobody requested.
+- **Ask for complete reports:** changes, failures, assumptions, untested parts.
+- **Limit web research** ("only a few searches at a time; answer once each part has a good source"). This removed context overflows and cut web calls by 30% or more. For hard-to-find answers raise the effort instead, because it can also stop too early.
+
+## API changes in both 5.6 models
+
+- Changing `system`, `tools` or an earlier turn returns 400 by default. Put new instructions in the newest turn.
+- Structured output can stop with `schema_enforcement_failed`, and most nonstandard schema keywords return 400.
+- Thinking summaries arrive only after the reasoning, so silence is normal.
+- Compaction summaries are longer: `max_tokens` of at least 16,000, or 64,000 at `xhigh` and `max`.
+- Opus 5.6 thinking blocks work only on Opus 5.6. Sonnet 5.6 blocks work on Sonnet 5.6 and Opus 5.6.
+- Sonnet 5.6 cannot use Sonnet 5.5 as its advisor.
 
 ## Opus 5.5 prompting deltas (vs Opus 5)
+
+The Opus 5.6 guide says to keep prompts written for 5.5, so these still apply unless a line above replaces them.
 
 - **Set effort explicitly.** The API default is `medium` (Opus 5: `high`), and effort names do not map one-to-one: the vendor reports 5.5 at `medium` beating Opus 5 at `high` on coding and knowledge work. Keep research and synthesis at `medium` or above; at `low` it scores 72.5 on DRACO and 31.2 on WANDR.
 - **Lower effort before asking for brevity.** At the same level it thinks more per turn than Opus 5, and effort cuts thinking more reliably than instructions.
@@ -80,10 +119,10 @@ Source: [Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-w
 ## API Defaults And Constraints
 
 ```python
-# Opus 5 (primary default)
+# Opus 5.6 (default). Stream: 128K is the vendor's setting for agentic coding.
 client.messages.create(
-    model="claude-opus-5",
-    max_tokens=64000,
+    model="claude-opus-5-6",
+    max_tokens=128000,
     thinking={"type": "adaptive", "display": "summarized"},
     output_config={"effort": "xhigh"},
     messages=[...],
@@ -91,7 +130,7 @@ client.messages.create(
 ```
 
 - `thinking: {"type": "adaptive"}` is the supported thinking mode. Do not use manual `budget_tokens`.
-- Effort defaults to `high`. Use `xhigh` for coding, agentic review, and difficult long-running work. Use `max` sparingly.
+- Effort defaults to `medium` on Opus 5.5, Opus 5.6, Sonnet 5.6 and Haiku 5.5, and to `high` on Fable 5.2, Sonnet 5.5 and Opus 5. Set it explicitly. Use `xhigh` for coding, agentic review, and difficult long-running work. Use `max` sparingly.
 - Assistant-message prefill is not supported.
 - The minimum cacheable prompt is 1,024 tokens.
 - Mid-conversation `role: "system"` messages are supported immediately after a user turn in `messages`; use them for permission, budget, or environment updates without rebuilding history.
@@ -176,4 +215,4 @@ For convergent "is there a problem?" prompts, include a null path. This avoids f
 
 ## Sources
 
-- `references/opus-5-5-system-card.md`, `references/opus-5-system-card.md`
+- [Opus 5.6 and Sonnet 5.6 digest](opus-sonnet-5-6-system-card.md), [Opus 5.5 digest](opus-5-5-system-card.md), [Opus 5 digest](opus-5-system-card.md)

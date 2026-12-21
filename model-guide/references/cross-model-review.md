@@ -7,7 +7,7 @@
 Use independent parallel reviews, then synthesize yourself:
 
 ```text
-Opus 5.5 (max for architecture): architectural/professional judgment and implementation critique.
+Opus 5.6 (max for architecture): architectural/professional judgment and implementation critique.
 GPT-6.3 Astra: terminal/tool/process critique and structured failure search (hard).
 GPT-6.2 Sol: mechanical and bulk work at low effort.
 GPT-6.3 Astra at high or higher effort: quantitative analysis and consequential decisions.
@@ -22,6 +22,6 @@ That verdict, calibrated: the cross-lab-vs-same-lab MARGIN is **≈0** — a sec
 
 ## Validation Checklists
 
-Post-output verification lists — All Outputs + per-model (Opus 5.5, Fable 5.2, Sonnet 5.5, GPT-6.3 Astra,
+Post-output verification lists — All Outputs + per-model (Opus 5.6, Fable 5.2, Sonnet 5.6, GPT-6.3 Astra,
 GLM-5.2, Grok 4.7): [references/validation-checklists.md](validation-checklists.md).
 Consult after receiving output from a routed model, not at routing time.

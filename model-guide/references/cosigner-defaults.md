@@ -4,7 +4,7 @@
 
 ## llmx Cosigner / Dispatch Defaults (judgment — transport in mirror)
 
-- **Architecture critique.** `deep_review` uses `gemini-4-neon` at `high` alongside the GPT axes. Opus 5.5 `max` covers the Claude axis. [Gemini measurements](models/gemini.md) cover the short-packet comparison. Verify findings independently.
+- **Architecture critique.** `deep_review` uses `gemini-4-neon` at `high` alongside the GPT axes. Opus 5.6 `max` covers the Claude axis (since 2026-12-21). If a classifier stops it, use the [refusal map](../SKILL.md#when-a-claude-classifier-refuses). [Gemini measurements](models/gemini.md) cover the short-packet comparison. Verify findings independently.
 - **Cheap classification / mechanical audits:** `gpt-6.2-sol` at `low` on the Codex subscription. The mechanical repo scout uses `gpt-6.3-astra` at `low`.
 - **GPT-6.3 Astra default effort:** use `high` (or `xhigh`/`max`) for complex/unattended coding, formal checks, and consequential audits; `medium` only for routine bounded edits/reviews; `low` for quick chat and scouts (never pre-ration on the `$0` Codex subscription). Preserve explicit overrides. `none`/`minimal` map to `low`. Suite supports `max`; on metered API reasoning bills as output.
 

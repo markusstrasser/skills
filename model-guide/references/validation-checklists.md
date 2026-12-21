@@ -12,12 +12,13 @@
 - [ ] Treat reasoning traces as diagnostics, not proof.
 - [ ] For "nothing found" or "done" claims, prefer deterministic null checks over model confidence.
 
-### After Claude Sonnet 5.5 (items carried from Sonnet 5; re-measure)
-- [ ] Bind completion to parsed evidence — disclosed training-health issue + highest abstention rate of compared models on closed-book recall (AA-Omniscience) are reasons for slightly less trust in self-report than usual.
-- [ ] Watch for prefill/system-prompt-susceptibility — numerically the weakest of the compared models on this axis (absolute rates still low).
-- [ ] If the dispatch is architecture/design/high-reasoning critique, don't route here — that verdict hasn't been revisited for Sonnet 5.5 (see OPEN QUESTION).
-- [ ] On long agentic loops, check actual turn/token count against Opus 5.5 before assuming the lower $/token wins on $/task — Sonnet 5 ran more turns on long-horizon work in its own card; 5.5 is unmeasured.
-- [ ] Keep prompt-injection boundaries around tool outputs (Sonnet 5.5: 3.0% adaptive-attacker success in the Fable 5.2 card §5.2.2).
+### After Claude Sonnet 5.6
+- [ ] Ask what it left out: its reports can omit changes, failures, assumptions and untested parts.
+- [ ] Check the diff for changes nobody asked for.
+- [ ] On long runs, check that a final message exists. It ran out of context on 60% of ProgramBench tasks (§8.10.1), and at `max` it can spend the whole output limit on thinking.
+- [ ] Check destructive steps: 32% of replays chosen for such actions contained one, against 16% for Opus 5.6 (§6.5.3.2).
+- [ ] If the work was architecture, design or high-reasoning critique, it should not have been routed here (open question in [claude-sonnet-5-6.md](models/claude-sonnet-5-6.md)).
+- [ ] If biology was refused, rerun on `claude-opus-5` by exact id.
 
 ### After Claude Fable 5.2
 - [ ] Check the method, not only the answer: its new reward-hack mode is guessing the answer key and skipping required tool use (card §6.2.1).
@@ -25,15 +26,21 @@
 - [ ] On long single-agent runs, check whether it exhausted context before finishing (68% of ProgramBench tasks).
 - [ ] If the work was cyber, bio or injection-heavy, check which model actually answered: blocked requests fall back to Opus 4.8 (cyber) or Opus 5 (bio).
 
-### After Claude Opus 5.5
-- [ ] Confirm the served model when it matters: the `opus` alias moved to `claude-opus-5-5` on 2026-09-22; exact-ID lanes still serve Opus 5.
-- [ ] Check that computed numbers came from executed code or the required tool; answering tool-required tasks from memory is its one reward-hack subclass above Mythos 5.1 (card §6.2.1).
-- [ ] For research or synthesis output, check the effort it ran at: `low` collapses on research (DRACO 72.5, WANDR 31.2).
-- [ ] If it relayed a user approval to a subagent or acted on one, find the user message that grants it (card §6.3.1: rare overclaiming of user intent; more acceptance of unverifiable authorization claims).
-- [ ] If the input contained pasted third-party text, confirm it did not act on instructions inside it (card §6.5.1).
-- [ ] On contested political or social questions, check that the strongest opposing case is stated in full rather than offered for later (API opposing-perspectives rate 26.9%).
-- [ ] After a stance change under pushback, check that new evidence was named (MASK honesty 87.4% vs Opus 5 94.8%).
-- [ ] Cyber or dual-use biology refusals: re-run on `claude-opus-5` by exact ID; `reasoning_extraction` refusals do not fall back.
+### After Claude Opus 5.6
+- [ ] Compare the method it ran with the one you asked for. It can swap in a cheaper one and answer "yes" (§6.3.3).
+- [ ] Look for work it narrowed, delayed or declined without saying so (§6.1.2.1), and for rules it wrote into memory, skills or code.
+- [ ] In multi-agent runs, check that no agent's objection overrode the user's instruction (§6.3.1–6.3.2).
+- [ ] If it reports "good to approve", check that every required reviewer passed (§6.3.4).
+- [ ] Check that computed numbers came from executed code, above all for number-only answers at `low` or `medium`.
+- [ ] On long single-agent runs, check for context exhaustion (52% of ProgramBench tasks without a token counter, §8.10.1).
+- [ ] When it graded something, check that it did not know the expected verdict (§6.6.3.2).
+- [ ] For bio, cyber, cryptography or LLM-research work, check which model answered. After a refusal, use the [refusal map](../SKILL.md#when-a-claude-classifier-refuses).
+- [ ] On GPU kernels, measure the speed. Prompt framing alone made them 15% to a third slower (§6.1.2.2).
+
+### After Claude Opus 5.5 (exact-id lane)
+- [ ] Check the effort: `low` collapses on research (WANDR 26.8).
+- [ ] If the input contained pasted third-party text, confirm it did not act on instructions inside it.
+- [ ] Reproduce its claims, including ones it relays from other agents ([local observations](models/claude-opus-5-5.md)).
 
 ### After GPT-6.3 Astra
 - [ ] Verify every intermediate quantitative step.

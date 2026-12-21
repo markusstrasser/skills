@@ -5,6 +5,7 @@
 ## Source Notes
 
 Primary sources consulted for this update:
+- Anthropic Opus 5.6 and Sonnet 5.6 (read 2026-12-21): [announcement](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6), [system card](https://www.anthropic.com/document/claude-opus-5-6-sonnet-5-6-system-card) (276-page PDF, sha256 `50da45ba20630f31cea1fb4860826e09deb7573fe7503f0b6537f0a16b38ec49`), [Opus migration](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide), [Sonnet changes](https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6), [effort](https://platform.claude.com/docs/en/build-with-claude/effort), [refusal categories](https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/categories), [Claude Code fallback table](https://code.claude.com/docs/en/model-config#automatic-model-fallback)
 - Anthropic: `https://www.anthropic.com/news/claude-opus-5`
 - Anthropic Opus 5.5 (read 2026-09-22): `https://www.anthropic.com/claude-opus-5-5`; system card `https://anthropic.com/claude-opus-5-5-system-card` (230-page PDF)
 - GPT-6.3 Astra (2026-12-11). [Model](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [pricing](https://developers.openai.com/api/docs/pricing), [migration](https://developers.openai.com/api/docs/guides/latest-model), [independent effort comparison](https://artificialanalysis.ai/providers/openai/).

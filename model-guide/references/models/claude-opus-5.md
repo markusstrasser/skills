@@ -4,7 +4,7 @@
 
 ## Claude Opus 5 - exact-ID lane (primary Claude 2026-07-24 to 2026-09-22)
 
-**Use for:** lanes pinned to `claude-opus-5`, cyber and dual-use biology work that Opus 5.5's classifiers block, and as the comparison baseline. Opus 5.5 replaced it as the recommended default on 2026-09-22, and the `opus` alias no longer reaches it. Transport readiness and workload quality are separate checks.
+**Use for:** biology and genetics that the Opus 5.5, Opus 5.6 or Sonnet 5.6 classifier stops (Agent tool: `opus-5-exact`), lanes pinned to `claude-opus-5`, and as the comparison baseline. It is not a way around cyber refusals: it has a cyber classifier too. Opus 5.5 replaced it as the default on 2026-09-22, and the `opus` alias no longer reaches it. Transport readiness and workload quality are separate checks.
 
 **Operational specs:** `claude-opus-5`, 1M context (default = max), 128K max output (300k batch beta), **$5/M input and $25/M output** (same as 4.8). Fast mode ~2.5× speed at 2× price ($10/$50). Adaptive thinking on by default; effort default `high` on API/Code. Knowledge cutoff **May 2026** (training). **Subscription-routable** (`lite_allowed_models`). Cyber-classifier refusals can auto-fallback to `claude-opus-4-8`; bio refusals on Fable now route here.
 
