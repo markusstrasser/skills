@@ -18,7 +18,7 @@ One CLI (`gws`) for all Workspace APIs with structured JSON output designed for 
 
 ```bash
 # First time only
-npm install -g @googleworkspace/cli
+bun add -g @googleworkspace/cli
 gws auth setup   # creates Cloud project, enables APIs
 gws auth login   # OAuth flow
 
