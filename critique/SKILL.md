@@ -15,7 +15,7 @@ Review plans and designs, verify model findings against code, or close an implem
 | Request or current artifact | Route | Read when selected |
 |---|---|---|
 | Diff, PR, or “review this diff” | `/diff-review` only | The diff-review skill; do not also critique the same diff |
-| A new execution route before its first paid or irreversible launch | One repo-access reviewer traces the route's code; not `model`, whose critics cannot see code | `~/.claude/rules/plan-review-gate.md` (“Also trigger”) |
+| A new execution route before its first paid or irreversible launch | One repo-access reviewer traces the route's code; not `model`, whose critics cannot see code | `~/.claude/CLAUDE.md` (“Cross-model review only when local checks cannot decide”) |
 | Explicit `model`, or a plan, design or stage/dataset retirement with no later state | `model` | [Adversarial review](lenses/adversarial-review.md) |
 | Explicit `audit-plan`, or audit backlog (≥15 open items) plus remediation plan | `audit-plan` | [Repo audit plan review](lenses/repo-audit-plan-review.md) |
 | Explicit `verify`, or findings/audit output with no plan | `verify` | [Verification](lenses/verification.md) |

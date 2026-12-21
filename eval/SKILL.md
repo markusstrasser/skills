@@ -1,6 +1,6 @@
 ---
 name: eval
-description: "Use when: /eval, new benchmark/grader/judge, model bakeoff, auditing eval design. Pre-reg decision rule + power preflight. Modes: design, review. NOT spot-checks (/verify-before) or code diffs (/diff-review)."
+description: "Use when: /eval, new benchmark/grader/judge, model bakeoff, auditing eval design. Pre-reg decision rule + power preflight. Modes: design, review. NOT spot-checks or code diffs (/diff-review)."
 user-invocable: true
 argument-hint: "[design|review] [question or eval path]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
@@ -28,9 +28,8 @@ Route by cadence + coupling — do **not** funnel everything into `~/Projects/ev
 | **Decision-grade cross-repo bakeoff** | `~/Projects/evals` (`just new-eval <slug>`) | `DECISIONS.md` row + prod change |
 | **intel** strategy/rule/thesis backtest | `~/Projects/intel-harness/` (`bin/eval_proposed_rule.py`) | `benchmark_validity()` gate |
 | **genomics** variant/scoring/latency | `benchmarks/` + `benchmark_catalog.py` + GIAB | QA-gate AUPRC/AUROC thresholds |
-| **phenome** search/RAG/epistemic | `eval/` + `tests/evals/epistemics/*.yaml` | pass/fail suite |
 
-**No symlinks or code copies.** `evalcore` (pure-stdlib) lives at `~/Projects/evals/evalcore` (`run.run_eval`, `judge.dispatch`/`assert_blind`/`lint_*`/`cyclic_assignment`, `leakguard.assert_no_gold_leak`, `stats.*`). Re-promote to `substrate/packages/` only if a second consumer repo needs it.
+**No symlinks or code copies.** `evalcore` (pure-stdlib) lives at `~/Projects/evals/evalcore` (`run.run_eval`, `judge.dispatch`/`assert_blind`/`lint_*`/`cyclic_assignment`, `leakguard.assert_no_gold_leak`, `stats.*`). Make it a shared package only if a second consumer repo needs it.
 
 ## Quick-Start Commands
 

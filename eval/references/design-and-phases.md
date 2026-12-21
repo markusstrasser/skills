@@ -58,7 +58,6 @@ repos or is about generic agent infra. Domain and strategy benchmarks stay home:
 |---|---|---|
 | **intel** | `~/Projects/intel-harness/` (backtest substrate; `bin/eval_proposed_rule.py`, walk-forward) | strategy/rule/thesis validation — has its own ruler-validity gate (`benchmark_validity()`). **NOT** evals/. |
 | **genomics** | `benchmarks/` + `benchmark_catalog.py` + GIAB baseline + QA-gate AUPRC/AUROC thresholds | variant-calling accuracy, scoring-tool gates, latency |
-| **phenome** | `eval/` (researcher-eval) + `tests/evals/epistemics/*.yaml` + `hook_mutation.py` | search/RAG quality, epistemic behavioral/calibration cases |
 | **any** | `~/Projects/evals` via `just new-eval` | "which extraction model / search engine / retrieval backend" — cross-repo, settle-once |
 
 So: `evals/extraction_bakeoff` benchmarks intel's *and* phenome's extract prompts from inside
@@ -121,7 +120,7 @@ neighborhoods) is scale-independent and transfers. Skipping it is how you repeat
 solved two years ago (see the verbosity egg in [anti-pattern-evidence.md](anti-pattern-evidence.md)).
 
 **For a structured fitness verdict on a candidate external benchmark, dispatch the `benchmark-rater`
-agent** (global; preloads this skill + `model-guide`). It grounds the rate-vs-method call in real
+agent** (defined in `~/Projects/evals/.claude/agents/`, so start the session there; preloads this skill + `model-guide`). It grounds the rate-vs-method call in real
 sources (the paper, the scoring code, training-set membership) and returns **USE-AS-IS /
 ADAPT-DESIGN-ONLY / REJECT** plus a **contamination–durability** sub-verdict (DURABLE / ROTS / NEVER
 — does it rot as a standing instrument re-run per model release?). Use it before adopting a

@@ -98,7 +98,7 @@ Different register. Em-dashes are fine. Lists are fine. Banned vocab still appli
 
 **Load `references/long-form.md` when writing or reviewing essay-register prose.** It covers form & mechanics (TL;DR opener, inline footnote integers, `ie.`/`eg.` style, Unicode `…`, `From [source]:` block-quote intros), rhetorical moves (strong-negation punchlines, `right?` tags, self-quoting as anti-example, geographic+temporal anchoring, specific dollar/salary figures, confessional sections), closing conventions (essays end on a punchline, never a summary), and an explicit negative-space list of patterns to avoid.
 
-Deeper guide with multi-sample analysis and humor patterns: `~/Projects/personal/life/research/phenome-derived/writing-style-guide.md` (435 lines). The `long-form.md` reference is the focused subset; personal is the corpus.
+Deeper guide with multi-sample analysis and humor patterns: `~/Projects/personal/life/research/derived/writing-style-guide.md` (435 lines). The `long-form.md` reference is the focused subset; personal is the corpus.
 
 ## Multilingual
 
@@ -116,14 +116,14 @@ Never: `Absolutely!`, `Perfect!`, `100%!`.
 
 ## Self-check
 
-A prose-lint hook (`~/Projects/skills/hooks/posttool-writing-style-lint.sh`) fires on Write/Edit in `outbox/`, `drafts/`, `correspondence/`, `messages/`, `email/`, `outreach/` and warns on violations. Wired into phenome and publishing. Read its stderr output before declaring a draft done.
+A prose-lint hook (`~/Projects/skills/hooks/posttool-writing-style-lint.sh`) fires on Write/Edit in `outbox/`, `drafts/`, `correspondence/`, `messages/`, `email/`, `outreach/` and warns on violations. Its warnings arrive as added context after the edit; read them before declaring a draft done.
 
 For non-correspondence prose (essays, blog posts, long-form), the lint hook does not fire. After drafting, run `/de-slop` on the output — it covers the broader slop taxonomy (vocabulary tells, structural padding, false authority, dash overuse, agreement-first hedging) that this skill's voice rules do not. The two skills share a banned-vocabulary core; de-slop is the wider net.
 
-To self-check ad-hoc, pipe the draft through:
+To self-check ad-hoc, pass the path the way the hook receives it (the file must exist, under one of the folders above):
 
 ```bash
-DRAFT_PATH=outbox/draft.md ~/Projects/skills/hooks/posttool-writing-style-lint.sh < /dev/null
+echo '{"tool_input":{"file_path":"outbox/draft.md"}}' | ~/Projects/skills/hooks/posttool-writing-style-lint.sh
 ```
 
 (or just save the file under a watched path and let the PostToolUse hook fire).

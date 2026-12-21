@@ -34,7 +34,7 @@ Profile-based dispatch with a context manifest: `~/Projects/skills/scripts/llm-d
 ### Probe (before subscription dispatch or critique batches)
 
 ```bash
-llmx chat --dry-run --subscription -m MODEL -e max
+llmx probe --model MODEL   # one small live call; `chat --dry-run` only prints the plan and cannot see a dead plan
 ```
 
 Critique harness (hard gate before parallel axes):
@@ -89,7 +89,7 @@ llmx chat --subscription -m claude-opus-5-6 -e low \
 ## Before You Call — checklist
 
 1. **Read mirror** — `~/.claude/cache/llmx-routing.json` (regenerate with `llmx info --write-mirror`)
-2. **Probe** — `--dry-run --subscription` or `model-review.py --preflight` before critique batches
+2. **Probe** — `llmx probe --model MODEL` or `model-review.py --preflight` before critique batches
 3. **Prompt is POSITIONAL; `-p` is PROVIDER** in `llmx chat` (`llmx vision` inverts this)
 4. **`-o FILE`** — never `> file`; background mode requires `-o`
 5. **`--timeout` explicit** when the caller owns a tighter budget; `llmx` now defaults agent mode to

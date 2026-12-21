@@ -61,7 +61,7 @@ Before dispatching lanes:
 - **llmx billing smoke** (hard gate before background critics):
 
 ```bash
-llmx chat --dry-run --subscription -m claude-opus-5-6 -e low \
+llmx chat --subscription -m claude-opus-5-6 -e low \
   -o /tmp/llmx-claude-smoke.md "Reply exactly OK."
 # exit 6 = billing dead — do not dispatch 8 lanes + 2 critics
 ```

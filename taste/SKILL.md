@@ -1,6 +1,6 @@
 ---
 name: taste
-description: "Use when choosing a visual direction for an app, UI, page, 3D scene, animation, diagram, poster, or artwork, or matching menswear to Markus's taste. Uses saved media and, for clothing, the personal shopping profile and votes. NOT data-form choice (/figure) or interaction design (/interface-thinking)."
+description: "Use when choosing a visual direction for an app, UI, page, 3D scene, animation, diagram, poster, or artwork, or matching menswear to Markus's taste. Uses saved media and, for clothing, the personal shopping profile and votes. NOT data-form choice (/figure) or interaction design."
 user-invocable: true
 argument-hint: "[design brief]"
 allowed-tools: [Bash, Read]

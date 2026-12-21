@@ -1,7 +1,7 @@
 # Craft moves, with exemplars
 
 The practitioners' moves behind the SKILL.md principles. Each has a named exemplar to study and
-the case where it fails. Quotes and full sourcing: `agent-infra/research/2026-09-25-information-display-*.md`.
+the case where it fails. Quotes and full sourcing: `/Volumes/2TBPNY/archive/agent-infra-2026-12-15/research/2026-09-25-information-display-craft.md`.
 
 | Move | Exemplar to study | Fails when |
 |---|---|---|

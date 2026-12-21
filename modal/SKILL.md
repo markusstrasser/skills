@@ -1,6 +1,6 @@
 ---
 name: modal
-description: "Use when: Modal launch/deploy/run/debug, `from modal import`, pre-launch checklist, failure triage, Volumes, GPU/resource sizing, spend, CLI/SDK parity. NOT generic cloud (/bash only)."
+description: "Use when: Modal launch/deploy/run/debug, `from modal import`, pre-launch checklist, failure triage, Volumes, GPU/resource sizing, spend, CLI/SDK parity. NOT other cloud providers."
 ---
 
 # Modal jobs

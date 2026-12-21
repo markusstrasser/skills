@@ -1,7 +1,7 @@
 # Forms and tools
 
 Lookup tables for step 3 of `/figure`. The principles in SKILL.md decide; these tables only
-shorten the search. Sources are in `agent-infra/research/2026-09-25-information-display-craft.md`.
+shorten the search. Sources are in `/Volumes/2TBPNY/archive/agent-infra-2026-12-15/research/2026-09-25-information-display-craft.md`.
 
 ## Sentence, table or chart
 

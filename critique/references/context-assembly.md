@@ -37,7 +37,7 @@ The review target (plan, design doc, code) plus enough surrounding context for m
 For whole-repo or multi-file architectural reviews, you need a compressed representation of the codebase.
 
 **Options (check in order):**
-1. **`.claude/rules/codebase-map.md`** -- already auto-loaded in your context if it exists. File map with descriptions + import edges. Available in: meta, intel, genomics, research-mcp, selve. If present, you already have it -- just include it in the context file.
+1. **`.claude/rules/codebase-map.md`** -- already auto-loaded in your context if it exists. File map with descriptions + import edges. If present, you already have it -- just include it in the context file.
 2. **`repo-summary.py --compact`** -- generate on-demand if no codebase-map exists. Good for "what does this repo do" reviews.
 3. **`repo-outline.py outline`** -- function/class signatures. Good for API surface or coupling reviews.
 4. **`.context/` views** -- if the project has them (`make -C .context all 2>/dev/null`).

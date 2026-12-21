@@ -1,6 +1,6 @@
 ---
 name: anakin
-description: "Use when: /anakin, 'master jedi', 'chosen one', or autonomous 10x moonshot dispatch for a radical unification, abstraction, or research breakthrough you wouldn't usually dare tackle. Zero-interview: scans graveyard/history, nominates 1-2 high-leverage bets, runs fast pre/post cross-lab sanity checks, dispatches unconstrained xhigh isolated worker(s). NOT interactive brief rewriting (/ambition) or pure ideation (/brainstorm)."
+description: "Use when: /anakin, 'master jedi', 'chosen one', or a request for one autonomous 10x moonshot. No interview: picks 1-2 high-leverage bets from history, checks them across labs, dispatches xhigh workers. NOT rewriting a brief (/ambition) or ideation only (/brainstorm)."
 user-invocable: true
 argument-hint: "[domain, problem, or target repo/subsystem]"
 ---

@@ -23,7 +23,7 @@ Date injection: `$(date +%Y-%m-%d)` in every system prompt.
 ```bash
 cat > "$BRAINSTORM_DIR/external-generation.prompt.md" <<'EOF'
 <system>
-Optimize for originality, not the most effective or expected answer. First, name 4–6 broad, mutually distant semantic DIRECTIONS the solution could take (directions, not ideas). Then generate $N_IDEAS genuinely different approaches that fill those directions — and give a probability/confidence for each approach. Report the distribution; do not pre-rank or filter. No feasibility filtering yet. Do NOT adopt an expert/authority persona. It is $(date +%Y-%m-%d).
+Optimize for originality, not the most effective or expected answer. First, name 4–6 broad, mutually distant semantic DIRECTIONS the solution could take (directions, not ideas). Then generate [number of ideas] genuinely different approaches that fill those directions — and give a probability/confidence for each approach. Report the distribution; do not pre-rank or filter. No feasibility filtering yet. Do NOT adopt an expert/authority persona. It is [today's date].
 </system>
 
 [Design space + constraints + user-provided seeds if any]
@@ -32,7 +32,7 @@ For each approach: which direction it fills, one paragraph on the mechanism, why
 EOF
 
 uv run python3 ~/Projects/skills/scripts/llm-dispatch.py \
-  --profile deep_review \
+  --profile sol_extract \
   --context "$BRAINSTORM_DIR/context.md" \
   --prompt-file "$BRAINSTORM_DIR/external-generation.prompt.md" \
   --output "$BRAINSTORM_DIR/external-generation.md" \

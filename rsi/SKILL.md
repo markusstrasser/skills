@@ -1,6 +1,6 @@
 ---
 name: rsi
-description: "Use when: /rsi (active anti-local-optimum & self-building harness: break flatlines/plateaus, build boundary truth-plane checks, run $0 paired interventions, convert catches into class-level checks) OR /rsi close ('ok session end', session closeout, no-iatrogenic-harm infra/tool/goal review, doc+checkpoint sync across Claude Code, Codex, and agy). NOT deep multi-session retro (/observe retro)."
+description: "Use when: /rsi (active anti-local-optimum & self-building harness: break flatlines/plateaus, build boundary truth-plane checks, run $0 paired interventions, convert catches into class-level checks) OR /rsi close ('ok session end', session closeout, no-iatrogenic-harm infra/tool/goal review, doc+checkpoint sync across Claude Code, Codex, and agy). NOT a review across sessions (/observe health)."
 user-invocable: true
 argument-hint: "[diagnose|harden|close]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]

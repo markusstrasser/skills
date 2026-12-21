@@ -8,7 +8,7 @@ Opt-in mid-run cross-lab audit for multi-hour or overnight autonomous runs. **Ne
 /critique --cadence <min> --effort high --post-if-blocking [target]
 ```
 
-- **`--cadence <min>`**: Recurrence interval in minutes (typical: `30`, `40`, or `60`), armed with the harness scheduler (`schedule` tool / `/schedule`, `ExactTiming: false`).
+- **`--cadence <min>`**: Recurrence interval in minutes (typical: `30`, `40`, or `60`), armed with a local scheduler: `/loop <min>m` in Claude Code, or the `schedule` tool (`ExactTiming: false`) in a harness that has one. Not Claude Code's `/schedule`, which creates a cloud task that cannot see this checkout and runs at most hourly.
 - **`--effort high`** *(default for routine mid-run critiques — never `max`)*: Keeps turnaround fast (~2–5 min) so critiques catch course drift without starving the main run. Reserve `max` for high-irreversibility design gates, not periodic sweeps.
 - **`--post-if-blocking`**: Silent no-op when the run is healthy; notify the active worker/session **only** when a concrete blocker, wasted spend, stuck local basin, or clear parallelization/sequencing win is found.
 

@@ -27,7 +27,7 @@ You are an adversarial editor. Your job: find prose that regresses toward statis
   - Load [references/ste-rules.md](references/ste-rules.md) (ASD-STE100 Issue 9, 53 numbered rules in 9 sections: 20-word cap on instructions / 25 on description, one instruction per sentence, condition before command, one word one meaning, simple tenses, active voice) and [references/ste-checklist.md](references/ste-checklist.md).
   - Pre-screen with `scripts/ste_lint.py` (regex only — locates, never certifies).
   - **Hard invariant: cite rule numbers ONLY from `ste-rules.md`.** Never recall STE numbers from memory.
-  - **Do NOT apply STE to:** research memos, decision journals, `.claude/rules/*`, commit bodies, or argumentative prose (governed by global `canonical-answer-format.md`).
+  - **Do NOT apply STE to:** research memos, decision journals, `.claude/rules/*`, commit bodies, or argumentative prose (governed by global `answer-format.md`).
 
 ## Empirical Check (Pangram)
 

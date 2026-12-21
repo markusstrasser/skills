@@ -40,7 +40,7 @@ catches contaminated gold, broken-arm-scored-as-result, confounds, and saturatio
 2026-06-14: Composer, fed the traces blind, caught diekstra + corroborated the saturation finding).
 `~/Projects/skills/analyze/scripts/spirit_audit.sh <PREREGISTRATION.md|EXPERIMENT.md> <trace_files>…`
 fans GPT-6.3 Astra (low effort; Composer's successor since its 2026-10-07 retirement) over the
-artifacts; or `/critique` with a cross-lab axis (`glm`, `grok`). Lens: `analyze/lenses/spirit-audit.md`.
+artifacts. Lens: `analyze/lenses/spirit-audit.md`.
 
 Run these five checks; record the result in `EXPERIMENT.md` §5 (or a `*_RESULTS.md § Spot-check`):
 

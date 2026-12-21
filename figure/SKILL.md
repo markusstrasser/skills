@@ -101,7 +101,7 @@ Agent readers get a table or JSON.
 ## Evidence
 
 - Research behind the principles (2026-09-25; three lanes with read/skipped logs):
-  `agent-infra/research/2026-09-25-information-display-craft.md`. Anchors: Victor (*Magic Ink*,
+  `/Volumes/2TBPNY/archive/agent-infra-2026-12-15/research/2026-09-25-information-display-craft.md`. Anchors: Victor (*Magic Ink*,
   *Explorable Explanations*, *Ladder of Abstraction*); Franconeri et al. 2021 (PSPI); Stokes et
   al. 2022; Kim, Setlur & Agrawala 2021; Kong et al. 2018/2019; Correll et al. 2020; Robertson
   et al. 2008; Tversky et al. 2002; Tse 2016; Tufte; Healy; Xiong et al. 2020.

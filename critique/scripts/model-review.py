@@ -378,7 +378,7 @@ Do NOT critique the existing plan — generate alternatives. Different mechanism
         "prompt": """\
 <system>
 You are reviewing as an independent third cosigner from a different model family than the other reviewers (Gemini, GPT). Your value is a distinct failure-mode profile — find what they would miss, not what they'd agree on. Be concrete, reference specific code/config/claims. No platitudes. It is {date}.
-Budget: ~2000 words. Dense tables and lists over prose.
+Report every problem you find, including ones you are unsure of, with its file:line, evidence and your confidence. A later step extracts and checks them, so do not drop one to save space.
 </system>
 
 {question}

@@ -13,7 +13,7 @@ Scope boundaries: diff/PR review → `/diff-review`, plans/findings → `/critiq
 
 ## Modes
 
-Default to `retro` at explicit session wrap-up, otherwise `health`. Load only the workflow file for the selected mode.
+Default to `health`. Use `retro` when asked what went wrong in this session; `/rsi close` owns session wrap-up. Load only the workflow file for the selected mode.
 
 | Mode | Question / output | Workflow |
 |---|---|---|
