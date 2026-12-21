@@ -4,7 +4,6 @@ description: "Use when: downloading/staging external data (Census, IPUMS, NCES, 
 user-invocable: true
 argument-hint: "[probe|acquire|catalog] <url-or-dataset-id>"
 allowed-tools: [Read, Glob, Grep, Bash, Write, WebFetch]
-effort: medium
 ---
 
 # Data Acquisition

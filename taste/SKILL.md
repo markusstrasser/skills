@@ -4,7 +4,6 @@ description: "Use when choosing a visual direction for an app, UI, page, 3D scen
 user-invocable: true
 argument-hint: "[design brief]"
 allowed-tools: [Bash, Read]
-effort: low
 ---
 
 # Taste

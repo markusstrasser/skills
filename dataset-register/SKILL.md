@@ -4,7 +4,6 @@ description: "Use when: after /data-acquisition, formalize staged dataset in top
 user-invocable: true
 argument-hint: "<topic> <dataset-id>"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
-effort: low
 ---
 
 # Dataset Register

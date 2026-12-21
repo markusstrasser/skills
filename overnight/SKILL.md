@@ -3,7 +3,6 @@ name: overnight
 description: "Use when: /overnight, 'going to bed', 'overnight plan', or setting autonomous standing orders for a multi-hour unattended run. Writes compact standing orders into <repo>/.claude/mission-state.md (<=40 lines) covering budget cap, deferred human decisions, quota fallback, peer handoff, morning summary, anti-local-minima check, and optional periodic critique. NOT for single-shot moonshot dispatch (/anakin) or session closeout (/rsi close)."
 user-invocable: true
 argument-hint: "[budget e.g. $5 or 70u Colab] [until e.g. 12:00] [--critique-min N] [goals/handoff notes]"
-effort: medium
 ---
 
 # Overnight — Autonomous Standing Orders

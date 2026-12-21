@@ -3,7 +3,6 @@ name: model-guide
 description: "Choose model and effort: highest quality on $0 subscriptions (never ration to low/medium on hard/unattended work), cheapest passing tier on metered API, cross-lab review for consequential judgment, facts from tools. Roster (Opus 5.6, GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4, Fable 5.2, Grok 4.7, DeepSeek/LithosAI). Flags: /llmx-guide."
 user-invocable: true
 argument-hint: '[task description or model name]'
-effort: low
 ---
 
 # Model Guide

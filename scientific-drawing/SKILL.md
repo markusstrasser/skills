@@ -4,7 +4,6 @@ description: "Use when: /scientific-drawing, architecture/ERD/math diagram, plot
 user-invocable: true
 argument-hint: '[description of diagram]'
 allowed-tools: [Bash, Read, Write, Grep, Glob]
-effort: medium
 ---
 
 # Scientific Drawing

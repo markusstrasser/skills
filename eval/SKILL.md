@@ -4,7 +4,6 @@ description: "Use when: /eval, new benchmark/grader/judge, model bakeoff, auditi
 user-invocable: true
 argument-hint: "[design|review] [question or eval path]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
-effort: medium
 ---
 
 # Eval — design and scaffold benchmarks that can't fool you

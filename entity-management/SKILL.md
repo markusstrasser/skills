@@ -3,7 +3,6 @@ name: entity-management
 description: "Use when: entity dossier create/update (company, gene, person, drug, stock). intel→analysis/entities; else docs/entities. NOT literature synthesis (/research)."
 user-invocable: true
 argument-hint: [entity name - person, company, gene, drug, stock]
-effort: medium
 ---
 
 # Entity Management

@@ -4,7 +4,6 @@ description: "Use when: local paper lookup, 'has the corpus seen this DOI/PMID',
 user-invocable: true
 argument-hint: '[doi | pmid | source_id | "stats"]'
 allowed-tools: [Bash, Read]
-effort: low
 ---
 
 # corpus — canonical local paper store

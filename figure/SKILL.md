@@ -4,7 +4,6 @@ description: "Use when deciding whether and how to show data (sentence vs table 
 user-invocable: true
 argument-hint: '[claim or data to show]'
 allowed-tools: [Bash, Read, Write, Edit, Grep, Glob, Agent]
-effort: medium
 ---
 
 # Figure

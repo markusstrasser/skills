@@ -4,7 +4,6 @@ description: "Use when: YouTube/podcast transcript via yt-dlp for cite or corpus
 user-invocable: true
 argument-hint: "<youtube-url-or-id> [topic-prefix]"
 allowed-tools: [Bash, Write, Read]
-effort: low
 ---
 
 # YouTube Transcript

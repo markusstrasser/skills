@@ -3,7 +3,6 @@ name: llmx-guide
 description: "Use when: /llmx-guide, writing llmx calls, debugging llmx failures, choosing model/provider, or reading/messaging a running Codex Desktop thread. Python/Bash gotchas — flags, transports, subscription vs API."
 user-invocable: true
 argument-hint: '[model name or issue description]'
-effort: medium
 ---
 
 # llmx Quick Reference

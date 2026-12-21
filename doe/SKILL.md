@@ -4,7 +4,6 @@ description: "Use when: /doe, designing a NEW experiment/probe/prereg from hypot
 user-invocable: true
 argument-hint: "[hypothesis] [budget]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
-effort: medium
 ---
 
 # DoE — generate an experiment design that survives its own attack

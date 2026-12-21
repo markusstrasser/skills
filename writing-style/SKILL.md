@@ -3,7 +3,6 @@ name: writing-style
 description: "Use when: drafting email/text/outreach/LinkedIn/scheduling AS Markus. Registers + banned vocab. NOT research memos (/research) or AI-prose cleanup only (/de-slop)."
 user-invocable: true
 argument-hint: '[register: email | text | scheduling | pushback | long-form]'
-effort: low
 ---
 
 # Writing Style — Markus Strasser

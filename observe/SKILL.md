@@ -4,7 +4,6 @@ description: "Analyze agent sessions, broken tools, decaying hooks, codebase cor
 user-invocable: true
 argument-hint: "[health|retro|audit|lever] [target] [options...]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent]
-effort: medium
 ---
 
 # Observe

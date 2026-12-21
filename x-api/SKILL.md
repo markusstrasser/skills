@@ -4,7 +4,6 @@ description: "Use when: monitoring curated X accounts, cashtags, finance tweet p
 user-invocable: true
 argument-hint: "[probe USERNAME | pull --config FILE]"
 allowed-tools: [Read, Glob, Grep, Bash, Write]
-effort: low
 ---
 
 # X API v2 Client

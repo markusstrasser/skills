@@ -5,7 +5,6 @@ user-invocable: true
 disable-model-invocation: true
 argument-hint: "[probe|status|preregister] [target]"
 allowed-tools: [Read, Glob, Grep, Bash, Write]
-effort: medium
 ---
 
 # Verify Before

@@ -4,7 +4,6 @@ description: "Use when: parallel adversarial bug-hunt fan-out or pre-commit audi
 user-invocable: true
 argument-hint: <repo> [scope] [extra prompt]
 allowed-tools: [Read, Glob, Grep, Bash, Write]
-effort: medium
 ---
 
 # Debug scout pipeline

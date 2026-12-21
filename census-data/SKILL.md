@@ -4,7 +4,6 @@ description: "Use when: ACS/CPS/IPUMS/QWI extracts, county/state aggregates, imm
 user-invocable: true
 argument-hint: "[acs|cps|qwi|sipp|ipums] <geography-or-extract>"
 allowed-tools: [Read, Glob, Grep, Bash, Write, WebFetch]
-effort: medium
 ---
 
 # Census Data

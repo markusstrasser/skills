@@ -2,7 +2,6 @@
 name: trending-scout
 description: "Use when: vendor/agent landscape scan, 'what's new', trending repos, weekly update check. Filtered vs known memos — NOT deep topic research (/research)."
 argument-hint: '[vendor focus or topic, e.g. "anthropic", "mcp servers", "all"]'
-effort: medium
 user-invocable: true
 ---
 
