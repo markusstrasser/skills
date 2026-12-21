@@ -1860,11 +1860,43 @@ def axis_output_failed(info: object) -> bool:
     return int(info.get("exit_code", 0)) != 0 or int(info.get("size", 0)) == 0
 
 
+# Claude's safety classifiers stop a request; resending the packet to the same model fails
+# again. Opus 5.6 flags more biology than 5.5, and genomics packets hit it. Same targets as
+# Claude Code's fallback table (code.claude.com model-config, read 2026-12-21).
+CLAUDE_REFUSAL_REROUTES = {
+    "bio": "claude-opus-5",
+    "cryptanalysis": "claude-opus-5-5",
+    "frontier_llm": "claude-opus-5-5",
+}
+
+
+def claude_refusal(message: object) -> tuple[str, str] | None:
+    """(category, next step) when a Claude safety classifier stopped the call, else None."""
+    text = str(message or "")
+    # The CLI prints prose with the category; the metered API lane reports only the stop reason.
+    if "safeguards flagged" not in text and "stop_reason='refusal'" not in text:
+        return None
+    match = re.search(r"Details:\W*\[(\w+)\]", text)
+    category = match.group(1) if match else "uncategorized"
+    target = CLAUDE_REFUSAL_REROUTES.get(category)
+    if target:
+        return category, f"rerun this axis with --axes claude --model claude={target}"
+    if category == "uncategorized":
+        return category, (
+            "category not reported; for a biology packet rerun with --axes claude "
+            f"--model claude={CLAUDE_REFUSAL_REROUTES['bio']}"
+        )
+    return category, "no Claude reroute for this category; do not resend the packet unchanged"
+
+
 def dispatch_failure_reason(info: dict) -> str | None:
     """Keep explicit/helper causes distinct from a successful empty response."""
     if info.get("failure_reason"):
         return str(info["failure_reason"])
     if int(info.get("exit_code", 0)) != 0:
+        refusal = claude_refusal(info.get("stderr"))
+        if refusal:
+            return f"claude_refusal:{refusal[0]}"
         status = info.get("dispatch_status")
         if status and status not in {"ok", "parse_error"}:
             return str(status)
@@ -1908,6 +1940,9 @@ def collect_dispatch_failures(
         entry["axis"] = axis
         entry["context"] = str(context_content_path(ctx_files[axis])) if axis in ctx_files else ""
         entry["failure_reason"] = dispatch_failure_reason(entry)
+        refusal = claude_refusal(entry.get("stderr"))
+        if refusal:
+            entry["reroute"] = refusal[1]
         failures.append(entry)
     return failures
 
@@ -4686,6 +4721,13 @@ def run_review(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
             failure_path.write_text(json.dumps({"failures": failures}, indent=2) + "\n")
             result["dispatch_failures"] = str(failure_path)
             result["failed_axes"] = [failure["axis"] for failure in failures]
+            for failure in failures:
+                if failure.get("reroute"):
+                    print(
+                        f"error: {failure['axis']} axis refused ({failure['failure_reason']}); "
+                        f"{failure['reroute']}",
+                        file=sys.stderr,
+                    )
             print(
                 f"error: model-review dispatch produced unusable outputs for "
                 f"{', '.join(result['failed_axes'])}; see {failure_path}",

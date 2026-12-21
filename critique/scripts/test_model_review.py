@@ -509,6 +509,32 @@ class StructuredDispatchFailureTest(unittest.TestCase):
         self.assertNotIn("http_status",axis)
         self.assertNotIn("served_auth",axis)
 
+    def test_claude_refusal_is_a_named_failure_with_its_reroute(self):
+        # Wording from a genome-engine audit agent stopped on 2026-12-17.
+        flagged = ("API Error: Opus 5.5's safeguards flagged this session "
+                   "(https://www.anthropic.com/legal/aup). Claude Code can't respond to your last "
+                   "message with Opus 5.5.\n\nDetails: `[%s]`\n\nRequest ID: req_x")
+        for category, target in (("bio", "claude-opus-5"), ("cryptanalysis", "claude-opus-5-5"),
+                                 ("reasoning_extraction", None)):
+            with self.subTest(category=category):
+                result = self.run_axis(status="model_error", message=flagged % category,
+                                       content="partial text before the stop")
+                self.assertEqual(result["claude"]["failure_reason"], f"claude_refusal:{category}")
+                failure = model_review.collect_dispatch_failures(result, {"claude": self.context})[0]
+                if target:
+                    self.assertTrue(failure["reroute"].endswith(f"--model claude={target}"))
+                else:
+                    self.assertIn("no Claude reroute", failure["reroute"])
+                receipt = json.loads(model_review.write_execution_receipt(
+                    self.review_dir, axis_names=["claude"], dispatch_result=result,
+                    effective_policy={}).read_text())
+                self.assertEqual(receipt["overall"], "failed")
+                self.assertEqual(receipt["axes"]["claude"]["status"], f"claude_refusal:{category}")
+        api = self.run_axis(status="model_error",
+                            message="Native Claude incomplete response: stop_reason='refusal'")
+        self.assertEqual(api["claude"]["failure_reason"], "claude_refusal:uncategorized")
+        self.assertIsNone(model_review.claude_refusal("stop_reason='max_tokens'"))
+
     def test_nonempty_failed_artifact_keeps_structured_failure(self):
         result = self.run_axis(status="dependency_error",message="transport bootstrap unavailable",
                                content="partial diagnostic",retryable=False)
