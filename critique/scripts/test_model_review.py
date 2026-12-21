@@ -82,7 +82,7 @@ class ModelReviewDispatchTest(unittest.TestCase):
             elif '--auth' in args:
                 self.assertIn('--dry-run', args)
                 self.assertIn('anthropic-direct', args)
-                payload = {'auth': 'api', 'provider': 'anthropic-direct', 'transport': 'anthropic-direct-api', 'model': 'claude-opus-5-5'}
+                payload = {'auth': 'api', 'provider': 'anthropic-direct', 'transport': 'anthropic-direct-api', 'model': 'claude-opus-5-6'}
             else:
                 self.assertIn('gpt-6.3-astra', args)
                 payload = {'auth': 'subscription', 'transport': 'codex-cli'}
@@ -99,7 +99,7 @@ class ModelReviewDispatchTest(unittest.TestCase):
         self.assertEqual(call.call_count, 1)
 
     def test_claude_api_rejects_explicit_claude_entitlement_probe(self):
-        with patch('sys.argv', ['model-review.py', '--preflight', '--claude-api', '--preflight-subscription-model', 'claude-opus-5-5']), patch.object(model_review, 'run_preflight') as probe:
+        with patch('sys.argv', ['model-review.py', '--preflight', '--claude-api', '--preflight-subscription-model', 'claude-opus-5-6']), patch.object(model_review, 'run_preflight') as probe:
             with self.assertRaises(SystemExit) as error:
                 model_review.main()
         self.assertEqual(error.exception.code, 2)
@@ -929,7 +929,7 @@ class AxisResolutionTest(unittest.TestCase):
             self.assertEqual(profile.auth, "subscription")
             self.assertNotEqual(profile.fingerprint(), saved_profiles["claude_review"].fingerprint())
             self.assertIn("claude-fable-5-2", model_review.AXES["claude"]["label"])
-            self.assertEqual(notes, ["axis claude: claude-opus-5-5/max -> claude-fable-5-2/high"])
+            self.assertEqual(notes, ["axis claude: claude-opus-5-6/max -> claude-fable-5-2/high"])
             with self.assertRaisesRegex(ValueError, "does not request"):
                 model_review.apply_axis_overrides({"formal": "gpt-6.2-sol"}, {}, ["arch", "claude"])
             with self.assertRaisesRegex(ValueError, "conflicting"):
@@ -2398,7 +2398,7 @@ class PreflightTest(unittest.TestCase):
             self.assertEqual(dry[dry.index("-m") + 1], "gpt-6.3-astra")
             self.assertEqual(live[live.index("--model") + 1], "gpt-6.3-astra")
             self.assertEqual(live[live.index("--provider") + 1], "openai")
-            self.assertNotIn("claude-opus-5-5", [item for args in calls for item in args])
+            self.assertFalse([item for args in calls for item in args if str(item).startswith("claude-")])
 
     @staticmethod
     def _completed(args: list[str], *, exit_code: int, stdout: str, stderr: str = "") -> object:

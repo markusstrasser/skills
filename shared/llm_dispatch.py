@@ -190,16 +190,16 @@ PROFILES: dict[str, DispatchProfile] = {
         input_token_limit=900000,
     ),
     "claude_review": DispatchProfile(
-        # Third-family cosigner: Claude Opus 5.5 via Claude Code subscription
+        # Third-family cosigner: Claude Opus 5.6 via Claude Code subscription
         # (llmx provider `anthropic` → claude-cli transport). In every default
         # critique preset since 2026-10-14 (operator: "opus is fine for critiques";
         # "high taste ... still opus 5.5 likely best"; earlier it was opt-in to save
         # subscription limits). auth=subscription → claude-cli OAuth. NEVER auth=api
         # unless caller opts in.
         name="claude_review",
-        intent="Claude Opus 5.5 adversarial review via subscription (default cosigner)",
+        intent="Claude Opus 5.6 adversarial review via subscription (default cosigner)",
         provider="anthropic",
-        model="claude-opus-5-5",
+        model="claude-opus-5-6",
         # Opus max architecture reviews can legitimately run beyond ten minutes.
         # A live 2026-07-10 review was killed at the old 600s boundary with zero
         # output despite a healthy subscription probe. Keep the bound finite, but
@@ -217,7 +217,7 @@ PROFILES: dict[str, DispatchProfile] = {
         name="claude_direct_review",
         intent="Explicitly authorized Claude review via direct Anthropic API",
         provider="anthropic-direct",
-        model="claude-opus-5-5",
+        model="claude-opus-5-6",
         timeout=3600,
         reasoning_effort="max",
         input_token_limit=200000,

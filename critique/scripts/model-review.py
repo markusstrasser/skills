@@ -373,7 +373,7 @@ Generate 3-5 genuinely different approaches to the same problem. For each:
 Do NOT critique the existing plan — generate alternatives. Different mechanisms, not tweaks.""",
     },
     "claude": {
-        "label": "Claude Opus 5.5 (third-family adversarial)",
+        "label": "Claude Opus 5.6 (third-family adversarial)",
         "profile": "claude_review",
         "prompt": """\
 <system>
@@ -598,7 +598,7 @@ RETIRED_AXES = {
 }
 
 PRESETS = {
-    # Every preset carries the `claude` axis (Opus 5.5 max, subscription) since
+    # Every preset carries the `claude` axis (Opus 5.6 max, subscription) since
     # 2026-10-14: operator "opus is fine for critiques ... we're not THAT limited";
     # "high taste ... still opus 5.5 likely best". The Gemini axes run Gemini 4 Carbon.
     # One Gemini call per preset since 2026-11-11 (operator: metered API is expensive,
@@ -3975,14 +3975,14 @@ def verify_claims(
 
 def run_preflight(
     project_dir: Path | None = None, *, include_grok: bool = False, include_gemini: bool = False,
-    subscription_model: str = "claude-opus-5-5",
+    subscription_model: str = "claude-opus-5-6",
     claude_api: bool = False,
 ) -> int:
     """Probe llmx readiness; optionally prove the Grok transport and the Gemini API key."""
     import shutil
     import subprocess
 
-    providers = {"claude-opus-5-5": "anthropic", "gpt-6.3-astra": "openai"}
+    providers = {"claude-opus-5-6": "anthropic", "claude-opus-5-5": "anthropic", "gpt-6.3-astra": "openai"}
     if subscription_model not in providers:
         raise ValueError(f"unsupported preflight subscription model: {subscription_model}")
     if claude_api:
@@ -4309,7 +4309,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--preflight-subscription-model",
-        choices=["claude-opus-5-5", "gpt-6.3-astra"],
+        choices=["claude-opus-5-6", "claude-opus-5-5", "gpt-6.3-astra"],
         help="Subscription route to probe; select Astra for a Gemini/GPT-only panel.",
     )
     parser.add_argument(
@@ -4390,7 +4390,7 @@ def run_review(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
             parser.error(str(exc))
 
     if args.preflight:
-        if args.claude_api and args.preflight_subscription_model == "claude-opus-5-5":
+        if args.claude_api and (args.preflight_subscription_model or "").startswith("claude-"):
             parser.error("--claude-api conflicts with a Claude subscription entitlement probe")
         preflight_project = (args.project or Path.cwd()).expanduser().resolve()
         if args.dispatch_manifest and args.axes is None:

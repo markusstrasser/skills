@@ -144,7 +144,7 @@ def test_llmx_with_subscription_flag_logs_exposure_clean(tmp_path):
 
 def test_llmx_claude_opus_no_flag_warns_billing(tmp_path):
     home, state = _isolated(tmp_path)
-    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m claude-opus-5-5 'hi'"}}
+    envelope = {"tool_name": "Bash", "tool_input": {"command": "llmx chat -m claude-opus-5-6 'hi'"}}
     proc = run_dispatch(envelope, env_extra={"CLAUDE_SESSION_ID": "test-subflag-claude"}, home_dir=home, state_dir=state)
     assert proc.returncode == 0
     assert "BILLS per-token" in advice(proc)

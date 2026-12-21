@@ -285,7 +285,7 @@ def _read_seats_card(now: float) -> str:
         seats.append("bulk=gpt-6.2-sol")
         seats.append("gpt-6.3-astra (low=scout, med=routine, high/max=complex+audit)")
     if not installed or "claude-cli" in installed:
-        seats.append("complex/audit=claude-opus-5-5 high/xhigh, fable-5-2 --lean")
+        seats.append("complex/audit=claude-opus-5-6 high/xhigh, fable-5-2 --lean")
     if not installed or "agy-cli" in installed:
         seats.append("coord/breakthrough=gemini-4-neon high/xhigh")
     lines.append("Seats ($0 sub via llmx; /model-guide): " + " | ".join(seats))
