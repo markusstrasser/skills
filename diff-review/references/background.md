@@ -21,14 +21,14 @@ closeouts ran near daily. A whole-project pass is still `"$SCOUT" <project> --fo
 **Provider order (local-first):**
 1. **`openai`** (default) — `gpt-6.3-astra` at low effort via codex-cli subscription ($0).
    Operator decision 2026-10-07: Astra low replaces Composer 2.5.
-2. **`sol`** — `gpt-6.2-sol` at high effort, subscription. Rerun with `--provider sol` on a Codex
-   plan-limit error for Astra (llmx exit 6).
-3. **`google`** — Gemini via llmx (paid API path since 2026-05-31). Use when both Codex models
-   are exhausted.
+2. **`opus`** — `claude-opus-5-6` at high effort, Claude subscription. Use it when the Codex plan
+   limit binds (llmx exit 6). Added 2026-12-21 in place of the metered `google` provider.
+3. **`sol`** — `gpt-6.2-sol` at high effort, subscription, when Astra fails for another reason. It
+   shares Astra's plan limit.
 
 Composer 2.5 and the scout's `cursor` provider were retired 2026-10-07.
 For an explicitly selected high-recall review or a concrete unresolved risk that needs another
-model, use `--both` (google + openai; `--all-providers` is the same set). Module size alone does
+model, use `--both` (Astra + Opus). Module size alone does
 not require a broader panel.
 
 <!-- moved-from diff-review/SKILL.md L141-161 2026-10-26 -->

@@ -2,11 +2,12 @@
 """Continuous code review scout — dispatches code chunks to local CLI reviewers.
 
 Groups files by directory, keeps each batch under CLI context limits (~40KB),
-dispatches to codex (GPT-6.3 Astra low, default) or gemini via llmx,
+dispatches to codex (GPT-6.3 Astra low, default) or Claude Opus 5.6 via llmx,
 writes structured findings to ~/.cache/code-review/{project}/{date}.jsonl.
 
 Transport probe (no LLM call): `llmx chat --dry-run --subscription -m gpt-6.3-astra`.
 Composer 2.5 retired 2026-10-07 (operator: outdated); the cursor provider is gone.
+Gemini retired 2026-12-21 (reviews are Astra or Opus only); the google provider is gone.
 See `decisions/2026-06-15-llmx-refactor-dispatch-layer.md` for subscription/API policy.
 
 Usage:
@@ -16,7 +17,7 @@ Usage:
   code-review-scout.py <project_path> --list-modules
   code-review-scout.py <project_path> --module tools/downloaders
   code-review-scout.py <project_path> --file scripts/a.py --file scripts/b.py
-  code-review-scout.py <project_path> --all-providers
+  code-review-scout.py <project_path> --both   # Astra and Opus
 
 Focus areas (rotate these):
   refactoring    — simplification, duplication, clarity
@@ -42,7 +43,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
 
-# CLI context budget: tested up to 100KB via gemini-cli/codex-cli (stdin piping).
+# CLI context budget: tested up to 100KB via codex-cli (stdin piping).
 # Model context is 1M tokens but CLI calls are free — keep batches moderate for
 # focused review quality (not a hard transport limit).
 MAX_BATCH_BYTES = 100_000  # exact-file transport is verified through 100KB
@@ -164,12 +165,6 @@ FOCUS_PROMPTS = {
 }
 
 PROVIDERS = {
-    "google": {
-        "model_flag": "-p google -m gemini-3.1-pro-preview",
-        # Gemini routes to the paid API since 2026-05-31 (free gemini-cli retired).
-        "extra": "--timeout 180",
-        "name": "gemini",
-    },
     "openai": {
         # --subscription = codex-cli ($0); bare -p openai billed the metered API.
         # --lean: the code is inlined, so the reviewer needs none of Codex's tools or context.
@@ -178,20 +173,34 @@ PROVIDERS = {
         "extra": "--reasoning-effort low --timeout 180",
         "name": "gpt",
     },
+    "opus": {
+        # Second lab for --both, and the fallback when the Codex plan limit binds (Astra and
+        # Sol share it). Claude subscription only; a plan limit exits 6, never a metered call.
+        "model_flag": "--subscription --lean -m claude-opus-5-6",
+        "extra": "--reasoning-effort high --timeout 540",
+        "name": "opus",
+    },
     "sol": {
-        # Fallback when Astra's Codex plan limit binds (llmx exit 6); not in --both/--all-providers.
+        # Fallback when Astra alone fails; it shares Astra's Codex plan limit. Not in --both.
         "model_flag": "--subscription --lean -m gpt-6.2-sol",
         "extra": "--reasoning-effort high --timeout 300",
         "name": "sol",
     },
     "sol-api": {
-        # Metered OpenAI API (gpt-6.2-sol, $2/$10 per M tokens): the fallback when both
-        # Codex models return llmx exit 6 (plan exhausted). Not in --both/--all-providers.
+        # Metered OpenAI API (gpt-6.2-sol, $2/$10 per M tokens): critical reviews only,
+        # when the Codex and Claude plans are both exhausted. Not in --both.
         "model_flag": "--auth api -m gpt-6.2-sol",
         "extra": "--reasoning-effort high --timeout 300",
         "name": "sol-api",
     },
 }
+BOTH = ("openai", "opus")
+
+
+def dispatch_limit(provider_cfg: dict) -> int:
+    """Seconds to wait for llmx: past its own --timeout, so llmx reports the timeout itself."""
+    flags = provider_cfg["extra"].split()
+    return int(flags[flags.index("--timeout") + 1]) + 30
 
 
 def walk_files(root: Path) -> list[Path]:
@@ -408,6 +417,7 @@ Do not output explanations, headers, or markdown formatting. Just the findings, 
     extra_parts = provider_cfg["extra"].split()
     cmd = ["llmx", "chat"] + model_parts + extra_parts + ["-s", system, prompt]
     review_env = os.environ.copy()
+    limit = dispatch_limit(provider_cfg)
 
     for attempt in range(2):  # try once, retry once on rate limit
         try:
@@ -416,7 +426,7 @@ Do not output explanations, headers, or markdown formatting. Just the findings, 
                 check=False,  # the returncode is classified below
                 capture_output=True,
                 text=True,
-                timeout=300,  # 5 min max
+                timeout=limit,
                 env=review_env,
             )
             if result.returncode == 0 and result.stdout.strip():
@@ -447,7 +457,7 @@ Do not output explanations, headers, or markdown formatting. Just the findings, 
                 )
             raise DispatchError(f"[{batch_label}] reviewer exited successfully without a verdict")
         except subprocess.TimeoutExpired:
-            raise DispatchError(f"[{batch_label}] reviewer timed out after 300s")
+            raise DispatchError(f"[{batch_label}] reviewer timed out after {limit}s")
         except FileNotFoundError:
             raise DispatchError("llmx not found — install it first")
     raise AssertionError("review dispatch retry loop exhausted without a verdict")
@@ -527,17 +537,12 @@ def main():
         "--provider",
         default="openai",
         choices=list(PROVIDERS.keys()),
-        help="LLM provider (openai=gpt-6.3-astra low, sol=gpt-6.2-sol high fallback, google=gemini)",
+        help="LLM provider (openai=gpt-6.3-astra low, opus=claude-opus-5-6 high, sol=gpt-6.2-sol high)",
     )
     parser.add_argument(
         "--both",
         action="store_true",
-        help="Dispatch to google+openai in parallel (legacy)",
-    )
-    parser.add_argument(
-        "--all-providers",
-        action="store_true",
-        help="Dispatch to google+openai in parallel",
+        help="Dispatch to openai (Astra) and opus in parallel, both on subscriptions",
     )
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument(
@@ -667,10 +672,8 @@ def main():
         return
 
     # Determine providers to use
-    if args.all_providers:
-        providers = [PROVIDERS[k] for k in ("google", "openai")]
-    elif args.both:
-        providers = [PROVIDERS["google"], PROVIDERS["openai"]]
+    if args.both:
+        providers = [PROVIDERS[name] for name in BOTH]
     else:
         providers = [PROVIDERS[args.provider]]
 
@@ -681,7 +684,7 @@ def main():
     def review_batch(batch_idx: int, batch: list[Path], provider: dict):
         import time as _time
 
-        # Throttle: wait before dispatching (helps with Gemini rate limits on large runs)
+        # Throttle: wait before dispatching (helps with rate limits on large runs)
         if args.delay > 0 and batch_idx > 0:
             _time.sleep(args.delay)
         label = f"{provider['name']}:batch-{batch_idx + 1}"

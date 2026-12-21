@@ -1,6 +1,6 @@
 ---
 name: diff-review
-description: "Use when: /diff-review, review our diff/commit range/changed files, plan/phase closeout diff layer. GPT-6.3 Astra (codex) scout; parent validates against code. NOT plan/findings review (/critique); NOT Anthropic's built-in /code-review."
+description: "Use when: /diff-review, review our diff/commit range/changed files, plan/phase closeout diff layer. GPT-6.3 Astra (codex) scout, plus Opus 5.6 on `high`; parent validates against code. NOT plan/findings review (/critique); NOT Anthropic's built-in /code-review."
 user-invocable: true
 argument-hint: '<ref range | files> [low|high] — e.g., "HEAD~3..HEAD", "abc123..def456 high"'
 allowed-tools:
@@ -11,7 +11,6 @@ allowed-tools:
   - Write
   - Edit
   - Agent
-effort: medium
 ---
 
 # Diff Review
@@ -52,11 +51,11 @@ exit 3 lists files whose batch failed or timed out. Neither is a clean review.
 
 **Provider order (local-first; full wording in [background.md](references/background.md)):**
 1. **`openai`** (default) — `gpt-6.3-astra` low effort, codex-cli subscription ($0).
-2. **`sol`** — `gpt-6.2-sol` high effort; rerun with `--provider sol` on an Astra plan-limit error (llmx exit 6).
-3. **`sol-api`** — `gpt-6.2-sol` high on the metered OpenAI API (`--auth api`, ~$0.1–0.3 per review) when Astra and Sol both return exit 6.
-4. **`google`** — Gemini via llmx (paid API); last resort. It may also be capped (exit 6 "SPENDING CAP REACHED").
+2. **`opus`** — `claude-opus-5-6` high effort, Claude subscription ($0). Use it when the Codex plan limit binds (llmx exit 6 with "You've hit your usage limit"); Sol draws on the same limit.
+3. **`sol`** — `gpt-6.2-sol` high effort, codex-cli subscription, when Astra fails for another reason.
+4. **`sol-api`** — `gpt-6.2-sol` high on the metered OpenAI API (`--auth api`, ~$0.1–0.3 per review), for a critical review when both plans are exhausted.
 
-No `cursor` provider (retired 2026-10-07). `--both` (google + openai; `--all-providers` is the same set) only for an explicitly requested high-recall review or a concrete unresolved risk needing another model; module size alone does not justify it.
+No `cursor` provider (retired 2026-10-07) and no `google` provider (retired 2026-12-21: reviews are Astra or Opus only). `--both` runs Astra and Opus, for the `high` preset, an explicitly requested high-recall review or a concrete unresolved risk needing another model; module size alone does not justify it.
 
 **Timeout:** Set Bash timeout to 600000 (10 min) — a large diff can span many batches.
 
@@ -153,7 +152,7 @@ When a diff claims a score, speedup or pass-rate gain, flag any same-diff edit t
 | Preset | Scout focus | Provider | Notes |
 |--------|-------------|----------|-------|
 | `low` | patterns | openai | Targeted review with up to four findings |
-| `high` | security + patterns | openai + `--both` on diff scope | Slice closeout; recall mode |
+| `high` | security + patterns | `--both` (Astra + Opus) on diff scope | Slice closeout; recall mode |
 
 Pass only changed files (repeated `--file`, `--module`, or a hand-built context packet) — don't scan the
 whole repo.
@@ -182,3 +181,4 @@ $ARGUMENTS
 - **[2026-10-27] Sol does not survive Astra's account limit. Astra exited 6 with "You've hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 2nd, 2026 5:00 PM", and `gpt-6.2-sol` exited 6 a minute later with the identical text (genomics negatives-panels review, llmx logs 06:56/06:57 JST). That message is the ChatGPT account's usage limit, which both codex-cli models draw on; when it appears, skip step 2 and go to google (`gemini-4-argon`).**
 - **[2026-10-27] Codex plan exhausted until 11-02 for both Codex models; Gemini monthly spending cap hit the same day; added `--provider sol-api` (then metered GPT-6.1 Sol) as step 3.**
 - **[2026-11-11] A caller passed 13 `--file` flags in one scout call; `--file` was a plain store option, so argparse kept only the last and the scout printed `1 files` and "No new findings" with exit 0 while twelve changed files went unreviewed (genomics attribution-floor review). Fixed agent-infra b2ce0e84: `--file` repeats, bad paths refuse before dispatch, failed batches exit 3, and every run prints `Coverage: reviewed N of M selected files`. Check M against the changed-file count.**
+- **[2026-12-21] The `google` provider still pinned the retired `gemini-3.1-pro-preview`, and `--both` billed it on the metered API at every `high` closeout, against the Astra-or-Opus review rule. Replaced by `opus` (Claude subscription); `--all-providers` is gone. This supersedes "go to google" in the 2026-10-27 entry.**
