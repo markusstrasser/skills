@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def lowered_effort(text: str) -> str | None:
     """The low or medium effort this SKILL.md would force on its caller, if any."""
-    match = re.match(r"---\n(.*?)\n---", text, re.S)
+    match = re.match(r"---\n(.*?)\n---", text, re.DOTALL)
     if match is None:
         return None
     header = match.group(1)
