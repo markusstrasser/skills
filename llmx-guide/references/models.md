@@ -2,7 +2,7 @@
 
 # Model Names, Limits & Reasoning
 
-Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `CONTEXT_WINDOW`, `providers.MODEL_RESTRICTIONS`) updated 2026-12-11 for GPT-6.3 Astra. Rederive with `llmx info` before trusting a number here.
+Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `CONTEXT_WINDOW`, `providers.MODEL_RESTRICTIONS`) updated 2026-12-21 for Claude Opus 5.6 and Sonnet 5.6. Rederive with `llmx info` before trusting a number here.
 
 ## Newest picks (default unless an eval pins otherwise)
 
@@ -10,7 +10,7 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 |---|---|---|---|---|
 | GPT-6.2 Sol | `gpt-6.2-sol` | $2 / $10 | `low`…`max` (`none`/`minimal` → low) | `-p codex-cli --subscription` ($0) or API. Use a current Codex CLI; 0.164.0 rejects the new model. |
 | GPT-6.3 Astra | `gpt-6.3-astra` | $8 / $40 | `low`…`max` (`none`/`minimal` → low) | **Default OpenAI model in llmx. Chat uses `low`, agents use `medium`.** `--subscription` uses Codex ($0). |
-| Claude Opus 5.5 | `claude-opus-5-5` | $4 / $20 (metered only on explicit request) | `low`…`max`; per-task levels in `/model-guide` | `--subscription` (default); never `anthropic-direct` unasked |
+| Claude Opus 5.6 | `claude-opus-5-6` | $4 / $20 (metered only on explicit request) | `low`…`max`; per-task levels in `/model-guide` | `--subscription` (default); never `anthropic-direct` unasked |
 | Gemini 4 Carbon | `gemini-4-carbon` | $2 / $10 intro through 2026-11-30, then $4/$20 | `low`/`medium`/`high` only. The API accepts `xhigh`/`max` but they think about 8x less than `high` (measured 2026-11-11), so llmx rejects them; `minimal`/`none` → 400 | Metered API (`GEMINI_API_KEY_METERED`). Temperature fixed at 1.0. Default Gemini pick |
 | Gemini 4 Neon | `gemini-4-neon` | $3 / $15, no dated change (Carbon and Argon rise to $4/$20 on 2026-12-01) | `low`…`xhigh`, default `high`. The API accepts `max` but it thinks less than `xhigh` (probed 2026-11-20), so llmx rejects it; `minimal` → 400 | Metered API (`GEMINI_API_KEY_METERED`), `--flex` for 50% off. Released 2026-11-18; Google places it between Hydrogen and Carbon. On trial against Carbon for the critique `arch` axis |
 | Gemini 4 Hydrogen | `gemini-4-hydrogen` | $1.50 / $7.50; free tier | `low`…`xhigh`, default `high`; `max` not offered; `minimal` → 400 | Google's fast everyday model (2026-11-12). Registered and priced, not routed |
@@ -23,8 +23,9 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 | Model | llmx name | $/MTok in/out | Notes |
 |---|---|---|---|
 | Claude Fable 5.2 | `claude-fable-5-2` | $8 / $40 | `--subscription` only; never fall back to paid API. Fable 5.1 retired 2026-11-10 |
-| Claude Opus 5 | `claude-opus-5` | $5 / $25 | Exact id for cyber / dual-use biology work (Opus 5.5 classifier niches) |
-| Claude Sonnet 5.5 | `claude-sonnet-5-5` | $2 / $10 | `--subscription` (claude-cli) since 2026-11-10; replaces Sonnet 5 |
+| Claude Opus 5 | `claude-opus-5` | $5 / $25 | Exact id for biology that the 5.5 and 5.6 classifiers stop |
+| Claude Opus 5.5 | `claude-opus-5-5` | $4 / $20 | Exact id for cryptography, number theory and LLM-pretraining work that Opus 5.6 refuses; still the newest Opus on `agy models` (2026-12-21) |
+| Claude Sonnet 5.6 | `claude-sonnet-5-6` | $2 / $10 | `--subscription` (claude-cli) since 2026-12-21; API default effort `medium` (5.5 was `high`) |
 | Claude Haiku 5.5 | `claude-haiku-5-5` | $0.10 / $0.50 (≤100K prompt), $0.50 / $2.50 above | `--subscription` since 2026-11-10; replaces Haiku 4.5 (the dated `claude-haiku-4-5-20251001` stays routable as claude-cli's helper id) |
 | Grok 4.7 (Cursor pool) | `grok-4.7-{low,medium,high,xhigh}[-fast]` | subscription | **No `cursor-` prefix**; effort is in the slug, `-e` is ignored. Rederive with `cursor-agent models` |
 | Grok 4.7 (Grok Build / xAI) | `grok-4.7` | $2 / $6 | `llmx chat -p grok -m grok-4.7 -e low\|medium\|high\|xhigh`; 500K context. xAI API 403 "key blocked" = key status |
@@ -71,7 +72,7 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 ## Name format and 404 traps
 
 - No provider prefixes needed (`gemini-4-carbon`, not `gemini/gemini-4-carbon`); LiteLLM-style prefixes still parse with a deprecation warning.
-- Hyphens, not dots, for Claude (`claude-opus-5-5`); dots for GPT (`gpt-6.2-sol`).
+- Hyphens, not dots, for Claude (`claude-opus-5-6`); dots for GPT (`gpt-6.2-sol`).
 - A typo gets a closest-match suggestion ("did you mean …?").
 - Grok 4.7 Cursor slugs have no `cursor-` prefix; `cursor-grok-4.7-*` does not exist.
 
@@ -80,7 +81,7 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 | Model | Max input | Max output | Notes |
 |---|---|---|---|
 | GPT-6.2 Sol / GPT-6.3 Astra | 1,050,000 | 128,000 | 2× input / 1.5× output price above 272K input |
-| Claude Opus 5.5 / Fable 5.1 | 1,000,000 | | Subscription: omit `--max-tokens` (the CLI rejects it) |
+| Claude Opus 5.6 / Sonnet 5.6 / Fable 5.2 | 1,000,000 | 128,000 | Subscription: omit `--max-tokens` (the CLI rejects it) |
 | Gemini 4 Carbon | 1,048,576 | 32,768 | Limits from the API model list, 2026-11-11 |
 | Gemini 4 Neon / Hydrogen | 1,048,576 | 65,536 | Limits from the API model list, 2026-11-20. Thinking counts against the output ceiling |
 | Gemini 4 Argon | 1,048,576 | | No prompt-length price tiers |

@@ -17,8 +17,9 @@ If no input provided, ask: "Paste the text, or give me a file path / URL."
 
 Before extracting, establish what you actually know vs. don't:
 
-**Training cutoffs (checked 2026-09-25 against `model-guide`; the roster there is the live source):**
-- Claude Opus 5.5: June 2026
+**Training cutoffs (Claude rows checked 2026-12-21 on the platform models overview, the rest 2026-09-25 against `model-guide`; the roster there is the live source):**
+- Claude Opus 5.6 and Sonnet 5.6: October 2026
+- Claude Opus 5.5 and Fable 5.2: June 2026
 - Claude Opus 5: May 2026
 - GPT-5.6 Sol, Terra and Luna: 16 February 2026
 - GPT-6.3 Astra and Fable 5.1: not recorded in `model-guide`; check the model card before relying on a date.

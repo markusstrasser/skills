@@ -20,7 +20,7 @@ Profile-based dispatch with a context manifest: `~/Projects/skills/scripts/llm-d
 
 **Cheap/lean one-off or low-token Fable review?** Read [bare-lean-dispatch.md](references/bare-lean-dispatch.md): `llmx chat --lean` / `--session KEY` strips CLI harness + tools (~40–60K input tokens saved on `claude-cli`), making it the canonical way to run high-volume subscription calls **and** token-conserving `claude-fable-5-2` packet/assumption reviews (`-e high` routine brief checks, `-e xhigh` meta-systemic/seam/verifier audits — no tools means `xhigh` cannot spawn subagents or re-search the repo). Reasoning tokens bill as output (`-e low` is cheaper AND better for structured extraction). Contract-tested: `tests/test_cli_contracts.py` (run `LIVE_CLI=1 pytest` after any codex/claude/cursor update).
 
-**Opus with a Fable check?** `llmx chat -m claude-opus-5-5 --advisor fable` (claude-cli only; exit 2 on other transports; Python `LLM(...).chat(advisor="fable")`). Opus does the work and calls Fable as its advisor; the operator's tip (2026-11-30) is that this lifts Opus's quality while spending far fewer Fable tokens than running Fable. The saving comes from turns: Fable reads the whole conversation, uncached, only when Opus calls it, and writes only the advice. In `--mode agent` with a tool step, Fable read 30K tokens against Opus's 81K over the run. A one-shot chat saves little: Fable read 62K on the default profile, about what it would read as the main model (61K), so the only saving is its shorter output, and Opus bills on top. `--lean` keeps the advisor's read small (3.9K). The usage row keeps `served_model` as Opus and puts the advisor's tokens and cost in `note`. The measured calls asked for the advisor in the prompt; whether Opus calls it unprompted is untested. `claude -p --advisor fable` works the same way outside llmx.
+**Opus with a Fable check?** `llmx chat -m claude-opus-5-6 --advisor fable` (claude-cli only; exit 2 on other transports; Python `LLM(...).chat(advisor="fable")`). Opus does the work and calls Fable as its advisor; the operator's tip (2026-11-30) is that this lifts Opus's quality while spending far fewer Fable tokens than running Fable. The saving comes from turns: Fable reads the whole conversation, uncached, only when Opus calls it, and writes only the advice. In `--mode agent` with a tool step, Fable read 30K tokens against Opus's 81K over the run. A one-shot chat saves little: Fable read 62K on the default profile, about what it would read as the main model (61K), so the only saving is its shorter output, and Opus bills on top. `--lean` keeps the advisor's read small (3.9K). The usage row keeps `served_model` as Opus and puts the advisor's tokens and cost in `note`. The measured calls asked for the advisor in the prompt; whether Opus calls it unprompted is untested. `claude -p --advisor fable` works the same way outside llmx.
 
 **Messaging a Codex agent running in ChatGPT.app?** The only programmatic route is to queue: `~/Projects/skills/bin/codex-thread queue <uuid> --message <text>` (it lands when the thread's current turn ends; `codex-thread status <uuid>` shows the queue and turn state). There is no programmatic send-now since the 2026-11-22 app build removed the IPC router — to reach a running turn now, click "Steer" in the app. See [codex-dispatch.md](references/codex-dispatch.md#live-codex-desktop-threads).
 
@@ -50,10 +50,10 @@ uv run python3 ~/Projects/skills/critique/scripts/model-review.py --preflight
 **Claude: NEVER `anthropic-direct`/API by default.** Subscription only unless the user explicitly requests metered API billing.
 
 ```bash
-llmx chat --subscription -m claude-opus-5-5 -f ctx.md -o out.md "query"
+llmx chat --subscription -m claude-opus-5-6 -f ctx.md -o out.md "query"
 llmx chat --subscription -m claude-fable-5-2 -f ctx.md -o out.md "query"
 llmx chat --subscription --lean -m claude-fable-5-2 -e high -f packet.md -o review.md "Review assumptions."   # low-token Fable packet review (zero harness/tools; -e xhigh for meta-systemic/verifier audits; + --session KEY for follow-ups)
-llmx chat --subscription -m claude-sonnet-5-5 -f ctx.md -o out.md "query"   # also claude-haiku-5-5
+llmx chat --subscription -m claude-sonnet-5-6 -f ctx.md -o out.md "query"   # also claude-haiku-5-5
 llmx chat -p codex-cli --subscription -m gpt-6.3-astra -e low -f ctx.md -o out.md "query"
 llmx chat -p codex-cli --subscription -m gpt-6.2-sol -e medium -f ctx.md -o out.md "query"   # current Codex CLI
 llmx chat --subscription -m grok-4.7-high -f ctx.md -o out.md "query"       # no cursor- prefix; re-list with cursor-agent models
@@ -64,7 +64,7 @@ llmx chat -p grok -m grok-4.7 -e high -f ctx.md -o out.md "query"           # Gr
 Repository-coupled agent review (caller cwd, project rules, native CLI tools):
 
 ```bash
-llmx chat --subscription --mode agent -m claude-opus-5-5 -e max \
+llmx chat --subscription --mode agent -m claude-opus-5-6 -e max \
   --timeout 3600 -o out.md "Inspect this repository read-only; cite file:line evidence."
 ```
 
@@ -83,7 +83,7 @@ Strips API-key env on Claude/Codex subscription paths. If you see "Credit balanc
 ### Smoke (live, tiny)
 
 ```bash
-llmx chat --subscription -m claude-opus-5-5 -e low \
+llmx chat --subscription -m claude-opus-5-6 -e low \
   -o /tmp/llmx-claude-smoke.md "Reply exactly OK."
 ```
 
@@ -97,7 +97,8 @@ llmx chat --subscription -m claude-opus-5-5 -e low \
    at least 1800s and max effort to 3600s, but an explicit 1800–3600s bound remains clearer in scripts
 6. **Context files** — repeatable `-f a.md -f b.md` concatenates with `=== File: path ===` boundaries (fixed; do not pre-merge unless you want a custom layout). Library: `llmx.api.dispatch(..., context_paths=[...])`.
 7. Gemini packet reviews can use headless Antigravity on consumer account quota. List exact model/effort pairs with `agy models`, then run e.g. `llmx chat -p agy -m gemini-4-neon -e high -o out.md "Review this"`. The metered Developer API remains `-p google` and supports `--flex`.
-8. **Exit 6 = billing or plan usage limit exhausted** (not retryable; a plan limit's message carries its reset time); exit 3 = rate limit (retry/backoff)
+8. **Claude "safeguards flagged" = a classifier stop, not a transport error.** Do not resend. Rerun biology on `claude-opus-5`, and cryptography/number theory or LLM pretraining on `claude-opus-5-5`. Opus 5.6 and Sonnet 5.6 flag more biology than 5.5, so genetics packets can start on `claude-opus-5`.
+9. **Exit 6 = billing or plan usage limit exhausted** (not retryable; a plan limit's message carries its reset time); exit 3 = rate limit (retry/backoff)
 
 ## When llmx Fails
 
