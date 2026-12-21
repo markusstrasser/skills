@@ -5,6 +5,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -451,6 +453,19 @@ class SchemaTransformTest(unittest.TestCase):
         self.assertNotIn("additionalProperties", google)
 
 
+# What llmx says when a Claude safety classifier stops a call, by refusal category.
+LLMX_REFUSALS = {
+    "bio": "safety classifier stopped claude-opus-5-6 (category=bio); "
+           "benign work can go to -m claude-opus-5 by exact id",
+    "cryptanalysis": "safety classifier stopped claude-opus-5-6 (category=cryptanalysis); "
+                     "benign work can go to -m claude-opus-5-5 by exact id",
+    "cyber": "safety classifier stopped claude-opus-5-6 (category=cyber); "
+             "llmx has no exact-id reroute for this category",
+    None: "safety classifier stopped claude-opus-5-6 (category=not reported); "
+          "llmx has no exact-id reroute for this category",
+}
+
+
 class StructuredDispatchFailureTest(unittest.TestCase):
     """Preserve helper failure evidence through the real axis/report boundaries."""
 
@@ -510,30 +525,39 @@ class StructuredDispatchFailureTest(unittest.TestCase):
         self.assertNotIn("served_auth",axis)
 
     def test_claude_refusal_is_a_named_failure_with_its_reroute(self):
-        # Wording from a genome-engine audit agent stopped on 2026-12-17.
-        flagged = ("API Error: Opus 5.5's safeguards flagged this session "
-                   "(https://www.anthropic.com/legal/aup). Claude Code can't respond to your last "
-                   "message with Opus 5.5.\n\nDetails: `[%s]`\n\nRequest ID: req_x")
-        for category, target in (("bio", "claude-opus-5"), ("cryptanalysis", "claude-opus-5-5"),
-                                 ("reasoning_extraction", None)):
+        for (category, message), (reason, step) in zip(LLMX_REFUSALS.items(), (
+            ("bio", "--axes claude --model claude=claude-opus-5"),
+            ("cryptanalysis", "--axes claude --model claude=claude-opus-5-5"),
+            ("cyber", "no exact-id reroute"),
+            ("not_reported", "no exact-id reroute"),
+        ), strict=True):
             with self.subTest(category=category):
-                result = self.run_axis(status="model_error", message=flagged % category,
-                                       content="partial text before the stop")
-                self.assertEqual(result["claude"]["failure_reason"], f"claude_refusal:{category}")
+                result = self.run_axis(status="model_error", content="partial text before the stop",
+                                       message=message)
+                self.assertEqual(result["claude"]["failure_reason"], f"claude_refusal:{reason}")
                 failure = model_review.collect_dispatch_failures(result, {"claude": self.context})[0]
-                if target:
-                    self.assertTrue(failure["reroute"].endswith(f"--model claude={target}"))
-                else:
-                    self.assertIn("no Claude reroute", failure["reroute"])
+                self.assertRegex(failure["reroute"], re.escape(step) + r"(?![\w-])")
                 receipt = json.loads(model_review.write_execution_receipt(
                     self.review_dir, axis_names=["claude"], dispatch_result=result,
                     effective_policy={}).read_text())
                 self.assertEqual(receipt["overall"], "failed")
-                self.assertEqual(receipt["axes"]["claude"]["status"], f"claude_refusal:{category}")
+                self.assertEqual(receipt["axes"]["claude"]["status"], f"claude_refusal:{reason}")
         api = self.run_axis(status="model_error",
                             message="Native Claude incomplete response: stop_reason='refusal'")
-        self.assertEqual(api["claude"]["failure_reason"], "claude_refusal:uncategorized")
+        self.assertEqual(api["claude"]["failure_reason"], "claude_refusal:not_reported")
         self.assertIsNone(model_review.claude_refusal("stop_reason='max_tokens'"))
+
+    def test_refusal_wording_matches_installed_llmx(self):
+        launcher = shutil.which("llmx")
+        if not launcher:
+            self.skipTest("llmx is not installed")
+        python = Path(launcher).resolve().with_name("python")
+        code = ("import json, sys; from llmx.cli_backends import _safety_failure as f; "
+                "print(json.dumps([f(c, 'claude-opus-5-6').detail for c in json.loads(sys.argv[1])]))")
+        run = subprocess.run([str(python), "-c", code, json.dumps(list(LLMX_REFUSALS))],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), list(LLMX_REFUSALS.values()))
 
     def test_nonempty_failed_artifact_keeps_structured_failure(self):
         result = self.run_axis(status="dependency_error",message="transport bootstrap unavailable",

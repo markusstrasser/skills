@@ -17,7 +17,7 @@ Since 2026-10-14 (operator) every preset carries `claude` (Opus 5.6 max, subscri
 
 The caller sets model and effort per axis: `--model AXIS=MODEL` and `--effort AXIS=LEVEL` (repeatable, with an explicit `--axes`). The profiles are defaults, not locks (operator 2026-11-11: "the caller should have the power ... not the callee"). The override rewrites the axis's profile for the run, so the label, receipt and fingerprint name the model that ran; it applies to every requested axis on the same profile (`correctness` and `contracts` share one). For a non-code packet (a plan, research memo, decision or prose), run the Claude axis on Fable 5.2: `--model claude=claude-fable-5-2 --effort claude=high` (operator 2026-11-11: "yeah fable for non-code critiques"). Code and diff reviews keep Opus 5.6.
 
-Opus 5.6 stops more biology packets than 5.5 did. A stopped Claude axis fails with `claude_refusal:<category>` in the receipt and `dispatch-failures.json`, and the script prints the rerun: `--axes claude --model claude=claude-opus-5` for `bio`, `claude=claude-opus-5-5` for `cryptanalysis` and `frontier_llm`. It never resends the packet or counts the axis as reviewed. If the packet is known to be genetics-heavy, pass the `claude-opus-5` override up front.
+Opus 5.6 stops more biology packets than 5.5 did. A stopped Claude axis fails with `claude_refusal:<category>` in the receipt and `dispatch-failures.json`, and the script prints the rerun that llmx names, e.g. `--axes claude --model claude=claude-opus-5` for `bio`. It never resends the packet or counts the axis as reviewed. If the packet is known to be genetics-heavy, pass the `claude-opus-5` override up front.
 
 Optional axes are outside the presets:
 

@@ -97,7 +97,7 @@ llmx chat --subscription -m claude-opus-5-6 -e low \
    at least 1800s and max effort to 3600s, but an explicit 1800–3600s bound remains clearer in scripts
 6. **Context files** — repeatable `-f a.md -f b.md` concatenates with `=== File: path ===` boundaries (fixed; do not pre-merge unless you want a custom layout). Library: `llmx.api.dispatch(..., context_paths=[...])`.
 7. Gemini packet reviews can use headless Antigravity on consumer account quota. List exact model/effort pairs with `agy models`, then run e.g. `llmx chat -p agy -m gemini-4-neon -e high -o out.md "Review this"`. The metered Developer API remains `-p google` and supports `--flex`.
-8. **Claude "safeguards flagged" = a classifier stop, not a transport error.** Do not resend. Rerun biology on `claude-opus-5`, and cryptography/number theory or LLM pretraining on `claude-opus-5-5`. Opus 5.6 and Sonnet 5.6 flag more biology than 5.5, so genetics packets can start on `claude-opus-5`.
+8. **Exit 5 with "safety classifier stopped" = a Claude safety refusal.** llmx never switches models or resends to the API; the message names the exact id to rerun on: biology on `claude-opus-5`, cryptography/number theory or LLM pretraining on `claude-opus-5-5`. Opus 5.6 and Sonnet 5.6 flag more biology than 5.5, so genetics packets can start on `claude-opus-5`.
 9. **Exit 6 = billing or plan usage limit exhausted** (not retryable; a plan limit's message carries its reset time); exit 3 = rate limit (retry/backoff)
 
 ## When llmx Fails
