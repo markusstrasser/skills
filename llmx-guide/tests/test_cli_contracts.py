@@ -1,4 +1,4 @@
-"""CLI dispatch contract tripwires — catch when codex / claude / cursor CLIs change
+"""CLI dispatch contract tripwires — catch when codex / claude CLIs change
 the flags + behaviors our lean/bare/sub dispatch depends on.
 
 These providers ship fast and rename flags or change routing silently (the whole
@@ -9,7 +9,7 @@ reason this file exists). Two tiers:
   the CLI updates. ~1s total.
 
   TIER 2 — LIVE BEHAVIOR (gated on LIVE_CLI=1, run "here and there" — weekly / after a
-  CLI update): tiny real dispatches (~pennies) confirming bare/ask/sub modes actually
+  CLI update): tiny real dispatches (~pennies) confirming bare/sub modes actually
   work AND stay on the subscription. Skipped by default so CI/dev loops don't pay.
 
 Run:  pytest test_cli_contracts.py                 # flag contracts only
@@ -84,15 +84,6 @@ def test_claude_has_lean_flags():
     assert "--strict-mcp-config" in h, "claude lost --strict-mcp-config"
 
 
-def test_cursor_has_ask_mode_and_apikey():
-    """cursor `--mode ask` is the LEAN cursor path (vs the 38K agent); `--api-key` is the
-    programmatic auth. The lean Grok ask arm depends on `--mode ask` existing with the `ask` choice."""
-    h = _help(["cursor-agent", "--help"])
-    assert "--mode" in h, "cursor-agent lost --mode"
-    assert "ask" in h, "cursor-agent --mode lost the 'ask' choice (lean ask path)"
-    assert "--api-key" in h, "cursor-agent lost --api-key"
-
-
 # ----------------------------------------------------------------------------
 # TIER 2 — live behavior smokes (gated; run here and there)
 # ----------------------------------------------------------------------------
@@ -149,39 +140,6 @@ def test_live_codex_bare_and_effort_apply():
         timeout=180,
     )
     assert p.returncode == 0, f"codex bare failed: {p.stderr[:200]}"
-
-
-@live
-def test_live_cursor_ask_mode_is_lean():
-    """cursor `--mode ask` must produce output (the lean ask path). Also a latency tripwire:
-    ask mode should be FAST (~tens of seconds); if it balloons toward agent-mode times, the
-    ephemeral path may have regressed to the full harness."""
-    if shutil.which("cursor-agent") is None:
-        pytest.skip("cursor-agent not installed")
-    import time
-
-    t0 = time.time()
-    p = subprocess.run(
-        [
-            "cursor-agent",
-            "-p",
-            "--mode",
-            "ask",
-            # Pin the model: the account default is Composer, retired 2026-10-07.
-            "--model",
-            "grok-4.7-low",
-            "--output-format",
-            "text",
-            "Reply with exactly: OK",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    dt = time.time() - t0
-    assert p.returncode == 0, f"cursor ask failed: {p.stderr[:200]}"
-    assert "OK" in p.stdout, "cursor ask produced no output"
-    assert dt < 90, f"cursor ask mode took {dt:.0f}s — may have regressed to the agent harness"
 
 
 @live

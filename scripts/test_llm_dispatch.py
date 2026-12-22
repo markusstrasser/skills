@@ -35,6 +35,12 @@ class DispatchCoreTest(unittest.TestCase):
             self.assertNotIn("max_tokens", resolved, name)
             self.assertFalse(resolved.get("search"), name)
 
+    def test_retired_grok_names_fail_with_a_successor(self) -> None:
+        with self.assertRaisesRegex(ValueError, "retired 2026-12-21.*claude_review"):
+            llm_dispatch.resolve_profile("grok_review")
+        with self.assertRaisesRegex(ValueError, "retired 2026-12-21.*claude_review"):
+            llm_dispatch.map_model_to_profile("grok-4.7-high")
+
     def test_dispatch_success_writes_output_and_meta(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

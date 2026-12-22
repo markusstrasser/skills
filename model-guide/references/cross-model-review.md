@@ -11,8 +11,7 @@ Opus 5.6 (max for architecture): architectural/professional judgment and impleme
 GPT-6.3 Astra: terminal/tool/process critique and structured failure search (hard).
 GPT-6.2 Sol: mechanical and bulk work at low effort.
 GPT-6.3 Astra at high or higher effort: quantitative analysis and consequential decisions.
-[stale 2026-10-30] Grok 4.7 high (Cursor opt-in, or Grok Build headless in the repo): repo-grounded premise falsification after live preflight.
-Reviews since 2026-10-30 (Markus): Astra, or Opus when Astra's plan binds; no Cursor or Grok.
+Reviewer choice (Markus): Astra, or Opus when Astra's plan binds.
 Ground truth: tests, git, databases, source documents, primary web pages.
 ```
 

@@ -135,18 +135,15 @@ design against the ACTUAL code, cite file:line — which findings are already-ha
 genuinely-open"` (Composer 2.5, the old lane, was retired 2026-10-07). They routinely
 **overturn the cold round's "must-build" list** (lived 2026-06-16: a cold round flagged the release
 boundary + overlay model + retraction as "build these"; repo-grounded review showed all three already
-built but *dark/unwired* — changing the decision from greenfield to convergence). **NEVER route
-opus/gpt/sonnet through cursor-agent** (#g 2026-06-18: off-policy + separately metered;
-hook-enforced by `pretool-cursor-model-guard.py`, which since 2026-10-07 admits only exact
-`grok-4.7-*` slugs). The repo-grounding comes from LIVE REPO ACCESS (a read-only sandbox rooted at
+built but *dark/unwired* — changing the decision from greenfield to convergence). The repo-grounding comes from LIVE REPO ACCESS (a read-only sandbox rooted at
 the repo), not the model. For any non-repo arch critique (cold cross-lab via
 llmx), use a FRONTIER tier (opus / gpt-high), never a weak model — a sonnet repo-critique once built
 a "HALT, reverse the spine" conclusion on a search-error false premise.
 
 **Scale to a PANEL of 3–6 repo-grounded agents for a codebase-coupled arch decision** (operator
 directive 2026-06-16, "whatever it takes for good design") — read-only `codex exec` lanes on
-gpt-6.3-astra (low effort; `gpt-6.2-sol` high on a plan limit), or Claude subagents; add the opt-in
-Cursor `grok-4.7-*` lane for a second repo-grounded lab. Model diversity also comes from a SEPARATE
+gpt-6.3-astra (low effort; `gpt-6.2-sol` high on a plan limit), or Claude subagents for a second
+repo-grounded lab. Model diversity also comes from a SEPARATE
 cold cross-lab pass (llmx gemini/gpt) scoped to generic, non-repo-specific design critique. The
 repo-grounded panel is ROLE-diverse: **≥1 dedicated FACT-CHECKER** tasked to resolve EVERY `file:line` / count / zero-consumer
 claim in the plan → PRESENT / ABSENT / MISMATCH, plus arch/spine critics and **≥1 innovation /

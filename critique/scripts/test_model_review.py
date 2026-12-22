@@ -1026,117 +1026,15 @@ class AxisResolutionTest(unittest.TestCase):
             ["arch", "domain", "alternatives"],
         )
 
-    def test_grok_axis_resolves_to_exact_repo_workspace_profile(self) -> None:
-        axes = model_review.resolve_axes("standard,grok")
-        self.assertIn("grok", axes)
-        self.assertTrue(model_review.axis_needs_repo_workspace("grok"))
-        self.assertFalse(model_review.axis_needs_repo_workspace("claude"))
-        self.assertEqual(model_review.AXES["grok"]["profile"], "grok_review")
-        profile = model_review.dispatch_core.PROFILES["grok_review"]
-        self.assertEqual(profile.model, "grok-4.7-high")
-        self.assertEqual(profile.provider, "cursor")
-        self.assertEqual(model_review._resolved_axis_timeout("grok"), 1200)
-        self.assertGreater(
-            model_review._parallel_dispatch_wait_default(["grok"]),
-            model_review._resolved_axis_timeout("grok"),
-        )
-
     def test_claude_axis_has_long_review_timeout_and_executor_headroom(self) -> None:
         from shared.llm_dispatch import PROFILES
 
         self.assertEqual(model_review._resolved_axis_timeout("claude"), 3600)
         self.assertEqual(PROFILES["claude_review"].reasoning_effort, "max")
         self.assertGreater(
-            model_review._parallel_dispatch_wait_default(["grok", "claude"]),
+            model_review._parallel_dispatch_wait_default(["glm", "claude"]),
             model_review._resolved_axis_timeout("claude"),
         )
-
-    def test_call_cursor_repo_agent_uses_exact_read_only_workspace_command(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            context_path = root / "context.md"
-            context_path.write_text("# packet\nclaim: foo exists\n")
-            output_path = root / "grok-output.md"
-            completed = model_review.subprocess.CompletedProcess(
-                [], 0, stdout="## Premises checked\nOK\n", stderr=""
-            )
-            with (
-                patch.object(
-                    model_review,
-                    "_resolve_cursor_agent_bin",
-                    return_value="/usr/bin/cursor-agent",
-                ),
-                patch.object(model_review, "_run_cursor_command", return_value=completed) as run,
-            ):
-                result = model_review._call_cursor_repo_agent(
-                    model="grok-4.7-high",
-                    project_dir=root,
-                    context_path=context_path,
-                    prompt="Review this.",
-                    output_path=output_path,
-                    timeout=30,
-                )
-
-            self.assertEqual(result["exit_code"], 0)
-            command = run.call_args.args[0]
-            self.assertIn("--mode", command)
-            self.assertEqual(command[command.index("--mode") + 1], "ask")
-            self.assertEqual(command[command.index("--model") + 1], "grok-4.7-high")
-            self.assertEqual(command[command.index("--workspace") + 1], str(root.resolve()))
-            self.assertEqual(run.call_args.kwargs["cwd"], root)
-            self.assertIn("OK", output_path.read_text())
-
-    def test_call_cursor_repo_agent_refuses_retired_alias(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            context_path = root / "context.md"
-            context_path.write_text("packet")
-            result = model_review._call_cursor_repo_agent(
-                model="grok-4.5-xhigh",
-                project_dir=root,
-                context_path=context_path,
-                prompt="Review this.",
-                output_path=root / "output.md",
-                timeout=30,
-            )
-        self.assertEqual(result["exit_code"], 1)
-        self.assertIn("non-canonical", result["error"])
-
-    def test_cursor_runner_uses_isolated_popen_not_subprocess_run(self) -> None:
-        process = MagicMock()
-        process.returncode = 0
-        process.communicate.return_value = ("OK\n", "")
-        with patch.object(model_review.subprocess, "Popen", return_value=process) as popen:
-            completed = model_review._run_cursor_command(
-                ["/usr/bin/cursor-agent", "models"],
-                input_text="probe",
-                timeout=30,
-                cwd=Path("/tmp/workspace"),
-            )
-
-        self.assertEqual(completed.returncode, 0)
-        self.assertEqual(completed.stdout, "OK\n")
-        self.assertTrue(popen.call_args.kwargs["start_new_session"])
-        self.assertEqual(popen.call_args.kwargs["cwd"], "/tmp/workspace")
-        process.communicate.assert_called_once_with(input="probe", timeout=30)
-
-    def test_dispatch_grok_requires_project_dir(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            review_dir = root / "review"
-            review_dir.mkdir()
-            context_path = root / "context.md"
-            context_path.write_text("packet")
-            result = model_review.dispatch(
-                review_dir,
-                {"grok": context_path},
-                ["grok"],
-                "Review this",
-                False,
-                project_dir=None,
-            )
-        self.assertEqual(result["grok"]["exit_code"], 1)
-        self.assertEqual(result["grok"]["failure_reason"], "repo_workspace_requires_project_dir")
 
 
 class StructuralAssumptionsTest(unittest.TestCase):
@@ -1538,31 +1436,34 @@ class ModelReviewMainTest(unittest.TestCase):
         ):
             self.assertEqual(model_review.main(), 0)
             mock_preflight.assert_called_once_with(
-                Path.cwd().resolve(), include_grok=False, include_gemini=True
+                Path.cwd().resolve(), include_gemini=True
             )
 
-    def test_cli_preflight_opts_into_grok_for_requested_project(self) -> None:
+    def test_cli_preflight_probes_the_requested_project(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
-            project_dir = Path(temp_dir)
             with (
                 patch.object(model_review, "run_preflight", return_value=0) as preflight,
                 patch.object(
                     model_review.sys,
                     "argv",
-                    [
-                        "model-review.py",
-                        "--preflight",
-                        "--axes",
-                        "grok",
-                        "--project",
-                        str(project_dir),
-                    ],
+                    ["model-review.py", "--preflight", "--axes", "glm", "--project", temp_dir],
                 ),
             ):
                 self.assertEqual(model_review.main(), 0)
-            preflight.assert_called_once_with(
-                project_dir.resolve(), include_grok=True, include_gemini=False
-            )
+            preflight.assert_called_once_with(Path(temp_dir).resolve(), include_gemini=False)
+
+    def test_preflight_refuses_a_retired_axis_before_probing(self) -> None:
+        stderr = io.StringIO()
+        with (
+            patch.object(model_review, "run_preflight") as preflight,
+            patch.object(
+                model_review.sys, "argv", ["model-review.py", "--preflight", "--axes", "grok"]
+            ),
+            contextlib.redirect_stderr(stderr),
+        ):
+            self.assertEqual(model_review.main(), 1)
+        preflight.assert_not_called()
+        self.assertIn("retired 2026-12-21", stderr.getvalue())
 
     def test_cli_rejects_removed_greedy_context_files_flag(self) -> None:
         with (
@@ -1592,11 +1493,12 @@ class ModelReviewMainTest(unittest.TestCase):
         ):
             self.assertEqual(model_review.main(), 1)
         preflight.assert_called_once_with(
-            Path.cwd().resolve(), include_grok=False, include_gemini=True,
+            Path.cwd().resolve(), include_gemini=True,
             subscription_model="gpt-6.3-astra",
         )
 
-    def test_grok_preflight_failure_blocks_before_review_dispatch(self) -> None:
+    def test_retired_grok_axis_is_refused_before_dispatch(self) -> None:
+        stderr = io.StringIO()
         with tempfile.TemporaryDirectory() as temp_dir:
             project_dir = Path(temp_dir)
             context_path = project_dir / "context.md"
@@ -1615,15 +1517,17 @@ class ModelReviewMainTest(unittest.TestCase):
                         "standard,grok",
                     ],
                 ),
-                patch.object(
-                    model_review,
-                    "run_grok_preflight",
-                    return_value=(1, {"ok": False, "registry": {"ok": False}}),
-                ),
                 patch.object(model_review, "create_review_dir") as create_review_dir,
+                patch.object(model_review, "dispatch") as dispatch,
+                contextlib.redirect_stderr(stderr),
             ):
                 self.assertEqual(model_review.main(), 1)
-            create_review_dir.assert_not_called()
+        create_review_dir.assert_not_called()
+        dispatch.assert_not_called()
+        self.gemini_selection.assert_not_called()
+        self.mock_run_premise_scout.assert_not_called()
+        self.assertIn("retired 2026-12-21", stderr.getvalue())
+        self.assertIn("use `claude` or `glm`", stderr.getvalue())
 
     def test_main_accepts_explicit_extract_flag(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -2541,45 +2445,6 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(return_code, 0)
         self.assertTrue(payload["live_subscription_entitlement"]["ok"])
         self.assertTrue(payload["live_subscription_entitlement"]["cached"])
-        self.assertNotIn("grok_preflight", payload)
-
-    def test_grok_probe_is_opt_in_and_uses_requested_project(self) -> None:
-        import subprocess
-
-        def fake_run(args, **_kwargs):
-            if args[1:3] == ["info", "--json"]:
-                return self._completed(args, exit_code=0, stdout='{"cli_providers": {}}')
-            if args[1:3] == ["chat", "--dry-run"]:
-                return self._completed(
-                    args,
-                    exit_code=0,
-                    stdout='{"auth": "subscription", "transport": "claude-cli"}',
-                )
-            if args[1] == "probe":
-                return self._completed(
-                    args,
-                    exit_code=0,
-                    stdout='{"verdict": "available", "status_code": 0}',
-                )
-            raise AssertionError(f"unexpected preflight subprocess: {args}")
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_dir = Path(temp_dir)
-            with (
-                patch("shutil.which", return_value="/usr/bin/llmx"),
-                patch.object(subprocess, "run", side_effect=fake_run),
-                patch.object(
-                    model_review,
-                    "run_grok_preflight",
-                    return_value=(0, {"ok": True, "model": "grok-4.7-high"}),
-                ) as grok_preflight,
-            ):
-                return_code = model_review.run_preflight(project_dir, include_grok=True)
-            payload = json.loads((project_dir / ".model-review/preflight-latest.json").read_text())
-
-        self.assertEqual(return_code, 0)
-        grok_preflight.assert_called_once_with(project_dir.resolve())
-        self.assertTrue(payload["grok_preflight"]["ok"])
 
 
 class GeminiPreflightTest(unittest.TestCase):
@@ -2668,160 +2533,7 @@ class GeminiPreflightTest(unittest.TestCase):
         self.assertTrue(model_review.preflight_needs_gemini({"standard"}))
         self.assertTrue(model_review.preflight_needs_gemini({"correctness", "arch"}))
         self.assertFalse(model_review.preflight_needs_gemini({"correctness", "formal"}))
-        self.assertFalse(model_review.preflight_needs_gemini({"grok"}))
-
-
-class GrokPreflightTest(unittest.TestCase):
-    @staticmethod
-    def _completed(args: list[str], *, exit_code: int, stdout: str = "", stderr: str = ""):
-        return model_review.subprocess.CompletedProcess(
-            args, exit_code, stdout=stdout, stderr=stderr
-        )
-
-    def test_exact_registry_and_unrevealed_repo_canary_are_required(self) -> None:
-        calls: list[tuple[list[str], dict]] = []
-
-        def fake_cursor(args, **kwargs):
-            calls.append((list(args), dict(kwargs)))
-            if args[1:] == ["models"]:
-                return self._completed(
-                    args,
-                    exit_code=0,
-                    stdout="grok-4.7-high - Cursor Grok 4.7\n",
-                )
-            prompt = str(kwargs.get("input_text") or "")
-            if "current git commit" in prompt:
-                self.assertNotIn("abc123def456", prompt)
-                return self._completed(args, exit_code=0, stdout="GROK45_REPO_OK abc123def456\n")
-            raise AssertionError(f"unexpected preflight subprocess: {args}")
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_dir = Path(temp_dir)
-            with (
-                patch.object(
-                    model_review,
-                    "_resolve_cursor_agent_bin",
-                    return_value="/usr/bin/cursor-agent",
-                ),
-                patch.object(
-                    model_review, "_run_cursor_command", side_effect=fake_cursor
-                ) as cursor_run,
-                patch.object(
-                    model_review.subprocess,
-                    "run",
-                    return_value=self._completed(["git"], exit_code=0, stdout="abc123def456\n"),
-                ),
-            ):
-                return_code, payload = model_review.run_grok_preflight(project_dir)
-
-        self.assertEqual(return_code, 0)
-        self.assertTrue(payload["registry"]["exact_slug_present"])
-        self.assertTrue(payload["repo_canary"]["response_exact_ok"])
-        cursor_dispatches = [args for args, _ in calls if "--model" in args]
-        self.assertEqual(len(cursor_dispatches), 1)
-        for command in cursor_dispatches:
-            self.assertEqual(command[command.index("--mode") + 1], "ask")
-            self.assertEqual(command[command.index("--model") + 1], "grok-4.7-high")
-            self.assertEqual(command[command.index("--workspace") + 1], str(project_dir.resolve()))
-        cursor_calls = [call for call in cursor_run.call_args_list if "--model" in call.args[0]]
-        self.assertEqual(len(cursor_calls), 1)
-        self.assertTrue(all(call.kwargs["cwd"] == project_dir.resolve() for call in cursor_calls))
-
-    def test_missing_exact_registry_slug_stops_before_model_dispatch(self) -> None:
-        completed = self._completed(
-            ["cursor-agent", "models"],
-            exit_code=0,
-            stdout="grok-4.7-low - Grok 4.7 Low\n",
-        )
-        with tempfile.TemporaryDirectory() as temp_dir:
-            with (
-                patch.object(
-                    model_review,
-                    "_resolve_cursor_agent_bin",
-                    return_value="/usr/bin/cursor-agent",
-                ),
-                patch.object(model_review, "_run_cursor_command", return_value=completed) as run,
-            ):
-                return_code, payload = model_review.run_grok_preflight(Path(temp_dir))
-
-        self.assertEqual(return_code, 1)
-        self.assertFalse(payload["registry"]["exact_slug_present"])
-        self.assertEqual(run.call_count, 1)
-
-    def test_repo_canary_cannot_pass_by_echoing_a_prompted_hash(self) -> None:
-        def fake_cursor(args, **kwargs):
-            if args[1:] == ["models"]:
-                return self._completed(
-                    args,
-                    exit_code=0,
-                    stdout="grok-4.7-high - Cursor Grok 4.7\n",
-                )
-            prompt = str(kwargs.get("input_text") or "")
-            self.assertNotIn("abc123def456", prompt)
-            return self._completed(args, exit_code=0, stdout="GROK45_REPO_OK 000000000000\n")
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            with (
-                patch.object(
-                    model_review,
-                    "_resolve_cursor_agent_bin",
-                    return_value="/usr/bin/cursor-agent",
-                ),
-                patch.object(model_review, "_run_cursor_command", side_effect=fake_cursor),
-                patch.object(
-                    model_review.subprocess,
-                    "run",
-                    return_value=self._completed(["git"], exit_code=0, stdout="abc123def456\n"),
-                ),
-            ):
-                return_code, payload = model_review.run_grok_preflight(Path(temp_dir))
-
-        self.assertEqual(return_code, 1)
-        self.assertFalse(payload["repo_canary"]["response_exact_ok"])
-
-    def test_repo_canary_clears_receipts_and_uses_exact_first_twelve(self) -> None:
-        full_head = "abc123def4567890abc123def4567890abc123de"
-
-        def fake_cursor(args, **kwargs):
-            if args[1:] == ["models"]:
-                return self._completed(
-                    args,
-                    exit_code=0,
-                    stdout="grok-4.7-high - Cursor Grok 4.7\n",
-                )
-            project_dir = Path(kwargs["cwd"])
-            self.assertFalse((project_dir / ".model-review/grok-preflight-latest.json").exists())
-            self.assertFalse((project_dir / ".model-review/preflight-latest.json").exists())
-            return self._completed(args, exit_code=0, stdout="GROK45_REPO_OK abc123def456\n")
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            project_dir = Path(temp_dir)
-            receipt_dir = project_dir / ".model-review"
-            receipt_dir.mkdir()
-            for name in ("grok-preflight-latest.json", "preflight-latest.json"):
-                (receipt_dir / name).write_text(
-                    json.dumps({"expected": f"GROK45_REPO_OK {full_head[:12]}"})
-                )
-            with (
-                patch.object(
-                    model_review,
-                    "_resolve_cursor_agent_bin",
-                    return_value="/usr/bin/cursor-agent",
-                ),
-                patch.object(model_review, "_run_cursor_command", side_effect=fake_cursor),
-                patch.object(
-                    model_review.subprocess,
-                    "run",
-                    return_value=self._completed(["git"], exit_code=0, stdout=f"{full_head}\n"),
-                ) as git_run,
-            ):
-                return_code, payload = model_review.run_grok_preflight(project_dir)
-
-        self.assertEqual(return_code, 0)
-        self.assertEqual(payload["workspace_hygiene"]["prior_receipts_removed"], 2)
-        self.assertEqual(payload["repo_head"]["challenge_length"], 12)
-        self.assertNotIn(full_head[:12], json.dumps(payload))
-        self.assertEqual(git_run.call_args.args[0][-3:], ["rev-parse", "--verify", "HEAD"])
+        self.assertFalse(model_review.preflight_needs_gemini({"glm"}))
 
 
 class VerifyClaimsAnchorResolutionTest(unittest.TestCase):

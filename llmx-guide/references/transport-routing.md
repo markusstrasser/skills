@@ -59,7 +59,7 @@ Falls back to API for:
   2026-11-30) and returns the object as JSON text. llmx sends Claude Code `--json-schema`, Codex
   `--output-schema` in OpenAI strict form (every property required, `additionalProperties: false`;
   the unnormalized form failed with 400 invalid_json_schema, likely the 2026-06-18 break) and agy
-  `--json-schema` in the Gemini dialect. Other CLIs (cursor, grok, opencode) still refuse it on
+  `--json-schema` in the Gemini dialect. Other CLIs (opencode) still refuse it on
   `--subscription`.
 - `--max-tokens` forces API because Gemini CLI defaults to 8K with no override
 - `--output` works with both CLI and API transport (Python-level, not shell)

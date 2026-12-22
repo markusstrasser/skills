@@ -26,9 +26,8 @@ Optional axes are outside the presets:
 | `formal` | Math, Bayes/stats, proofs or formal invariants; `formal_review` profile at high effort |
 | `gaps`, `domain`, `alternatives` | Extra Gemini calls for mechanism, domain facts or alternative approaches. Each uses the selected Gemini transport. |
 | `glm` | Explicit additional model family; metered profile |
-| `grok` | Off since 2026-10-30 (Markus: reviews run on Astra or Opus, no Cursor/Grok). Was: repo-grounded premise falsification; exact Cursor registry and repo canary required |
 
-The `composer` axis was retired 2026-10-07 (Composer 2.5 outdated); `model-review.py` refuses it with a pointer and `review_gate` blocks a manifest that still names it.
+The `composer` and `grok` axes are retired: `model-review.py` refuses them before dispatch and names the replacement (`claude` or `glm`), and `review_gate` blocks a manifest that still names one.
 
 User-facing review normally requires a GPT-backed axis. Pair a lone opt-in cosigner with a GPT axis; `--allow-non-gpt` is an explicit specialized exception, not a default. Do not increase effort merely because a topic feels important.
 
@@ -110,12 +109,11 @@ Gemini axes default to headless Antigravity through `llmx` on the signed-in cons
 
 - `claude_review` uses the current Opus profile through llmx `anthropic` with `auth=subscription` (claude-cli). Never switch to `anthropic-direct`/API by default. The profile locks overrides to `timeout`; API-only output knobs can force billing or fail.
 - General and mechanical GPT profiles use subscription transport. Subscription extraction uses a strict JSON prompt and local parsing because that transport cannot enforce JSON Schema. Do not add API-only `max_tokens` or search controls.
-- The Grok axis pins `grok-4.7-high` (no `cursor-` prefix, verified live 2026-09-23) in a read-only repo workspace and fails closed on exact-registry or unrevealed HEAD-canary drift. Bare `grok-4.7` means xAI / Grok Build; llmx Cursor is packet-only. Probe the intended repo with `model-review.py --preflight --axes grok --project "$(pwd)"`.
-- Plain `--preflight` performs import/routing checks plus a cached live subscription entitlement call; it makes no Grok call unless `--axes grok` is supplied.
+- Plain `--preflight` performs import/routing checks plus a cached live subscription entitlement call.
 - For an explicitly Gemini/GPT-only panel, use `--preflight --axes arch,correctness --preflight-subscription-model gpt-6.3-astra` to check its actual subscription route. The default subscription probe is Claude; a failed selected route still blocks.
 - Fable is not a script axis. Historical `fable-subagent` instructions are superseded. A Fable-specific request needs the current [model guide](../../model-guide/SKILL.md) and its verified transport/billing procedure; do not treat an Agent model pin as proof of the served model.
 
-The executor derives its internal collection wait from the longest selected profile. Set the outer tool timeout above it: `660000` ms for standard, `1230000` ms with Grok, `3630000` ms with Opus Max. When the tool cannot wait that long, launch asynchronously and inspect the running task/output. A zero-byte artifact or timeout is transport failure, not reviewer evidence.
+The executor derives its internal collection wait from the longest selected profile. Set the outer tool timeout above it: `660000` ms for standard, `3630000` ms with Opus Max. When the tool cannot wait that long, launch asynchronously and inspect the running task/output. A zero-byte artifact or timeout is transport failure, not reviewer evidence.
 
 There is **no wall-clock budget by default**. Use `--budget-seconds SEC` only for a requested time box. It covers parallel axis dispatch plus extraction; the premise scout has a separate fixed timeout. The full selected profile must fit in the remaining budget: calls are skipped, never truncated. A cap below the largest resolved timeout is a triage configuration error. Dispatch records `budget_exhausted` / `budget_insufficient_for_profile` and partial or `incomplete_all_skipped` receipts (exit 2); do not report that as a completed review.
 

@@ -52,10 +52,8 @@
 - [ ] Expensive by structure (`high`/`xhigh` only); don't promote to default cosigner or extractor without `evals/critique_replay` measurement.
 - [ ] Weight its reasoning on impossibility/contradiction flags; don't treat its factual recall as ground truth without sources.
 
-### After Grok 4.7 (repo-grounded critique / Cursor pool / agentic niche)
-- [ ] Confirm preflight passed exact registry slug `grok-4.7-high` (no `cursor-` prefix) and the unrevealed repo-HEAD canary.
-- [ ] Confirm transport was `cursor-agent --mode ask --workspace` for critique (receipt `transport: cursor-agent-workspace`) — not llmx packet-only cursor.
-- [ ] Re-run 1–2 of its load-bearing greps yourself; weight reasoning, not asserted facts.
+### After Grok 4.7 (metered xAI API)
+- [ ] Check its load-bearing claims against the source yourself; weight reasoning, not asserted facts.
 - [ ] Do not treat CursorBench / vendor coding scores as decisive (Cursor blog: training contamination).
 - [ ] Hard physics / CritPt-shaped claims: distrust — AA CritPt 15%; escalate to GPT-6.3 Astra.
-- [ ] If xAI API path was attempted: 403 `API key is currently blocked` is a **key** problem, not EU geo.
+- [ ] On a failed call: 403 `API key is currently blocked` is a **key** problem, not EU geo.

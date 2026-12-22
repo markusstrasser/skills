@@ -273,21 +273,6 @@ PROFILES: dict[str, DispatchProfile] = {
         input_token_limit=120000,
         allowed_overrides=("timeout",),
     ),
-    "grok_review": DispatchProfile(
-        # Opt-in repo-grounded cosigner. model-review.py invokes cursor-agent
-        # directly with --mode ask and --workspace; llmx's Cursor chat transport
-        # is intentionally packet-only. The exact slug is registry-bound and
-        # preflighted before every Grok-axis dispatch.
-        name="grok_review",
-        intent="Grok 4.7 repo-grounded adversarial review (opt-in cosigner)",
-        provider="cursor",
-        model="grok-4.7-high",
-        timeout=1200,
-        auth="subscription",
-        mode="chat",
-        input_token_limit=120000,
-        allowed_overrides=("timeout",),
-    ),
 }
 
 PROFILES["sol_extract"] = replace(
@@ -301,10 +286,16 @@ _COMPOSER_RETIRED = (
     "premise checks run as `codex exec -s read-only -C <repo> -m gpt-6.3-astra -c model_reasoning_effort=low` (the /critique "
     "premise scout)"
 )
+_GROK_RETIRED = (
+    "the Grok review route was retired 2026-12-21 because the Cursor CLI is uninstalled; "
+    "use `claude_review` or `glm_review` for a third lineage"
+)
 RETIRED_PROFILES = {
     "composer_review": _COMPOSER_RETIRED,
     "composer_screen": _COMPOSER_RETIRED,
+    "grok_review": _GROK_RETIRED,
 }
+RETIRED_MODELS = {"grok-4.7-high": _GROK_RETIRED}
 
 MODEL_TO_PROFILE = {
     "gemini-3.1-flash-lite-preview": "observe_bulk",
@@ -314,7 +305,6 @@ MODEL_TO_PROFILE = {
     PROFILES["sol_extract"].model: "sol_extract",
     "claude-opus-5": "claude_review",
     "glm-5.2": "glm_review",
-    "grok-4.7-high": "grok_review",
 }
 
 
@@ -615,6 +605,8 @@ def provider_response_schema(provider: str, schema: dict[str, Any] | None) -> di
 
 
 def map_model_to_profile(model: str) -> str:
+    if model in RETIRED_MODELS:
+        raise ValueError(f"model '{model}' is retired: {RETIRED_MODELS[model]}")
     if model not in MODEL_TO_PROFILE:
         raise ValueError(f"no profile mapping defined for model '{model}'")
     return MODEL_TO_PROFILE[model]

@@ -26,7 +26,6 @@ import fnmatch
 import json
 import os
 import re
-import signal
 import shutil
 import subprocess
 import sys
@@ -434,45 +433,6 @@ Ranked list of the 5 most impactful changes, each with a testable verification c
 ## 6. Blind Spots In My Own Analysis
 Where should you distrust my assessment?""",
     },
-    "grok": {
-        # Repo-grounded: dispatch through cursor-agent --workspace=project, not
-        # llmx's neutral packet-only Cursor cwd. Preflight binds this axis to the
-        # exact live registry slug and proves a read-only repo canary first.
-        "label": "Grok 4.6 (repo-grounded Cursor agent)",
-        "profile": "grok_review",
-        "repo_workspace": True,
-        "prompt": """\
-<system>
-You are reviewing as an independent cosigner — SpaceXAI Grok 4.6 — with READ-ONLY access to the real repo workspace (not just the design packet). Your job is to FALSIFY premises and find what packet-only reviewers miss: dead callers, missing join keys, already-shipped helpers, wrong paths. Be concrete. Cite file:line from tools, not from memory. COMMIT to verdicts. It is {date}.
-Budget: ~2000 words. Dense tables and lists over prose.
-FIRST: use Read/Grep (or equivalent) on cited paths before judging the design. Do not invent file contents.
-</system>
-
-{question}
-
-RESPOND WITH EXACTLY THESE SECTIONS:
-
-## 1. Premises checked against the repo
-For each load-bearing claim in the packet: verified / falsified / unverified — with the tool evidence (path + what you saw).
-
-## 2. Strengths and Weaknesses
-What holds up and what doesn't. Reference actual code/config from the workspace.
-
-## 3. What Was Missed
-Dead dispatch sites, missing callers, join-key gaps, already-existing helpers the plan reinvents.
-
-## 4. Better Approaches
-Agree (refine) / Disagree (alternative) / Upgrade — only after premises are checked.
-
-## 5. Top 5 Priorities
-Ranked with testable verification criteria (commands or file:line checks).
-
-## 6. Goals & Principles Alignment
-{principles_instruction}
-
-## 7. Blind Spots In My Own Analysis
-Where should you distrust this assessment?""",
-    },
 }
 
 # 2×2 cell metadata: family × lens (inspectable in coverage.json).
@@ -575,11 +535,9 @@ def write_structural_assumptions_artifact(review_dir: Path, assumptions: list[st
 
 
 # Presets map a single name to a list of axes.
-# `claude` (subscription profile), `glm` (Z.ai GLM-5.2, metered
-# OpenRouter — a genuinely NEW fourth lab), and `grok` (Grok 4.6 via a
-# read-only cursor-agent repo workspace) are opt-in cosigners — intentionally
-# NOT in any preset. Request explicitly with `--axes standard,<axis>`.
-# The `composer` axis was retired 2026-10-07 (see RETIRED_AXES).
+# `glm` (Z.ai GLM-5.2, metered OpenRouter — a separate lab) is an opt-in
+# cosigner, intentionally NOT in any preset. Request it with `--axes standard,glm`.
+# Retired axes and presets are refused before dispatch (see RETIRED_AXES).
 #
 # cross2/lens2 = diagonal 2×2 (S_G + M_P). cross4/lens4/standard = full grid.
 # model-review CLI default stays `standard` until evals/critique_replay/ROUTING_VERDICT.md
@@ -587,8 +545,12 @@ def write_structural_assumptions_artifact(review_dir: Path, assumptions: list[st
 RETIRED_AXES = {
     "composer": (
         "Cursor Composer 2.5 was retired 2026-10-07 as outdated (operator decision). "
-        "For a third lineage on a packet use `claude`, `glm` or `grok`; the repo-grounded "
+        "For a third lineage on a packet use `claude` or `glm`; the repo-grounded "
         "premise scout now runs on gpt-6.3-astra (low effort) via `codex exec`."
+    ),
+    "grok": (
+        "the Grok axis was retired 2026-12-21 because the Cursor CLI is uninstalled. "
+        "For a third lineage use `claude` or `glm`."
     ),
     "full": (
         "the `full` preset was removed 2026-11-11 when presets were capped at one Gemini "
@@ -620,8 +582,8 @@ PRESETS = {
 
 # Premise scout runs before packet-only axes (VOI-sequenced review ADR).
 # 90s was too tight: 21/22 runs Jun 1-20 timed out and failed open, making the
-# premise gate vacuous. A real arc-agi repo packet measured 229.5s for cursor-agent
-# ask-mode to complete (2026-06-20), so 360s gives genuine headroom over the observed
+# premise gate vacuous. A real arc-agi repo packet measured 229.5s on the
+# previous scout transport (2026-06-20), so 360s gives genuine headroom over the observed
 # latency. The scout runs `codex exec` (gpt-6.3-astra low); the
 # bound is unchanged and covers a fallback attempt on its own fresh timeout. Cost: serial latency before axes (still well under the 900s overall budget);
 # scout has its own timeout and does not consume axis budget.
@@ -1015,206 +977,6 @@ class PremiseScoutResult(NamedTuple):
     conviction: str | None
 
 
-def _resolve_cursor_agent_bin() -> str | None:
-    for name in ("cursor-agent", "agent"):
-        path = shutil.which(name)
-        if path:
-            return path
-    return None
-
-
-def parse_cursor_model_ids(output: str) -> set[str]:
-    """Parse stable `<model-id> - <label>` rows from `cursor-agent models`."""
-    return {
-        line.split(" - ", 1)[0].strip()
-        for line in output.splitlines()
-        if " - " in line and line.split(" - ", 1)[0].strip()
-    }
-
-
-def _grok_cursor_command(binary: str, project_dir: Path, model: str) -> list[str]:
-    """Build the one allowed Grok critique transport: read-only repo ask mode."""
-    return [
-        binary,
-        "-p",
-        "--mode",
-        "ask",
-        "--trust",
-        "--model",
-        model,
-        "--workspace",
-        str(project_dir.resolve()),
-        "--output-format",
-        "text",
-    ]
-
-
-def _run_cursor_command(
-    command: list[str],
-    *,
-    input_text: str | None = None,
-    timeout: int,
-    cwd: Path | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run Cursor without subprocess.run's macOS/grandchild teardown wedge."""
-    process = subprocess.Popen(
-        command,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        cwd=str(cwd) if cwd is not None else None,
-        start_new_session=True,
-    )
-    try:
-        stdout, stderr = process.communicate(input=input_text, timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except OSError:
-            process.kill()
-        stdout, stderr = process.communicate()
-        raise subprocess.TimeoutExpired(
-            command,
-            timeout,
-            output=stdout,
-            stderr=stderr,
-        ) from exc
-    return subprocess.CompletedProcess(
-        command,
-        process.returncode,
-        stdout=stdout,
-        stderr=stderr,
-    )
-
-
-def _clear_prior_grok_canary_receipts(project_dir: Path) -> int:
-    """Remove prior canary answers before granting repo-workspace access.
-
-    The preflight receipt is written after the canary.  Leaving that receipt in
-    the workspace would let a later run at the same HEAD copy the old answer
-    instead of reading the repository.  Refuse symlinked receipt locations so
-    cleanup cannot escape the target project.
-    """
-
-    review_dir = project_dir / ".model-review"
-    if review_dir.is_symlink():
-        raise RuntimeError(".model-review must not be a symlink")
-    removed = 0
-    for name in ("grok-preflight-latest.json", "preflight-latest.json"):
-        receipt = review_dir / name
-        if receipt.is_symlink():
-            raise RuntimeError(f"{receipt} must not be a symlink")
-        try:
-            receipt.unlink()
-        except FileNotFoundError:
-            continue
-        except OSError as exc:
-            raise RuntimeError(f"cannot clear prior Grok receipt {receipt}: {exc}") from exc
-        removed += 1
-    return removed
-
-
-def run_grok_preflight(project_dir: Path) -> tuple[int, dict]:
-    """Prove the exact registry slug and an unrevealed repo read before dispatch."""
-    project_dir = project_dir.expanduser().resolve()
-    profile = dispatch_core.PROFILES["grok_review"]
-    model = profile.model
-    checks: dict = {
-        "model": model,
-        "workspace": str(project_dir),
-        "read_only_mode": "ask",
-    }
-    binary = _resolve_cursor_agent_bin()
-    checks["cursor_agent"] = {"ok": bool(binary), "path": binary}
-    if not binary:
-        checks["ok"] = False
-        checks["failure"] = "cursor-agent not installed"
-        return 1, checks
-
-    try:
-        registry = _run_cursor_command(
-            [binary, "models"],
-            timeout=30,
-        )
-    except subprocess.TimeoutExpired:
-        checks["registry"] = {"ok": False, "error": "timeout after 30s"}
-        checks["ok"] = False
-        return 1, checks
-    live_models = parse_cursor_model_ids(registry.stdout or "")
-    checks["registry"] = {
-        "ok": registry.returncode == 0 and model in live_models,
-        "exit_code": registry.returncode,
-        "exact_slug_present": model in live_models,
-        "stderr": stderr_excerpt(registry.stderr),
-    }
-    if not checks["registry"]["ok"]:
-        checks["ok"] = False
-        return 1, checks
-
-    try:
-        removed_receipts = _clear_prior_grok_canary_receipts(project_dir)
-    except RuntimeError as exc:
-        checks["workspace_hygiene"] = {"ok": False, "error": str(exc)}
-        checks["ok"] = False
-        return 1, checks
-    checks["workspace_hygiene"] = {
-        "ok": True,
-        "prior_receipts_removed": removed_receipts,
-    }
-
-    head = subprocess.run(
-        ["git", "-C", str(project_dir), "rev-parse", "--verify", "HEAD"],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    full_head = (head.stdout or "").strip()
-    expected_head = full_head[:12]
-    checks["repo_head"] = {
-        "ok": (
-            head.returncode == 0
-            and len(full_head) >= 12
-            and bool(re.fullmatch(r"[0-9a-fA-F]+", full_head))
-        ),
-        "exit_code": head.returncode,
-        "full_hash_length": len(full_head),
-        "challenge_length": len(expected_head),
-        "stderr": stderr_excerpt(head.stderr),
-    }
-    if not checks["repo_head"]["ok"]:
-        checks["ok"] = False
-        return 1, checks
-
-    repo_expected = f"GROK45_REPO_OK {expected_head}"
-    repo_prompt = (
-        "Use read-only workspace tools to determine the current git commit. Do not modify "
-        "any file. Reply with GROK45_REPO_OK, one space, and exactly the first 12 hexadecimal "
-        "characters of the commit hash. Do not add markdown or explanation."
-    )
-    command = _grok_cursor_command(binary, project_dir, model)
-    try:
-        repo = _run_cursor_command(
-            command,
-            input_text=repo_prompt,
-            timeout=240,
-            cwd=project_dir,
-        )
-    except subprocess.TimeoutExpired:
-        checks["repo_canary"] = {"ok": False, "error": "timeout after 240s"}
-        checks["ok"] = False
-        return 1, checks
-    repo_output = (repo.stdout or "").strip()
-    checks["repo_canary"] = {
-        "ok": repo.returncode == 0 and repo_output == repo_expected,
-        "exit_code": repo.returncode,
-        "response_exact_ok": repo_output == repo_expected,
-        "stderr": stderr_excerpt(repo.stderr),
-    }
-    checks["ok"] = bool(checks["repo_canary"]["ok"])
-    return (0 if checks["ok"] else 1), checks
-
-
 def _extract_json_block(text: str) -> dict | None:
     for match in re.finditer(r"```json\s*(\{.*?\})\s*```", text, re.DOTALL | re.IGNORECASE):
         try:
@@ -1472,86 +1234,6 @@ def run_premise_scout(
     json_path.write_text(json.dumps(parsed, indent=2) + "\n")
     conviction = str(parsed.get("conviction_after") or "unknown")
     return PremiseScoutResult(False, None, md_path, json_path, conviction)
-
-
-def axis_needs_repo_workspace(axis_name: str) -> bool:
-    """True when an axis must use cursor-agent against the actual project."""
-    return bool(AXES.get(axis_name, {}).get("repo_workspace"))
-
-
-def _call_cursor_repo_agent(
-    *,
-    model: str,
-    project_dir: Path,
-    context_path: Path,
-    prompt: str,
-    output_path: Path,
-    timeout: int,
-) -> dict:
-    """Run the exact registry-bound Grok model in read-only workspace ask mode."""
-    expected_model = dispatch_core.PROFILES["grok_review"].model
-    if model != expected_model:
-        return {
-            "exit_code": 1,
-            "size": 0,
-            "latency": 0.0,
-            "error": f"refusing non-canonical Grok model {model!r}; expected {expected_model!r}",
-        }
-    binary = _resolve_cursor_agent_bin()
-    if not binary:
-        return {
-            "exit_code": 1,
-            "size": 0,
-            "latency": 0.0,
-            "error": "cursor-agent not installed",
-        }
-
-    packet = context_path.read_text(errors="replace")
-    if len(packet) > PREMISE_SCOUT_CONTEXT_CAP:
-        packet = packet[:PREMISE_SCOUT_CONTEXT_CAP] + "\n\n[... packet truncated for repo axis ...]"
-    full_prompt = (
-        f"{prompt}\n\n--- DESIGN PACKET (verify claims against the read-only workspace) ---\n"
-        f"{packet}"
-    )
-    command = _grok_cursor_command(binary, project_dir, model)
-    print(
-        f"[repo-axis] cursor-agent model={model} workspace={project_dir}",
-        file=sys.stderr,
-    )
-    started_at = time.time()
-    try:
-        completed = _run_cursor_command(
-            command,
-            input_text=full_prompt,
-            timeout=timeout,
-            cwd=project_dir,
-        )
-    except subprocess.TimeoutExpired:
-        return {
-            "exit_code": 1,
-            "size": 0,
-            "latency": round(time.time() - started_at, 1),
-            "error": f"timeout after {timeout}s",
-        }
-
-    stdout = (completed.stdout or "").strip()
-    stderr = (completed.stderr or "").strip()
-    latency = round(time.time() - started_at, 1)
-    if completed.returncode != 0 or not stdout:
-        return {
-            "exit_code": 1,
-            "size": 0,
-            "latency": latency,
-            "error": (stderr_excerpt(stderr, 500) or f"exit {completed.returncode}"),
-        }
-
-    output_path.write_text(stdout + "\n")
-    return {
-        "exit_code": 0,
-        "size": output_path.stat().st_size,
-        "latency": latency,
-        "error": None,
-    }
 
 
 def context_content_path(value: Path | ContextArtifact) -> Path:
@@ -2350,14 +2032,9 @@ def dispatch(
     has_governance: bool,
     question_overrides: dict[str, str] | None = None,
     budget: DispatchBudget | None = None,
-    project_dir: Path | None = None,
     claude_api: bool = False,
 ) -> dict:
-    """Fire N review calls in parallel (one per axis), wait, return results.
-
-    Most axes go through llmx. Repo-workspace axes use cursor-agent ask mode so
-    their file/caller premises are checked against the actual project.
-    """
+    """Fire N review calls in parallel (one per axis), wait, return results."""
     today = date.today().isoformat()
 
     principles_instruction = {
@@ -2394,35 +2071,14 @@ def dispatch(
         if budget is not None and not budget.can_start(profile_timeout):
             return axis, _budget_skipped_axis(axis, review_dir, budget, profile_timeout)
         context_artifact = ctx_files[axis]
-        if axis_needs_repo_workspace(axis):
-            if project_dir is None:
-                return axis, {
-                    "label": axis_def["label"],
-                    "requested_model": profile_def.model,
-                    "model": profile_def.model,
-                    "exit_code": 1,
-                    "output": str(out_path),
-                    "size": 0,
-                    "failure_reason": "repo_workspace_requires_project_dir",
-                    "stderr": "repo-grounded axis needs --project (workspace path)",
-                }
-            result = _call_cursor_repo_agent(
-                model=profile_def.model,
-                project_dir=project_dir,
-                context_path=context_content_path(context_artifact),
-                prompt=prompts[axis],
-                output_path=out_path,
-                timeout=profile_timeout,
-            )
-        else:
-            result = _call_llmx(
-                profile=profile_def,
-                context_path=context_content_path(context_artifact),
-                context_manifest_path=context_manifest_path(context_artifact),
-                prompt=prompts[axis],
-                output_path=out_path,
-                timeout=profile_timeout,
-            )
+        result = _call_llmx(
+            profile=profile_def,
+            context_path=context_content_path(context_artifact),
+            context_manifest_path=context_manifest_path(context_artifact),
+            prompt=prompts[axis],
+            output_path=out_path,
+            timeout=profile_timeout,
+        )
         entry = {
             "label": axis_def["label"],
             "requested_model": profile_def.model,
@@ -2438,12 +2094,9 @@ def dispatch(
             entry["latency"] = result["latency"]
         if result.get("error"):
             entry["stderr"] = result["error"]
-        if axis_needs_repo_workspace(axis):
-            entry["transport"] = "cursor-agent-workspace"
         # Primary Gemini axis rate-limited -> retry once with the declared fallback profile.
         if (
-            not axis_needs_repo_workspace(axis)
-            and profile_def.provider == "google"
+            profile_def.provider == "google"
             and profile_def.model == GEMINI_PRIMARY_MODEL
             and result["exit_code"] != 0
             and result.get("error")
@@ -2481,8 +2134,7 @@ def dispatch(
         # common path is untouched. Prevents a paid-API outage from silently
         # degrading a touches-everything review to single-model (happened 2026-05-31).
         elif (
-            not axis_needs_repo_workspace(axis)
-            and profile_def.provider == "openai"
+            profile_def.provider == "openai"
             and result["exit_code"] != 0
             and result.get("error")
             and any(m in result["error"].lower() for m in GPT_QUOTA_MARKERS)
@@ -2514,8 +2166,7 @@ def dispatch(
         # Gemini fallback target) -> one named retry on the metered API.
         served = dispatch_core.PROFILES["gpt_general"] if entry.get("fallback_reason", "").startswith("gemini") else profile_def
         if (
-            not axis_needs_repo_workspace(axis)
-            and served.provider == "openai"
+            served.provider == "openai"
             and served.auth == "subscription"
             and entry["exit_code"] != 0
             and _is_plan_limit(str(entry.get("stderr") or ""))
@@ -2586,7 +2237,6 @@ def dispatch_cross_talk(
     has_governance: bool,
     question_overrides: dict[str, str] | None = None,
     budget: DispatchBudget | None = None,
-    project_dir: Path | None = None,
     claude_api: bool = False,
 ) -> dict:
     """Sequential cross-talk: structure lenses first, then mechanism with injected assumptions."""
@@ -2600,7 +2250,6 @@ def dispatch_cross_talk(
             has_governance,
             question_overrides,
             budget=budget,
-            project_dir=project_dir,
             claude_api=claude_api,
         )
 
@@ -2621,7 +2270,6 @@ def dispatch_cross_talk(
         has_governance,
         question_overrides,
         budget=budget,
-        project_dir=project_dir,
         claude_api=claude_api,
     )
     for key, val in struct_result.items():
@@ -2675,7 +2323,6 @@ def dispatch_cross_talk(
                 has_governance,
                 mech_overrides,
                 budget=budget,
-                project_dir=project_dir,
                 claude_api=claude_api,
             )
             for key, val in mech_result.items():
@@ -2691,7 +2338,6 @@ def dispatch_cross_talk(
             has_governance,
             question_overrides,
             budget=budget,
-            project_dir=project_dir,
             claude_api=claude_api,
         )
         for key, val in other_result.items():
@@ -4001,11 +3647,11 @@ def verify_claims(
 
 
 def run_preflight(
-    project_dir: Path | None = None, *, include_grok: bool = False, include_gemini: bool = False,
+    project_dir: Path | None = None, *, include_gemini: bool = False,
     subscription_model: str = "claude-opus-5-6",
     claude_api: bool = False,
 ) -> int:
-    """Probe llmx readiness; optionally prove the Grok transport and the Gemini API key."""
+    """Probe llmx readiness; optionally prove the Gemini route."""
     import shutil
     import subprocess
 
@@ -4145,12 +3791,6 @@ def run_preflight(
     }
 
     project_dir = (project_dir or Path.cwd()).expanduser().resolve()
-    if include_grok:
-        grok_exit, grok_checks = run_grok_preflight(project_dir)
-        checks["grok_preflight"] = {
-            **grok_checks,
-            "ok": grok_exit == 0 and bool(grok_checks.get("ok")),
-        }
     if include_gemini:
         checks["gemini_preflight"] = run_gemini_preflight()
 
@@ -4330,8 +3970,7 @@ def main() -> int:
         action="store_true",
         help=(
             "Probe llmx import/routing plus one cached live subscription entitlement "
-            "call and exit (no review dispatch). Add --axes grok to also prove the "
-            "exact Cursor registry slug and repo workspace."
+            "call and exit (no review dispatch)."
         ),
     )
     parser.add_argument(
@@ -4427,7 +4066,14 @@ def run_review(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         requested_preflight_axes = {
             token.strip() for token in (args.axes or "").split(",") if token.strip()
         }
-        if args.claude_api and args.axes and "claude" not in resolve_axes(args.axes, allow_non_gpt=True):
+        preflight_axes: list[str] = []
+        if args.axes:
+            try:
+                preflight_axes = resolve_axes(args.axes, allow_non_gpt=True)
+            except ValueError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 1
+        if args.claude_api and args.axes and "claude" not in preflight_axes:
             parser.error("--claude-api requires the claude axis")
         preflight_kwargs = {}
         if args.preflight_subscription_model:
@@ -4436,7 +4082,6 @@ def run_review(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
             preflight_kwargs["claude_api"] = True
         return run_preflight(
             preflight_project,
-            include_grok="grok" in requested_preflight_axes,
             include_gemini=preflight_needs_gemini(requested_preflight_axes),
             **preflight_kwargs,
         )
@@ -4532,18 +4177,6 @@ def run_review(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         check = run_gemini_preflight()
         if not check["ok"]:
             print(f"[DEGRADED] Gemini review unavailable: {check['error']}", file=sys.stderr)
-            return 1
-
-    if "grok" in axis_names:
-        grok_exit, grok_checks = run_grok_preflight(project_dir)
-        grok_preflight_path = project_dir / ".model-review" / "grok-preflight-latest.json"
-        grok_preflight_path.parent.mkdir(parents=True, exist_ok=True)
-        grok_preflight_path.write_text(json.dumps(grok_checks, indent=2) + "\n")
-        if grok_exit != 0:
-            print(
-                f"error: Grok axis preflight failed before dispatch; inspect {grok_preflight_path}",
-                file=sys.stderr,
-            )
             return 1
 
     if not args.extract and args.verify:
@@ -4677,7 +4310,6 @@ def run_review(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         bool(governance_path),
         question_overrides,
         budget=budget,
-        project_dir=project_dir,
         claude_api=args.claude_api,
     )
     if budget.active:

@@ -609,12 +609,22 @@ def cmd_triage(args: argparse.Namespace) -> int:
             manifest_axes=manifest_axes,
         )
         axes = manifest_axes or preset or "standard"
-        if "composer" in {a.strip() for a in axes.split(",")}:
+        requested_axes = {a.strip() for a in axes.split(",")}
+        if "grok" in requested_axes:
+            blockers.append(
+                _format_blocker(
+                    "review-gate",
+                    "grok axis retired 2026-12-21 (Cursor CLI uninstalled); model-review "
+                    "refuses it — use claude/glm for a third lineage",
+                    "/critique model --axes standard --context .model-review/plan-close-context.md",
+                )
+            )
+        if "composer" in requested_axes:
             blockers.append(
                 _format_blocker(
                     "review-gate",
                     "composer axis retired 2026-10-07 (Composer 2.5 outdated); model-review "
-                    "refuses it — use claude/glm/grok for a third lineage",
+                    "refuses it — use claude/glm for a third lineage",
                     "/critique model --axes standard --context .model-review/plan-close-context.md",
                 )
             )

@@ -27,8 +27,7 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 | Claude Opus 5.5 | `claude-opus-5-5` | $4 / $20 | Exact id for cryptography, number theory and LLM-pretraining work that Opus 5.6 refuses; still the newest Opus on `agy models` (2026-12-21) |
 | Claude Sonnet 5.6 | `claude-sonnet-5-6` | $2 / $10 | `--subscription` (claude-cli) since 2026-12-21; API default effort `medium` (5.5 was `high`) |
 | Claude Haiku 5.5 | `claude-haiku-5-5` | $0.10 / $0.50 (≤100K prompt), $0.50 / $2.50 above | `--subscription` since 2026-11-10; replaces Haiku 4.5 (the dated `claude-haiku-4-5-20251001` stays routable as claude-cli's helper id) |
-| Grok 4.7 (Cursor pool) | `grok-4.7-{low,medium,high,xhigh}[-fast]` | subscription | **No `cursor-` prefix**; effort is in the slug, `-e` is ignored. Rederive with `cursor-agent models` |
-| Grok 4.7 (Grok Build / xAI) | `grok-4.7` | $2 / $6 | `llmx chat -p grok -m grok-4.7 -e low\|medium\|high\|xhigh`; 500K context. xAI API 403 "key blocked" = key status |
+| Grok 4.7 | `grok-4.7` | $2 / $6 | `llmx chat -p xai -m grok-4.7 -e low\|medium\|high\|xhigh`, metered; 500K context. 403 "key blocked" = key status |
 | Kimi K3 | `kimi-k3` | $3 / $15 | `-p kimi`, metered; max-thinking server-side; temperature 1.0 |
 | GLM-5.2 | `glm-5.2` | | `-p zai` (OpenRouter); effort `high`/`xhigh` only |
 | Qwen 3.8 27B | `cerebras/qwen-3.8-27b` | $0.99 / $1.49 | `-p cerebras`; `-e none` for minimum latency; 131K context |
@@ -58,7 +57,7 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 
 `gemini-3.8-flash` ($0.75/$3.75 intro; still the `-p google`/vision/batch default), `gemini-3.1-pro-preview` (explicit `-m` one-offs only; retired from routing 2026-06-13), `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite` (priced, not routed), `deepseek-flash` on the DeepSeek platform (`-p deepseek`, peak-rate priced $0.30/$1.20).
 
-**Refused by llmx (exit 2 `retired_model`, successor named):** every `gpt-5*` id, `gemini-3-flash-preview`, `gemini-3.5/3.6/3.7-flash`, `gemini-3-pro-preview`, `grok-4`, `grok-4.5`, `grok-4.6` / `cursor-grok-4.6-*`, `grok-4.20-*`, `grok-4-1-fast-*`, `claude-fable-5`, `claude-fable-5-1`, `claude-sonnet-5`, `claude-haiku-4-5` (2026-11-10), `claude-opus-4-8`, `composer-2.5(-fast)`. Full map: `llmx/model_ids.py` `RETIRED_API_MODELS`.
+**Refused by llmx (exit 2 `retired_model`, successor named):** every `gpt-5*` id, `gemini-3-flash-preview`, `gemini-3.5/3.6/3.7-flash`, `gemini-3-pro-preview`, `grok-4`, `grok-4.5`, `grok-4.6`, `cursor-grok-*`, `grok-4.7-{low,medium,high,xhigh}[-fast]`, any `cursor/` or `grok/` prefixed id, `grok-4.20-*`, `grok-4-1-fast-*`, `claude-fable-5`, `claude-fable-5-1`, `claude-sonnet-5`, `claude-haiku-4-5` (2026-11-10), `claude-opus-4-8`, `composer-2.5(-fast)`. The providers `-p cursor`, `-p cursor-cli`, `-p grok` and `-p grok-cli` also exit 2. Full map: `llmx/model_ids.py` `RETIRED_API_MODELS`.
 
 ## Image models
 
@@ -74,7 +73,7 @@ Ids, prices and context windows below come from llmx (`usage_report.PRICING`, `C
 - No provider prefixes needed (`gemini-4-carbon`, not `gemini/gemini-4-carbon`); LiteLLM-style prefixes still parse with a deprecation warning.
 - Hyphens, not dots, for Claude (`claude-opus-5-6`); dots for GPT (`gpt-6.2-sol`).
 - A typo gets a closest-match suggestion ("did you mean …?").
-- Grok 4.7 Cursor slugs have no `cursor-` prefix; `cursor-grok-4.7-*` does not exist.
+- Grok is bare `grok-4.7` with `-p xai`; effort goes in `-e`, never in the slug.
 
 ## Limits and effort quirks
 

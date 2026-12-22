@@ -14,8 +14,7 @@
 | `claude -p --model <id or alias>` for the 2026-11 Claude tiers | Live 2026-11-10, CLI 2.1.321, key stripped: `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5` and the aliases `fable`, `sonnet`, `haiku`, `opus` each answered; JSON `modelUsage` named `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5` respectively | The aliases moved on each release day, so every alias-pinned agent already served the new model before this guide knew it existed. Subscription never permits silent API fallback. |
 | Interactive Claude Code | 2026-12-21: operator set Opus 5.6 via `/model`. Earlier: Opus 5.5 (from 2026-11-10), `claude-fable-5-1[1m]` (2026-09-01 to 2026-09-22) | Existing September 2 local billing evidence is recorded in agent-infra’s Fable memo §10. Plan allowance and current remaining usage are separate. |
 | Claude Agent-tool model pins | Opus pins recovered in the July 29 observations; Fable pins have no later verification here | Treat old failures as dated evidence. For model-sensitive evaluations inspect the provider run record; self-report alone is not independent proof. |
-| Cursor Grok 4.7 | **Verified live 2026-09-23** with `cursor-agent` signed in: `cursor-agent models` lists 4.7 as `grok-4.7-{low,medium,high,xhigh}[-fast]` — no `cursor-` prefix; the 2026-09-22 guess `cursor-grok-4.7-*` does not exist. Critique pin corrected to `grok-4.7-high`. `-e` is ignored on cursor-cli. | The IDE subagent slug `grok-4.7-high-fast` seen 2026-09-22 was already the real CLI form, not a separate IDE-only id. |
-| Grok Build CLI (`~/.grok/bin/grok`) | Updated 1.0.13 → **1.0.41** 2026-09-23; `grok models` now lists `grok-4.7` (default) and `grok-4.7-build-fast`. Live: `grok -p -m grok-4.7` replied; `grok-4.7-max` refused. | Every call carries ~26K tokens of CLI context. llmx default for `-p grok` is `grok-4.7`; |
+| Grok 4.7 (`llmx chat -p xai -m grok-4.7`) | Metered xAI API, the only Grok route | A 403 `API key is currently blocked` is a key-status problem: rotate or unblock the key. |
 | SubQ (`llmx chat -p subq` & `/v1/systemone`) | **Live 2026-12-02** via `SUBQ_API_KEY_METERED`: `GET /v1/models` listed `subq-savant-1.4`, `subq-savant-latest`, `subq-snap-1.1/1.2/latest/preview`; `llmx chat -p subq -e low` returned `OK` from `subq-savant-1.4`; `POST /v1/systemone` returned `200` `noul` probability from `subq-snap-1.2`. | `temperature != 1.0` and `reasoning_effort=none` return 400 (`llmx` clamps/rejects both); `subq-snap-1.2` returns 400 on `/v1/chat/completions`. Standard endpoints retain 60d (no donor/PHI without ZDR). |
 
 Validate the actual lane a
@@ -45,7 +44,7 @@ Mechanics and footguns: `/llmx-guide`.
   (2) it **writes real token counts to the usage ledger**, so vision cost no longer has to be
   estimated (evals/figure_vision_bakeoff had been substituting a `len(response)/4` proxy);
   (3) media **fails loud** rather than being dropped — video to an OpenAI-compat endpoint, an
-  oversized inline upload, or any media sent through a CLI transport (claude-cli/codex/cursor)
+  oversized inline upload, or any media sent through a CLI transport (claude-cli/codex)
   raises, because a model asked about a figure it never received invents an answer.
   Footgun retained for back-compat with the documented convention: in `llmx vision`, `-p` is the
   PROMPT, not `--provider` (use `--provider` to override the inferred one).

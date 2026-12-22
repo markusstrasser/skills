@@ -1,5 +1,9 @@
 # Model Guide Changelog
 
+## 2026-12-21 — Grok review axis and Cursor/Grok CLI routes retired
+
+The Cursor agent CLI and the Grok Build CLI were uninstalled (operator). Both routes had been dead since 2026-10-27/28, and reviews have run on Astra or Opus since 2026-10-30. `/critique` now refuses `--axes grok` before dispatch and points to `claude` or `glm`; the `grok_review` profile is gone. Grok 4.7 stays available on the metered xAI API only (`llmx chat -p xai -m grok-4.7`), with its price, context and vendor-score notes kept in [grok-4-7.md](models/grok-4-7.md).
+
 ## 2026-12-21 — Claude Opus 5.6 and Sonnet 5.6
 
 Opus 5.6 replaced Opus 5.5 as the default Claude, and Sonnet 5.6 replaced Sonnet 5.5 as the cost tier, both at unchanged prices. Sources: the system card, the platform docs and live `claude -p` probes. No local quality measurement exists yet.
