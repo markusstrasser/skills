@@ -14,8 +14,8 @@ Checks take seconds to minutes and never block a cheaper run; after two procedur
 ## 1. Preflight: scale rigor to the spend
 
 - **Local `$0`, Colab, or sub-`$0.50` probes:** Skip `preflight.json`. Run the immutable referee; log 3 lines (hypothesis, score vs strongest control, keep/kill) + one watched episode (row 9).
-- **Paid (`>$5` single/campaign or `>=3` chained runs), multi-hour, or promotion claims:** Run full preflight + `scripts/preflight_check.py preflight.json --arm-score <k/n>`. Paid Modal (`--max-dollars > 0.50`) requires a fresh (`<48h`) SHA-256 `ml-diag-receipt/2` (`~/.claude/rules/ml-spend-and-playtest.md`). Exhaust `$0`/`<$2` low-level/generalist levers and pull `frontier brief --auto . --lenses <lenses>` + `frontier shepard` + `frontier hot --days 7` first; run `$0` mech-interp + trace autopsy + dev eval after every paid run.
-- **Effectiveness > efficiency:** No >20m tuning <20% speedups while score is flat. Details: `references/preflight-gates.md`.
+- **Paid (`>$5` single/campaign or `>=3` chained runs), multi-hour, or promotion claims:** Run full preflight + `scripts/preflight_check.py preflight.json --arm-score <k/n>`. Paid Modal (`--max-dollars > 0.50`) requires a fresh (`<48h`) SHA-256 `ml-diag-receipt/2` (`~/.claude/rules/ml-spend-and-playtest.md`). Probe high-upside cheap/structural levers (`$0`/`<$2`) and pull `frontier brief --auto . --lenses <lenses>` + `frontier shepard` + `frontier hot --days 7` before scaling spend; run `$0` mech-interp + trace autopsy + dev eval after every paid run.
+- **No micro-tuning, yes structural speedups:** Skip >20m chasing <20% speedups while score is flat, **but fix `>3×` loop-throughput bottlenecks immediately** whenever a slow loop starves iteration count or forces short-run myopia. Details: `references/preflight-gates.md`.
 
 0. **Data-vs-Compute Confounder Gate** *(before algo/arch/HP contrasts or graveyard kills)*: Run `scripts/preflight_check.py --check-data-confounders <audit.json> --require-complete` (`tier`: `SCREEN` warns only, never writes Graveyard; `CONFIRM` requires `>=3` seeds or structural proof + fired manipulation checks; `run_purpose: "substrate_fix"` for repairs). Checks teacher ceiling, stomp share `<=25%`, feature/action support (`executed > 0`), KL/prior lag `<=15pp`, and matched sample ratio (`>=0.80`) + non-rising slope before capacity-coupled kills. Tag `regime_validity`: `MECHANISTIC | REGIME_BOUND | VOID_CONFOUNDED`.
 1. **The thing ran:** Known-solvable case scores >0 through this harness; every offered action changes state; effective configs printed and distinct; loader's distinct label or reward values printed; planted defect fails eval.
@@ -49,7 +49,7 @@ Checks take seconds to minutes and never block a cheaper run; after two procedur
 
 Only the last row buys scale (`>=1e8` steps names the small result justifying it).
 
-- **Freeze dead branches:** After 2 valid children of one mechanism fail to beat the strongest trivial policy, freeze and pivot the mechanism.
+- **Pivot dead mechanisms, not whole families:** After 2 valid children of one exact mechanism fail to beat the strongest trivial policy, stop repeating it unchanged and pivot—without locking out the broader research family when a stronger primitive, clean diagnostic, or `>3×` compute multiplier arrives.
 - **Intervene before explaining:** Run a minutes-long causal intervention (toggle rule, force action, ablate input, fork state) first; read full paper body + appendices + code before implementing (`references/preflight-gates.md`).
 - **Bound before searching:** Compute hindsight/offline ceiling first; run one single-comparison test with an explicit 0/N kill branch before a campaign.
 
@@ -57,7 +57,7 @@ Only the last row buys scale (`>=1e8` steps names the small result justifying it
 
 - Sentence 1: headline number beside strongest control (same panel/seeds), plus regime and `regime_validity` (`MECHANISTIC | REGIME_BOUND | VOID_CONFOUNDED`).
 - Confirm wins on a second fresh seed block; print per-suite rows beside pooled means; only call full trainer-state restores "continuation".
-- Before operator playtest (exact SHA): virgin canonical receipt (`>=1M` roots), `$0` mech-interp + failure autopsy under deployed decoding, and exhausted `$0`/`<$2` levers from fresh `frontier` scan.
+- Before operator playtest (exact SHA): virgin canonical receipt (`>=1M` roots), `$0` mech-interp + failure autopsy under deployed decoding, and obvious high-leverage `$0`/`<$2` levers from fresh `frontier` scan tested.
 - Append clean controlled lever results (wins and nulls) to `references/effect-ledger.md`.
 
 ## Where the rest lives

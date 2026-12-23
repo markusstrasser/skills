@@ -9,7 +9,7 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
 # RSI — Active Local-Optimum Breaker & Session Close
 
 Two modes:
-- **Mode 1 — Active RSI (`/rsi`, `/rsi diagnose`, `/rsi harden`)**: mid-project whenever a metric plateaus, two probes miss in one mechanism family, a diagnostic looks suspiciously clean/broken, or a bug slips through that a boundary check should have caught.
+- **Mode 1 — Active RSI (`/rsi`, `/rsi diagnose`, `/rsi harden`)**: mid-project whenever a metric plateaus, two probes miss in one mechanism family, a working baseline may sit on a low ceiling vs a frontier primitive or `>3×` throughput multiplier, a diagnostic looks suspiciously clean/broken, or a bug slips through that a boundary check should have caught.
 - **Mode 2 — Session Close (`/rsi close`)**: cross-harness (Claude Code, Codex, `agy`) single-session retro, noop-biased closeout, and doc/checkpoint sync. Do not run mid-goal unless explicitly invoked.
 
 ---
@@ -32,7 +32,7 @@ Before escalating code, PRs, or compute under uncertainty, climb in order (detai
 
 1. **Stage 0 — Discriminating Formal / Code Check** *(when math, semantics, or invariance is load-bearing)*: Verify equations, units, bounds, masks, or invariances on exact code slices — local check first; run a cross-lab formal proof only when local checks cannot decide.
 2. **Stage 1 — Raw-Trace & `$0` Frozen-Data Probe:** Inspect raw traces (`grep`/`cat`, never summaries) and run `$0` paired sham → 1-step → sustained interventions on existing artifacts before writing training code or spending compute.
-3. **Stage 2 — Cheap / Parallel Prototype** *(for uncertain mechanisms)*: Test surviving mechanisms cheaply before paying full PR/review/landing tax. **Preserve raw receipts, failed discriminators, and reopening criteria** in the owning ledger/memo (optional `one_line <= 140c` signage is non-evidentiary) even when prototype code is discarded.
+3. **Stage 2 — Cheap / Parallel Prototype** *(default open for high-upside bets)*: Test high-upside mechanisms cheaply (`$0` Colab / `<$0.50` / 15–30 min falsification probe) on ceiling upside and falsification cost without waiting for the current baseline to fail first, before paying full PR/review/landing tax. **Preserve raw receipts and what failed** in the owning ledger/memo to prevent amnesiac repetition, not to lock whole families behind `"revisit only if"` gates (optional `one_line <= 140c` signage is non-evidentiary).
 4. **Stage 3 — Land Proven Winners & Disclose L2+ Changes:** Land validated changes and explicitly surface non-obvious reward, eval, metric, data-filter, or architecture changes in the owning artifact/PR.
 
 ### 3. Named-Alternative Reopening & Blind Challenger
