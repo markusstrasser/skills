@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import random
@@ -20,6 +21,49 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 PERSONAL = Path.home() / "Projects/personal/justfile"
+STORIES = Path(__file__).with_name("myths.jsonl").resolve()
+INDEX = Path.home() / ".cache" / "taste" / "myths"
+
+
+def myths(brief, count):
+    """Retrieve the event first. Its editorial scene never enters the query vector."""
+    root = INDEX / hashlib.sha256(STORIES.read_bytes()).hexdigest()
+    root.mkdir(parents=True, exist_ok=True)
+
+    def emb(*args):
+        result = subprocess.run(
+            ["emb", *map(str, args)],
+            cwd=STORIES.parent,
+            check=False,
+            env={**os.environ, "HF_HUB_OFFLINE": "1", "UV_OFFLINE": "1"},
+            capture_output=True,
+            text=True,
+            timeout=150,
+        )
+        if result.returncode:
+            raise RuntimeError(result.stderr[-450:] or result.stdout[-450:])
+        return result.stdout
+
+    with (root / "build.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not (root / "current.json").is_file():
+            emb("embed", STORIES, "-o", root)
+    rows = json.loads(emb("search", root, "-k", count, "--json", "--", brief))
+    if not rows or any(
+        not r["metadata"]["scene"] or not r["metadata"]["url"] for r in rows
+    ):
+        raise ValueError("Missing story or scene in the local myth index")
+    return rows
+
+
+def follow_stories(data, limit):
+    """Leave distinct story routes inspectable even if two of them find the same image."""
+    routes = {
+        "via/" + r["id"]: (local, "media-search", r["metadata"]["scene"], limit)
+        for r in data["myths"]["rows"]
+    }
+    if routes:
+        data.update(collect(routes))
 
 
 def local(kind, query, limit):
@@ -269,6 +313,12 @@ def merge_visual(results, limit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("brief", help="Local description search")
+    parser.add_argument(
+        "--myths",
+        type=int,
+        choices=range(1, 4),
+        help="Search this many sourced stories and run one local visual search per story",
+    )
     parser.add_argument("--visual", help="Concrete local CLIP query, defaults to brief")
     parser.add_argument(
         "--subject", help="Additional short subject or motif for local CLIP"
@@ -307,6 +357,8 @@ def main():
     }
     if args.subject and args.subject != (args.visual or args.brief):
         jobs["subject"] = (local, "media-search", args.subject, k)
+    if args.myths:
+        jobs["myths"] = (myths, args.brief, args.myths)
     for name in args.channel:
         jobs[f"channel/{name}"] = (channel, name, k)
     if args.connections:
@@ -314,6 +366,8 @@ def main():
     if args.lens:
         jobs["lens"] = (lens, args.lens, k)
     data = collect(jobs)
+    if args.myths:
+        follow_stories(data, k)
     exclude(data, seen)
     if "subject" in data:
         merge_visual(data, k)

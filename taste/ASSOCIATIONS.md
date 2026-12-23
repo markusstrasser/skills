@@ -72,6 +72,35 @@ selected inputs to an external model. Keep additional controls local.
 Give every candidate in each comparison the same treatment. Report the
 pool size, exact ranks and a separate assessment of plausible alternatives.
 
+## Find a story between two images
+
+For mythology, scripture, rituals and visual symbolism, describe what happens
+in the first image and what it might cost. Leave names out for the first pass.
+
+```bash
+uv run python3 ~/Projects/skills/taste/discover.py \
+  "a killer denies the crime but the earth itself bears witness" \
+  --visual "a handprint on a cave wall" --myths 2 --limit 8 --output witness.json
+```
+
+The `myths` list ranks short accounts in [myths.jsonl](myths.jsonl) using
+the local `emb` text encoder. Each `via/<id>` list searches local X and
+Pinterest images with that account’s proposed `metadata.scene`. The
+scene is an editorial analogy. The source URL and passage locator support
+the account only. Keep the direct search as a control. The nearest story
+can still be irrelevant. Discard it when the action or consequence is wrong.
+A history of propaganda describes the spread of a lie. Never use resemblance
+to infer a crime, an affiliation or an accusation.
+
+Choose one to three routes. Each has its own image limit and respects
+`--seen`. Compare equal numbers of unique images per method when grading.
+A failed route is reported separately. First use embeds the records offline
+under `~/.cache/taste/myths/`, keyed by the catalog contents. Use a Git
+checkout of this skill and the installed `emb` CLI with its cached model.
+To add a story, read the cited passage, give it a stable distinct ID and
+put a paraphrase in `text`. Put a different, filmable scene in metadata.
+Keep proposed images and personal saves out of the source record.
+
 ## Find the part an embedding misses
 
 1. Write three queries per event. Try the visible object, the proper name

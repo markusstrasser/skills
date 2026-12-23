@@ -139,3 +139,64 @@ def test_two_visual_queries_share_one_budget():
         d.merge_visual(data, 3)
         assert data[good] == result("abc")
         assert data[failed]["error"] == "unavailable"
+
+
+def test_story_catalog():
+    rows = [json.loads(line) for line in d.STORIES.read_text().splitlines()]
+    by_id = {r["id"]: r for r in rows}
+    assert len(by_id) == len(rows)
+    assert by_id["abel"]["metadata"]["reference"] == "Genesis 4:8–12"
+    assert by_id["blood-libel"]["source"] == "propaganda"
+    for row in rows:
+        m = row["metadata"]
+        assert m["reference"] and m["url"].startswith("https://")
+        assert row["title"] in row["text"] and m["scene"] not in row["text"]
+
+
+def test_myth_route_cache_and_seen(tmp_path, monkeypatch):
+    story = json.loads(d.STORIES.read_text().splitlines()[0])
+    source = tmp_path / "myths.jsonl"
+    source.write_text(json.dumps(story))
+    calls = []
+
+    def fake(args, **kwargs):
+        assert kwargs["env"]["HF_HUB_OFFLINE"] == "1"
+        calls.append(args[1])
+        if args[1] == "embed":
+            assert args[2] == str(source)
+            d.Path(args[-1], "current.json").touch()
+        else:
+            assert args[-1] == "secret brief"
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps([story]))
+
+    monkeypatch.setattr(d, "STORIES", source)
+    monkeypatch.setattr(d, "INDEX", tmp_path / "test")
+    monkeypatch.setattr(d.subprocess, "run", fake)
+    data = d.collect({"myths": (d.myths, "secret brief", 1)})
+    assert d.myths("secret brief", 1) == [story]
+    source.write_text(json.dumps(story) + "\n")
+    d.myths("secret brief", 1)
+    assert calls == ["embed", "search", "search", "embed", "search"]
+
+    def local(kind, q, n):
+        assert (kind, q, n) == ("media-search", story["metadata"]["scene"], 3)
+        return [{"canonical_path": "source://media.pinterest/pinterest_101.jpg"}]
+
+    monkeypatch.setattr(d, "local", local)
+    d.follow_stories(data, 3)
+    d.exclude(data, ["https://www.pinterest.com/pin/101/"])
+    assert data["myths"]["rows"] == [story]
+    assert data["via/" + story["id"]] == {"rows": [], "excluded": 1}
+
+
+def test_story_failure_does_not_hide_visual_results(monkeypatch, tmp_path):
+    def broken(*args, **kwargs):
+        return subprocess.CompletedProcess([], 1, stderr="index unavailable")
+
+    monkeypatch.setattr(d.subprocess, "run", broken)
+    monkeypatch.setattr(d, "INDEX", tmp_path)
+    data = d.collect({"myths": (d.myths, "lost", 1), "visual": (list, [1])})
+    d.follow_stories(data, 1)
+    assert "index unavailable" in data["myths"]["error"]
+    assert data["visual"]["rows"] == [1]
+    assert set(data) == {"visual", "myths"}
