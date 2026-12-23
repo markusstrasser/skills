@@ -75,7 +75,12 @@ pool size, exact ranks and a separate assessment of plausible alternatives.
 ## Find a story between two images
 
 For mythology, scripture, rituals and visual symbolism, describe what happens
-in the first image and what it might cost. Leave names out for the first pass.
+in the first image and what it might cost. For a saved picture use one
+visible action plus one possible consequence in the brief. Keep the
+concrete action by itself in `--visual`. Generic captions such as “a stylized
+figure” can repeatedly attract the same unrelated story. Inspect the top
+two accounts and retain neither if both miss the event. Leave names out
+for the first pass.
 
 ```bash
 uv run python3 ~/Projects/skills/taste/discover.py \
