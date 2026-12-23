@@ -8,7 +8,6 @@ from pathlib import Path
 
 HOOKS_DIR = Path(__file__).resolve().parent
 DISPATCH = HOOKS_DIR / "pretool-universal-dispatch.py"
-ORIGINAL_TRACKER = Path("/Users/alien/.claude/hooks/tool-tracker.sh")
 
 
 def run_dispatch(envelope, env_extra=None, tmp_dir=None, home_dir=None, state_dir=None):
