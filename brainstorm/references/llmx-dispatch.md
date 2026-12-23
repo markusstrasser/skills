@@ -28,7 +28,7 @@ Optimize for originality, not the most effective or expected answer. First, name
 
 [Design space + constraints + user-provided seeds if any]
 
-For each approach: which direction it fills, one paragraph on the mechanism, why it differs from the others, and its probability.
+Where the brief permits, include approaches that make incompatible assumptions. For each approach, give its direction, mechanism, the condition under which it behaves differently from the others, and its probability.
 EOF
 
 uv run python3 ~/Projects/skills/scripts/llm-dispatch.py \

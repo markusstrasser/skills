@@ -13,10 +13,15 @@ and make the key assumption visible.
 
 ## What has to be true for this to work?
 
-Name who needs what outcome and how they'd recognize success. Separate observed
-facts, hard limits, and things the user values from guesses about how to get
-there. For each supposed requirement, ask what would actually break without it.
-Keep the user's goal intact, including qualities they care about for their own sake.
+Name who needs what outcome and how they'd recognize success. Keep the user's
+stated goals and constraints fixed. Separate observed facts and hard limits
+from objectives, institutions or requirements you supplied yourself.
+
+Remove or reverse each assumption of yours that could change the recommendation.
+If the goal is open, try a competing objective under the same facts. Show where
+the preferred mechanism changes. Compare alternatives under the same failure
+conditions. For each, ask who gathers information, coordinates and enforces
+the rules, and who bears the cost.
 
 ## What's the smallest version that still works?
 

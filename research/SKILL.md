@@ -1,6 +1,6 @@
 ---
 name: research
-description: "Use /research for 'find papers', 'what’s new', Frontier scans, literature reviews, source-grounded science or benchmark questions, and fact-checking disputed claims in politics, sociology, history or public policy. For coordinated research cycles use /research-ops."
+description: "Use /research for 'find papers', 'what’s new', Frontier scans, literature reviews, source-grounded science or benchmark questions, and 'is this true?' about disputed facts or selective sourcing. For coordinated research cycles use /research-ops."
 user-invocable: true
 argument-hint: '[question] [--quick | --deep] [--adversarial]'
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent, WebSearch, WebFetch]
@@ -12,7 +12,7 @@ Answer the user's question with traceable evidence and explicit uncertainty. Mat
 
 For recurring cycles, compilation, training-data diffs, or coordinated research dispatch, use [research-ops](../research-ops/SKILL.md). If the result calls for a new benchmark, [eval](../eval/SKILL.md) owns its design. Do not silently turn a research question into an experiment.
 
-Before choosing depth, apply the [contested claims audit](../references/contested-claims.md) to disputed factual claims or suspected selective sourcing, even for a quick “is this true?” This includes politics and institutional power, sociology, social psychology, anthropology, sex and family, race and ethnicity, immigration and crime, Israel and Palestine, Zionism, contested history, propaganda, censorship, and economic or demographic statistics. Skip routine lookups. If another skill already applied the audit, use its findings.
+Before choosing depth, apply the [contested claims audit](../references/contested-claims.md) to disputed factual claims or suspected selective sourcing, even for a quick “is this true?” Skip routine lookups. If another skill already applied the audit, use its findings.
 
 ## Choose depth
 

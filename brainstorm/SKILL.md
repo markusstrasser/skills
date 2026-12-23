@@ -58,7 +58,7 @@ Generate ideas as breaking refactors with full migration — delete obsolete pat
 
 1. **Define Design Space:** State the question, current approach, hard constraints vs soft preferences, and eval criteria. Write 3 distinct problem constructions and generate against ≥2 (may skip on `--quick`).
 2. **Initial Generation (in-conversation first):**
-   - Stratify into 4–6 mutually distant semantic *directions* first (interface preset: minimize interface, maximize flexibility, optimize common caller, ports & adapters — stratify by constraint, never 1 agent per direction).
+   - Choose 4–6 directions by how they work. Where the brief leaves a decisive assumption open, include mechanisms that require incompatible answers to it, even on `--quick`. Group variants that act the same way under the same constraint as one family. See [Step 2](references/process-full.md#step-2-initial-generation).
    - Generate `$N_IDEAS` (≥5) plain-text ideas using **verbalized sampling**: optimize for originality and emit each idea with a probability/confidence (kept in raw artifacts, never used to rank).
    - *Optional external dispatch* (after your own set, for volume only — fan-out converges): see `references/llmx-dispatch.md`. Wait for completion; never poll.
 3. **Perturbation Rounds:** Name the 3–5 dominant paradigms from Step 2, then escape them (prime with 2–3 tangential Exa examples first; run active axes in parallel if dispatching):

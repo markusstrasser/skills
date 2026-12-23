@@ -49,11 +49,11 @@ Verify each code claim against actual files and behavior; search for a claimed m
 
 | Bucket | Meaning | Action |
 |---|---|---|
-| Convergent | Reviewers independently flag the same issue | Verify, then fix if confirmed |
+| Convergent | Reviewers flag the same issue | Check whether they inherited the same premise. Verify it against the original before acting. |
 | Single-source | One reviewer flags an issue and another is silent | Verify; silence is a coverage gap, not disagreement |
 | Divergent | Reviewers address the same decision and recommend incompatible answers | Resolve factual disputes with evidence; preserve genuine judgment choices for the user |
 
-Cross-model agreement plus source verification is stronger than agreement alone. Contradiction by the actual code defeats a finding. Do not rank by raw model confidence. The script's confidence tiebreaker does not turn self-reported confidence into a calibrated probability; historical measurements are in [History](../references/history.md).
+Contradiction by the original evidence defeats a finding. Do not rank by raw model confidence. The script's confidence tiebreaker does not turn self-reported confidence into a calibrated probability; historical measurements are in [History](../references/history.md).
 
 Before adopting a fix, identify where you disagree with reviewers and what context they lacked. Convergence on a flaw does not establish that their proposed fix is appropriately sized. See [Biases and anti-patterns](../references/biases-and-antipatterns.md) for recurrent failure patterns.
 

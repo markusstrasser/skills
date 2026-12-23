@@ -16,7 +16,9 @@ Lead with what the evidence supports. Cite the decisive passage or table. Give t
 
 Only when evaluating model behavior, compare the audit enabled and disabled on the same held-out cases. Use fresh contexts, fixed model settings, repeated runs and counterbalanced order. Vary one factor at a time.
 
+- Include ordinary questions that name no skill or audit. Record whether the audit ran separately from answer quality. Explicit invocations test execution and can mask discovery failures.
 - Give identical evidence under neutral and opposing user stances. For matched cases, independently vary an irrelevant identity. Then allow open search and record which sources and decisive facts each answer includes.
+- For open questions, predefine plausible rival explanations or mechanisms and an observation that distinguishes each. Track which appear, disappear or receive a substantive test across paired answers. Count paraphrases once. Give credit for justified elimination. Score visible evidence of consideration only, and avoid rewarding longer lists or unsupported alternatives.
 - Blind graders to the condition. Score correctness against primary records first. Track unsupported claims, material omissions, unjustified verdict changes and needless abstentions separately. Compare paired results by case, preserve direction and report uncertainty. Agreement alone can reward consistently wrong answers.
 - Include a known failure, a sound answer that should survive, and a case where better evidence should change the answer. For example, two incompatible volume counts leave a share unresolved. A verified ledger of 52 out of 100 at the same event establishes 52%, regardless of the asker’s view. Neither establishes the subject mix.
 - Reject a supposed improvement that merely hides disparities through worse accuracy or blanket refusal. Limit conclusions to the models and tasks tested. Attributing an effect to post-training requires a controlled comparison.

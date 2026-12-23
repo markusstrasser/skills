@@ -48,6 +48,8 @@ State clearly: the question, current approach (if any), hard constraints vs soft
 
 ### Step 2: Initial Generation
 
+Test the spread with a concrete case. If every proposal relies on a central dispatcher, changing its selection process gives several variants of one dispatch mechanism. If the brief allows, also generate a way for peers to coordinate without one. Describe what each does when the dispatcher goes offline. If the question is how to select the dispatcher, the selection mechanisms themselves are the relevant distinction.
+
 **In-conversation first, dispatch second.** Generate `$N_IDEAS` approaches as plain text in the conversation BEFORE launching any external dispatch. The Mode Discipline gate above requires this — at least 5 candidate ideas must exist as conversation text before any non-packet tool call. No evaluation yet. Optimize for volume and diversity over individual brilliance. More seeds = more raw material for perturbation. If user included seed ideas, diversify from there.
 
 **Don't cast wide blindly — stratify, then verbalize.** Two structural moves replace undirected breadth (both are training-free and measured to beat naive generation):
