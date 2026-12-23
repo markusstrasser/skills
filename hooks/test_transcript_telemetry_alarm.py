@@ -404,3 +404,356 @@ def test_log_only_switch_silences_alarm(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("HOOK_LOG_ONLY_FILE", str(state))
     assert fire("off") == "{}"
     assert '"log-only"' in (tmp_path / "triggers.jsonl").read_text()
+
+
+def test_codex_classic_and_modern_rollouts_trigger_speed_flaky_and_respect_log_only(monkeypatch, tmp_path: Path):
+    """Positive + negative controls for Codex rollout parsing via transcript_event_adapter."""
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setenv("TRANSCRIPT_TELEMETRY_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("HOOK_LOG_ONLY_FILE", str(tmp_path / "none.json"))
+    mod = _load_mod()
+    now = 1_800_000_000.0
+
+    # 1. Classic Codex response_item (interleaved concurrent exec_command + shell_command + apply_patch + user_message)
+    tr_classic = tmp_path / "codex_classic.jsonl"
+    _append(tr_classic, {
+        "timestamp": "2026-12-22T10:00:00.000Z",
+        "type": "response_item",
+        "payload": {
+            "type": "function_call",
+            "name": "exec_command",
+            "call_id": "call_slow_1",
+            "arguments": json.dumps({"cmd": "uv run pytest -q tests/"}),
+        },
+    })
+    _append(tr_classic, {
+        "timestamp": "2026-12-22T10:00:05.000Z",
+        "type": "response_item",
+        "payload": {
+            "type": "function_call",
+            "name": "shell_command",
+            "call_id": "call_fast_2",
+            "arguments": json.dumps({"command": "uv run python3 tools/ratchet/ratchet.py land"}),
+        },
+    })
+    # Interleaved: call_fast_2 finishes FIRST with flaky output (structured JSON)
+    _append(tr_classic, {
+        "timestamp": "2026-12-22T10:00:10.000Z",
+        "type": "response_item",
+        "payload": {
+            "type": "function_call_output",
+            "call_id": "call_fast_2",
+            "output": json.dumps({
+                "exit_code": 1,
+                "wall_time_seconds": 5.0,
+                "output": "[DEGRADED] workspace failure did not reproduce; batch requeued\n",
+            }),
+        },
+    })
+    # call_slow_1 finishes SECOND after 210s (textual Wall time + Process exited with code)
+    _append(tr_classic, {
+        "timestamp": "2026-12-22T10:03:30.000Z",
+        "type": "response_item",
+        "payload": {
+            "type": "function_call_output",
+            "call_id": "call_slow_1",
+            "output": "Chunk ID: c1\nWall time: 210.0 seconds\nProcess exited with code 0\nOutput:\n42 passed\n",
+        },
+    })
+    # Duplicate call_id must be ignored cleanly
+    _append(tr_classic, {
+        "timestamp": "2026-12-22T10:03:31.000Z",
+        "type": "response_item",
+        "payload": {
+            "type": "function_call_output",
+            "call_id": "call_slow_1",
+            "output": "Wall time: 210.0 seconds\nProcess exited with code 0\n",
+        },
+    })
+    out = mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "codex-c1", "transcript_path": str(tr_classic), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now,
+    )
+    ctx = out["hookSpecificOutput"]["additionalContext"]
+    assert "HARNESS DEFECT ALARM" in ctx and "batch requeued" in ctx
+    assert "HARNESS SPEED ALARM (pytest, 3.5 min, count=1)" in ctx
+
+    # 2. Modern Codex event_msg item_completed (CommandExecution with argv + duration dict + flaky output)
+    tr_mod = tmp_path / "codex_modern.jsonl"
+    _append(tr_mod, {
+        "timestamp": "2026-12-22T11:04:00.000Z",
+        "type": "event_msg",
+        "payload": {
+            "type": "item_completed",
+            "started_at_ms": 1797984000000,
+            "completed_at_ms": 1797984240000,
+            "item": {
+                "type": "CommandExecution",
+                "id": "exec-modern-1",
+                "command": ["/opt/homebrew/bin/zsh", "-lc", "cargo nextest run -p arena-core"],
+                "exit_code": 0,
+                "duration": {"secs": 240, "nanos": 0},
+                "aggregated_output": "TRY 2 PASS [1.4s] arena-core::test_flaky\n",
+            },
+        },
+    })
+    out_m = mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "codex-m1", "transcript_path": str(tr_mod), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now,
+    )
+    ctx_m = out_m["hookSpecificOutput"]["additionalContext"]
+    assert "HARNESS SPEED ALARM (cargo, 4.0 min, count=1)" in ctx_m
+    assert "HARNESS DEFECT ALARM" in ctx_m and "TRY 2 PASS" in ctx_m
+
+    # 3. Respects hook_log_only.py (`transcript-telemetry-alarm`) on Codex rollouts
+    exp = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0).isoformat()
+    lo_file = tmp_path / "log-only.json"
+    lo_file.write_text(json.dumps({"transcript-telemetry-alarm": exp}), encoding="utf-8")
+    monkeypatch.setenv("HOOK_LOG_ONLY_FILE", str(lo_file))
+    monkeypatch.setenv("HOOK_TRIGGER_LOG", str(tmp_path / "triggers.jsonl"))
+    tr_lo = tmp_path / "codex_lo.jsonl"
+    _append(tr_lo, {
+        "timestamp": "2026-12-22T12:04:00.000Z",
+        "type": "event_msg",
+        "payload": {
+            "type": "item_completed",
+            "item": {
+                "type": "CommandExecution",
+                "id": "exec-lo-1",
+                "command": ["/bin/zsh", "-lc", "uv run pytest -q"],
+                "exit_code": 0,
+                "duration": {"secs": 200, "nanos": 0},
+                "aggregated_output": "",
+            },
+        },
+    })
+    assert mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "codex-lo", "transcript_path": str(tr_lo), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now,
+    ) == {}
+
+
+def test_zero_parsed_canary_and_partial_line_recovery(monkeypatch, tmp_path: Path):
+    """Positive + negative controls for 0-parsed schema-drift canary (24h cooldown) and partial JSONL lines."""
+    monkeypatch.setenv("TRANSCRIPT_TELEMETRY_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("HOOK_LOG_ONLY_FILE", str(tmp_path / "none.json"))
+    mod = _load_mod()
+    now = 1_800_000_000.0
+
+    # Negative control 1: 25 known metadata-only lines (Codex/Claude) -> NO canary warning
+    tr_meta = tmp_path / "meta_only.jsonl"
+    for i in range(25):
+        _append(tr_meta, {"timestamp": "2026-12-22T10:00:00Z", "type": "event_msg", "payload": {"type": "token_count", "n": i}})
+    assert mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "meta-ok", "transcript_path": str(tr_meta), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now,
+    ) == {}
+    assert mod._load_state("meta-ok")["canary_zero_parsed"] == 0
+
+    # Negative control 2: 19 unknown lines (<20 threshold) -> NO canary warning
+    tr_short = tmp_path / "short_unknown.jsonl"
+    for i in range(19):
+        _append(tr_short, {"type": "drifted_v9_event", "seq": i})
+    assert mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "short19", "transcript_path": str(tr_short), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now,
+    ) == {}
+    assert mod._load_state("short19")["canary_zero_parsed"] == 0
+
+    # Positive control: >=20 unknown-schema lines with 0 recognized events -> canary fires once, respects 24h cooldown!
+    tr_drift = tmp_path / "drifted.jsonl"
+    for i in range(22):
+        _append(tr_drift, {"type": "drifted_v9_tool_invocation", "seq": i, "blob": "x" * 1000})
+    # Even >16KB (mid-session attach size), canary MUST NOT be suppressed!
+    assert tr_drift.stat().st_size > 16_384
+    out1 = mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "drift01", "transcript_path": str(tr_drift), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now,
+    )
+    ctx1 = out1["hookSpecificOutput"]["additionalContext"]
+    assert "TRANSCRIPT PARSER CANARY" in ctx1 and "canary_zero_parsed=1" in ctx1
+    assert mod._load_state("drift01")["canary_zero_parsed"] == 1
+
+    # Another 20 drifted lines 1h later -> count increments to 2, warning suppressed by 24h cooldown
+    for i in range(20):
+        _append(tr_drift, {"type": "drifted_v9_tool_invocation", "seq": 100 + i})
+    assert mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "drift01", "transcript_path": str(tr_drift), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now + 3600,
+    ) == {}
+    assert mod._load_state("drift01")["canary_zero_parsed"] == 2
+
+    # Another 20 drifted lines after 24h+1s -> emits again!
+    for i in range(20):
+        _append(tr_drift, {"type": "drifted_v9_tool_invocation", "seq": 200 + i})
+    out3 = mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "drift01", "transcript_path": str(tr_drift), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now + 24 * 3600 + 1,
+    )
+    assert "TRANSCRIPT PARSER CANARY" in out3["hookSpecificOutput"]["additionalContext"]
+    assert mod._load_state("drift01")["canary_zero_parsed"] == 3
+
+    # Partial / truncated trailing JSON line must NOT be lost across incremental reads!
+    tr_part = tmp_path / "partial.jsonl"
+    full_line = json.dumps({
+        "timestamp": "2026-12-22T11:04:00.000Z",
+        "type": "event_msg",
+        "payload": {
+            "type": "item_completed",
+            "item": {
+                "type": "CommandExecution",
+                "id": "exec-part-1",
+                "command": "uv run pytest -q tests/",
+                "exit_code": 0,
+                "duration": {"secs": 210, "nanos": 0},
+                "aggregated_output": "",
+            },
+        },
+    })
+    split_at = len(full_line) // 2
+    tr_part.write_text(full_line[:split_at], encoding="utf-8")
+    assert mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "part01", "transcript_path": str(tr_part), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now,
+    ) == {}
+    # Complete the line -> next poll reads and alarms!
+    with tr_part.open("a", encoding="utf-8") as fh:
+        fh.write(full_line[split_at:] + "\n")
+    out_p = mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "part01", "transcript_path": str(tr_part), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now + 5,
+    )
+    assert "HARNESS SPEED ALARM (pytest, 3.5 min" in out_p["hookSpecificOutput"]["additionalContext"]
+
+
+def test_claude_posttooluse_flaky_parity_sync_and_transcript_dedup(monkeypatch, tmp_path: Path):
+    """Positive + negative controls for Claude flaky scanning folded from posttool-harness-defect.sh."""
+    monkeypatch.setenv("TRANSCRIPT_TELEMETRY_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("HOOK_LOG_ONLY_FILE", str(tmp_path / "none.json"))
+    mod = _load_mod()
+    tr = tmp_path / "claude_flaky.jsonl"
+    now = 1_800_000_000.0
+
+    # Negative control: file-read rg quoting flaky marker via sync PostToolUse -> silent
+    assert mod.handle_payload(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "clf1",
+            "cwd": str(tmp_path),
+            "tool_name": "Bash",
+            "tool_input": {"command": "rg 'batch requeued' hooks/"},
+            "tool_response": {"stdout": "hooks/foo.sh:5: batch requeued\n", "stderr": ""},
+        },
+        dialect="claude",
+        now=now,
+    ) == {}
+
+    # Positive control 1: sync tool_response.stdout fires immediately even before transcript flush!
+    out_sync = mod.handle_payload(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "clf1",
+            "transcript_path": str(tr),
+            "cwd": str(tmp_path),
+            "tool_name": "Bash",
+            "tool_input": {"command": "tools/lane-cargo nextest run -p arena-core"},
+            "tool_response": {"stdout": "TRY 2 PASS [1.1s] arena-core::net_cap\n", "stderr": ""},
+        },
+        dialect="claude",
+        now=now + 1,
+    )
+    ctx_sync = out_sync["hookSpecificOutput"]["additionalContext"]
+    assert "HARNESS DEFECT ALARM" in ctx_sync and "TRY 2 PASS" in ctx_sync
+
+    # Deduplication: when the exact same tool_result later flushes to the Claude transcript, must NOT double-fire!
+    _append(tr, {
+        "type": "assistant",
+        "timestamp": "2026-12-22T10:00:00Z",
+        "message": {"content": [{"type": "tool_use", "id": "tu_f1", "name": "Bash", "input": {"command": "tools/lane-cargo nextest run -p arena-core"}}]},
+    })
+    _append(tr, {
+        "type": "user",
+        "timestamp": "2026-12-22T10:00:05Z",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "tu_f1", "content": "TRY 2 PASS [1.1s] arena-core::net_cap\n"}]},
+    })
+    assert mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "clf1", "transcript_path": str(tr), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now + 2,
+    ) == {}
+
+    # Positive control 2: transcript-only Claude tool_result with a NEW flaky line ALSO fires!
+    _append(tr, {
+        "type": "assistant",
+        "timestamp": "2026-12-22T10:01:00Z",
+        "message": {"content": [{"type": "tool_use", "id": "tu_f2", "name": "Bash", "input": {"command": "uv run python3 tools/ratchet/ratchet.py land"}}]},
+    })
+    _append(tr, {
+        "type": "user",
+        "timestamp": "2026-12-22T10:01:10Z",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "tu_f2", "is_error": True, "content": "[DEGRADED] failure did not reproduce; batch requeued\n"}]},
+    })
+    out_tr = mod.handle_payload(
+        {"hook_event_name": "PostToolUse", "session_id": "clf1", "transcript_path": str(tr), "cwd": str(tmp_path)},
+        dialect="claude",
+        now=now + 3,
+    )
+    assert "HARNESS DEFECT ALARM" in out_tr["hookSpecificOutput"]["additionalContext"]
+    assert "batch requeued" in out_tr["hookSpecificOutput"]["additionalContext"]
+
+    # Positive control 3 (ported from test_posttool_harness_defect.py): tail on .log file fires; sed on .sh stays silent
+    assert mod.handle_payload(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "clf2",
+            "cwd": str(tmp_path),
+            "tool_name": "Bash",
+            "tool_input": {"command": "sed -n 1,40p hooks/transcript-telemetry-alarm.py"},
+            "tool_response": {"stdout": "ratchet: failure did not reproduce; batch requeued\n", "stderr": ""},
+        },
+        dialect="claude",
+        now=now + 4,
+    ) == {}
+    out_log = mod.handle_payload(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "clf2",
+            "cwd": str(tmp_path),
+            "tool_name": "Bash",
+            "tool_input": {"command": "tail -5 /tmp/bgrun/land-batch.log"},
+            "tool_response": {"stdout": "ratchet: failure did not reproduce; batch requeued\n", "stderr": ""},
+        },
+        dialect="claude",
+        now=now + 5,
+    )
+    assert "HARNESS DEFECT ALARM" in out_log["hookSpecificOutput"]["additionalContext"]
+
+    # Negative control 2: green nextest output and mid-line prose mention stay silent
+    green = "\n".join([
+        "     Summary [ 21.3s] 6992 tests run: 6992 passed (2 slow), 0 skipped",
+        "the retry policy says FLAKY tests are logged",
+        "- Silent fallback is forbidden; report `[DEGRADED]`.",
+    ])
+    assert mod.handle_payload(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "clf3",
+            "cwd": str(tmp_path),
+            "tool_name": "Bash",
+            "tool_input": {"command": "tools/lane-cargo nextest run"},
+            "tool_response": {"stdout": green, "stderr": ""},
+        },
+        dialect="claude",
+        now=now + 6,
+    ) == {}

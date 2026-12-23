@@ -39,6 +39,7 @@ and Antigravity (`--dialect agy`) enforce both gates with zero extra process spa
 # blast_radius: shared
 from __future__ import annotations
 
+import ast
 import glob
 import hashlib
 import json
@@ -48,7 +49,7 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import sys
 
@@ -130,10 +131,50 @@ _SCRATCH_REDIR_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Verified empirically against `modal run --help` (Modal 1.6.4).
+# Verified empirically against `modal run --help` / `deploy` / `shell` (Modal 1.6.4).
 _MODAL_GLOBAL_VALUE_FLAGS = frozenset({"-e", "--env", "--profile"})
 _MODAL_RUN_VALUE_FLAGS = frozenset({"-n", "--name", "-w", "--write-result", "-e", "--env", "--profile"})
 _MODAL_RUN_BOOL_FLAGS = frozenset({"-q", "--quiet", "-d", "--detach", "-i", "--interactive", "--timestamps"})
+_MODAL_DEPLOY_VALUE_FLAGS = frozenset({"--name", "--tag", "-e", "--env", "--profile"})
+_MODAL_DEPLOY_BOOL_FLAGS = frozenset({"--stream-logs", "-m"})
+_MODAL_SHELL_VALUE_FLAGS = frozenset(
+    {
+        "--cmd",
+        "--image",
+        "--add-python",
+        "--volume",
+        "--cpu",
+        "--memory",
+        "--gpu",
+        "--cloud",
+        "--region",
+        "--timeout",
+        "--secret",
+        "-e",
+        "--env",
+        "--profile",
+    }
+)
+_MODAL_SHELL_BOOL_FLAGS = frozenset({"-m", "--pty"})
+
+_ENV_ASSIGN_TOKEN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
+_SHELL_VAR_REF_RE = re.compile(
+    r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))"
+)
+_SHELL_ASSIGN_BUILTINS = frozenset({"export", "declare", "typeset", "local", "readonly"})
+_GPU_CONST_NAMES = frozenset(
+    {
+        "GPU",
+        "GPU_TYPE",
+        "DEFAULT_GPU",
+        "MODAL_GPU",
+        "TRAIN_GPU",
+        "GPU_SPEC",
+        "GPU_CONFIG",
+    }
+)
+_MODAL_DECORATOR_NAMES = frozenset({"function", "cls", "stage"})
+_FALSY_GPU_STRINGS = frozenset({"", "none", "false", "0", "cpu"})
 
 _NON_TRAIN_TOKENS = frozenset(
     {
@@ -316,8 +357,14 @@ def _has_help_flag(args: list[str]) -> bool:
     return False
 
 
-def _parse_modal_run_segment(seg: list[str]) -> tuple[str, bool, list[str]] | None:
-    """If `seg` executes `modal run <func_ref> [args...]`, return `(func_ref, is_module, script_args)`."""
+def _parse_modal_segment(
+    seg: list[str],
+) -> tuple[str, str, bool, list[str], list[str], str | None] | None:
+    """If `seg` executes `modal run|deploy|shell`, return
+    `(subcommand, raw_target, is_module, modal_flags, script_args, shell_gpu_arg)`.
+
+    Returns None for help flags or non-compute subcommands (`app`, `volume`, `secret`, etc.).
+    """
     parsed = _parse_segment_cli(seg)
     if parsed is None or parsed[0] != "modal":
         return None
@@ -336,45 +383,1035 @@ def _parse_modal_run_segment(seg: list[str]) -> tuple[str, bool, list[str]] | No
         else:
             i += 1
 
-    if i >= n or args[i] != "run":
+    if i >= n:
+        return None
+    sub = args[i]
+    if sub not in ("run", "deploy", "shell"):
         return None
 
-    run_args = args[i + 1 :]
-    if _has_help_flag(run_args):
+    sub_args = args[i + 1 :]
+    if _has_help_flag(sub_args):
         return None
 
+    if sub == "run":
+        is_module = False
+        modal_flags: list[str] = []
+        j = 0
+        rn = len(sub_args)
+        while j < rn:
+            tok = sub_args[j]
+            if tok == "--":
+                j += 1
+                break
+            if tok == "-m":
+                is_module = True
+                modal_flags.append(tok)
+                j += 1
+                continue
+            if tok in _MODAL_RUN_BOOL_FLAGS:
+                modal_flags.append(tok)
+                j += 1
+                continue
+            if tok in _MODAL_RUN_VALUE_FLAGS:
+                modal_flags.extend(sub_args[j : j + 2])
+                j += 2
+                continue
+            if tok.startswith("-") and tok != "-":
+                modal_flags.append(tok)
+                j += 1
+                continue
+            break
+        if j >= rn:
+            return None
+        func_ref = sub_args[j]
+        if not func_ref or func_ref == "-":
+            return None
+        script_args = sub_args[j + 1 :]
+        if _has_help_flag(script_args):
+            return None
+        return "run", func_ref, is_module, modal_flags, script_args, None
+
+    if sub == "deploy":
+        is_module = False
+        modal_flags = []
+        j = 0
+        rn = len(sub_args)
+        while j < rn:
+            tok = sub_args[j]
+            if tok == "--":
+                j += 1
+                break
+            if tok == "-m":
+                is_module = True
+                modal_flags.append(tok)
+                j += 1
+                continue
+            if tok in _MODAL_DEPLOY_BOOL_FLAGS:
+                modal_flags.append(tok)
+                j += 1
+                continue
+            if tok in _MODAL_DEPLOY_VALUE_FLAGS:
+                modal_flags.extend(sub_args[j : j + 2])
+                j += 2
+                continue
+            if tok.startswith("-") and tok != "-":
+                modal_flags.append(tok)
+                j += 1
+                continue
+            break
+        if j >= rn:
+            return None
+        func_ref = sub_args[j]
+        if not func_ref or func_ref == "-":
+            return None
+        return "deploy", func_ref, is_module, modal_flags, sub_args[j + 1 :], None
+
+    # sub == "shell"
     is_module = False
+    modal_flags = []
+    gpu_val: str | None = None
     j = 0
-    rn = len(run_args)
+    rn = len(sub_args)
     while j < rn:
-        tok = run_args[j]
+        tok = sub_args[j]
         if tok == "--":
             j += 1
             break
         if tok == "-m":
             is_module = True
+            modal_flags.append(tok)
             j += 1
             continue
-        if tok in _MODAL_RUN_BOOL_FLAGS:
+        if tok == "--gpu":
+            val = sub_args[j + 1] if j + 1 < rn else ""
+            gpu_val = val
+            modal_flags.extend(sub_args[j : j + 2])
+            j += 2
+            continue
+        if tok.startswith("--gpu="):
+            gpu_val = tok.split("=", 1)[1]
+            modal_flags.append(tok)
             j += 1
             continue
-        if tok in _MODAL_RUN_VALUE_FLAGS:
+        if tok in _MODAL_SHELL_BOOL_FLAGS:
+            modal_flags.append(tok)
+            j += 1
+            continue
+        if tok in _MODAL_SHELL_VALUE_FLAGS:
+            modal_flags.extend(sub_args[j : j + 2])
             j += 2
             continue
         if tok.startswith("-") and tok != "-":
+            modal_flags.append(tok)
             j += 1
             continue
         break
+    func_ref = sub_args[j] if j < rn and sub_args[j] != "-" else ""
+    script_args = sub_args[j + 1 :] if func_ref else []
+    return "shell", func_ref, is_module, modal_flags, script_args, gpu_val
 
-    if j >= rn:
+
+def _parse_modal_run_segment(seg: list[str]) -> tuple[str, bool, list[str]] | None:
+    """Backwards-compatible wrapper returning `(func_ref, is_module, script_args)` for `modal run`."""
+    parsed = _parse_modal_segment(seg)
+    if parsed is None or parsed[0] != "run":
         return None
-    func_ref = run_args[j]
-    if not func_ref or func_ref == "-":
+    return parsed[1], parsed[2], parsed[4]
+
+
+# ── Shared Safe Modal Operation & AST Resource Classifier ────────────────────
+
+
+class ModalOperation(NamedTuple):
+    """Normalized Modal compute operation shared by `ml_diag_gate.py` and `pretool-bash-dispatch.py`."""
+
+    subcommand: str               # "run" | "deploy" | "shell"
+    raw_target: str               # original func_ref before shell var expansion
+    expanded_target: str          # target path/module after safe inline shell var expansion (no ::entrypoint)
+    entrypoint: str               # entrypoint suffix after "::", or ""
+    is_module: bool               # True when `-m pkg.mod`
+    resolved_path: Path | None    # existing `.py` file on disk, or None
+    unresolved_var: bool          # True if unresolvable `$VAR`/`$(...)`/backtick remained
+    script_args: tuple[str, ...]
+    modal_flags: tuple[str, ...]
+    effective_cwd: str
+    classification: str           # "known-cheap" | "requires-authorization" | "unknown"
+    reason: str
+    ast_info: dict[str, Any]
+
+
+def _expand_shell_vars(raw: str, env_vars: dict[str, str], *, cwd: str = "") -> tuple[str, bool]:
+    """Safely expand inline `$VAR` / `${VAR}` / `${VAR:-default}` without executing shell.
+
+    Returns `(expanded_text, has_unresolved_expansion)`.
+    """
+    if not raw:
+        return "", False
+    if "`" in raw or "$(" in raw:
+        return raw, True
+
+    lookup = dict(env_vars)
+    if cwd and "PWD" not in lookup:
+        lookup["PWD"] = cwd
+
+    def _sub(m: re.Match[str]) -> str:
+        name = m.group(1) or m.group(3) or ""
+        default = m.group(2)
+        if name in lookup:
+            return lookup[name]
+        if default is not None:
+            return default
+        return m.group(0)
+
+    expanded = _SHELL_VAR_REF_RE.sub(_sub, raw)
+    unresolved = ("$" in expanded) or ("`" in expanded)
+    return expanded, unresolved
+
+
+def _update_shell_vars_from_segment(
+    seg: list[str], shell_vars: dict[str, str], *, cwd: str = ""
+) -> tuple[bool, dict[str, str]]:
+    """Inspect a segment for shell variable assignments.
+
+    Returns `(was_pure_assignment_segment, segment_local_vars)`:
+      - Standalone `VAR=val ...` or `export`/`declare`/`local`/`readonly VAR=val ...`
+        updates `shell_vars` in place for subsequent segments and returns `(True, shell_vars)`.
+      - Prefix assignments `VAR=val cmd ...` or `env VAR=val cmd ...` return `(False, local_vars)`
+        scoped only to that command segment.
+    """
+    if not seg:
+        return False, dict(shell_vars)
+
+    # Case 1: export / declare / typeset / local / readonly
+    if seg[0] in _SHELL_ASSIGN_BUILTINS:
+        idx = 1
+        while idx < len(seg) and seg[idx].startswith("-"):
+            idx += 1
+        for tok in seg[idx:]:
+            m = _ENV_ASSIGN_TOKEN_RE.match(tok)
+            if m:
+                val, _ = _expand_shell_vars(m.group(2), shell_vars, cwd=cwd)
+                shell_vars[m.group(1)] = val
+        return True, dict(shell_vars)
+
+    # Case 2: pure assignment segment `A=1 B=2`
+    if all(_ENV_ASSIGN_TOKEN_RE.match(t) for t in seg):
+        for tok in seg:
+            m = _ENV_ASSIGN_TOKEN_RE.match(tok)
+            if m:
+                val, _ = _expand_shell_vars(m.group(2), shell_vars, cwd=cwd)
+                shell_vars[m.group(1)] = val
+        return True, dict(shell_vars)
+
+    # Case 3: prefix assignments before command (including inside `env ...`)
+    local_vars = dict(shell_vars)
+    i = 0
+    n = len(seg)
+    while i < n:
+        tok = seg[i]
+        m = _ENV_ASSIGN_TOKEN_RE.match(tok)
+        if m:
+            val, _ = _expand_shell_vars(m.group(2), local_vars, cwd=cwd)
+            local_vars[m.group(1)] = val
+            i += 1
+            continue
+        if os.path.basename(tok) == "env":
+            i += 1
+            while i < n:
+                t2 = seg[i]
+                if t2 in ("-u", "-C", "-S") and i + 1 < n:
+                    i += 2
+                    continue
+                if t2.startswith("-"):
+                    i += 1
+                    continue
+                m2 = _ENV_ASSIGN_TOKEN_RE.match(t2)
+                if m2:
+                    val, _ = _expand_shell_vars(m2.group(2), local_vars, cwd=cwd)
+                    local_vars[m2.group(1)] = val
+                    i += 1
+                    continue
+                break
+            continue
+        break
+    return False, local_vars
+
+
+def _apply_cd_with_vars(seg: list[str], cwd: str, shell_vars: dict[str, str]) -> tuple[str, bool]:
+    """Track `cd <dir>` with safe inline var expansion. Returns `(new_cwd, cwd_is_unknown)`."""
+    if not seg or seg[0] != "cd":
+        return cwd, False
+    idx = 1
+    while idx < len(seg) and seg[idx] in ("-L", "-P", "--"):
+        idx += 1
+    if idx >= len(seg):
+        return cwd, False
+    raw_target = seg[idx]
+    if not raw_target or raw_target == "-":
+        return cwd, True
+    target, unresolved = _expand_shell_vars(raw_target, shell_vars, cwd=cwd)
+    if unresolved or any(ch in target for ch in ("*", "?")):
+        return cwd, True
+    try:
+        p = Path(target).expanduser()
+    except RuntimeError:
+        return cwd, True
+    if p.is_absolute():
+        return str(p), False
+    return (str((Path(cwd) / p).resolve()), False) if cwd else (str(p), False)
+
+
+def _resolve_modal_script_path(
+    expanded_target: str,
+    *,
+    is_module: bool,
+    eff_cwd: str,
+    workspace_cwd: str,
+    local_vars: dict[str, str],
+    cwd_unknown: bool,
+) -> Path | None:
+    """Resolve a literal file path or `-m pkg.mod` target to an existing `.py` file on disk."""
+    if not expanded_target:
         return None
-    script_args = run_args[j + 1 :]
-    if _has_help_flag(script_args):
+
+    repo_root = _find_repo_root(eff_cwd) or (_find_repo_root(workspace_cwd) if workspace_cwd else None)
+
+    if is_module:
+        if cwd_unknown and not local_vars.get("PYTHONPATH"):
+            return None
+        rel_parts = expanded_target.split(".")
+        if not all(part and "/" not in part and "\\" not in part and part != ".." for part in rel_parts):
+            return None
+        search_roots: list[Path] = []
+        raw_pp = local_vars.get("PYTHONPATH") or ""
+        for entry in raw_pp.split(os.pathsep):
+            entry = entry.strip()
+            if not entry:
+                continue
+            ep = Path(entry).expanduser()
+            if not ep.is_absolute() and eff_cwd:
+                ep = Path(eff_cwd) / ep
+            search_roots.append(ep)
+        for base in (eff_cwd, str(repo_root) if repo_root else "", workspace_cwd):
+            if not base:
+                continue
+            bp = Path(base)
+            for cand_root in (bp, bp / "bots", bp / "src"):
+                if cand_root not in search_roots:
+                    search_roots.append(cand_root)
+        rel_file = Path(*rel_parts[:-1]) / f"{rel_parts[-1]}.py" if len(rel_parts) > 1 else Path(f"{rel_parts[0]}.py")
+        rel_pkg = Path(*rel_parts) / "__init__.py"
+        for root in search_roots:
+            for rel in (rel_file, rel_pkg):
+                cand = root / rel
+                try:
+                    if cand.is_file():
+                        return cand.resolve()
+                except OSError:
+                    continue
         return None
-    return func_ref, is_module, script_args
+
+    try:
+        p = Path(expanded_target).expanduser()
+    except RuntimeError:
+        return None
+
+    if p.is_absolute():
+        try:
+            return p.resolve() if p.is_file() else None
+        except OSError:
+            return None
+
+    if cwd_unknown:
+        return None
+
+    candidates: list[Path] = []
+    if eff_cwd:
+        candidates.append(Path(eff_cwd) / p)
+    if repo_root is not None:
+        candidates.append(repo_root / p)
+    if workspace_cwd:
+        candidates.append(Path(workspace_cwd) / p)
+    for cand in candidates:
+        try:
+            if cand.is_file():
+                return cand.resolve()
+        except OSError:
+            continue
+    return None
+
+
+def _ast_const_int(node: ast.AST) -> int | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+        return int(node.value)
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, ast.USub)
+        and isinstance(node.operand, ast.Constant)
+        and isinstance(node.operand.value, int)
+        and not isinstance(node.operand.value, bool)
+    ):
+        return -int(node.operand.value)
+    return None
+
+
+def _ast_dotted_name(node: ast.AST) -> str:
+    parts: list[str] = []
+    cur: ast.AST = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+        return ".".join(reversed(parts))
+    return ""
+
+
+def _ast_kw_repr(node: ast.AST) -> Any:
+    if isinstance(node, ast.Constant):
+        return node.value
+    iv = _ast_const_int(node)
+    if iv is not None:
+        return iv
+    if isinstance(node, ast.Name):
+        return f"<name:{node.id}>"
+    dotted = _ast_dotted_name(node)
+    if dotted:
+        return f"<attr:{dotted}>"
+    return f"<{type(node).__name__}>"
+
+
+def _collect_module_bindings(
+    stmts: list[ast.stmt],
+    const_env_all: dict[str, list[ast.AST]],
+    imported_names: dict[str, str],
+) -> None:
+    """Collect module-level (and simple top-level if/try block) assignments and imports."""
+    for stmt in stmts:
+        if isinstance(stmt, ast.Assign):
+            for tgt in stmt.targets:
+                if isinstance(tgt, ast.Name):
+                    const_env_all.setdefault(tgt.id, []).append(stmt.value)
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
+            const_env_all.setdefault(stmt.target.id, []).append(stmt.value)
+        elif isinstance(stmt, ast.Import):
+            for alias in stmt.names:
+                local = alias.asname or alias.name.split(".", 1)[0]
+                imported_names[local] = alias.name
+        elif isinstance(stmt, ast.ImportFrom):
+            mod = stmt.module or ""
+            for alias in stmt.names:
+                if alias.name == "*":
+                    continue
+                local = alias.asname or alias.name
+                imported_names[local] = f"{mod}.{alias.name}" if mod else alias.name
+        elif isinstance(stmt, ast.If):
+            _collect_module_bindings(stmt.body, const_env_all, imported_names)
+            _collect_module_bindings(stmt.orelse, const_env_all, imported_names)
+        elif isinstance(stmt, ast.Try):
+            _collect_module_bindings(stmt.body, const_env_all, imported_names)
+            for handler in stmt.handlers:
+                _collect_module_bindings(handler.body, const_env_all, imported_names)
+            _collect_module_bindings(stmt.orelse, const_env_all, imported_names)
+            _collect_module_bindings(stmt.finalbody, const_env_all, imported_names)
+
+
+def _classify_gpu_expr(
+    node: ast.AST,
+    const_env_all: dict[str, list[ast.AST]],
+    imported_names: dict[str, str],
+    _seen: frozenset[str] = frozenset(),
+) -> tuple[str, str]:
+    """Classify a `gpu=` AST expression as `('none' | 'gpu' | 'dynamic', description)`."""
+    if isinstance(node, ast.Constant):
+        val = node.value
+        if val is None or val is False:
+            return "none", repr(val)
+        if isinstance(val, str):
+            if val.strip().lower() in _FALSY_GPU_STRINGS:
+                return "none", repr(val)
+            return "gpu", repr(val)
+        if val is True:
+            return "gpu", "True"
+        return "dynamic", repr(val)
+
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        if not node.elts:
+            return "none", "[]"
+        statuses = [_classify_gpu_expr(el, const_env_all, imported_names, _seen) for el in node.elts]
+        for st, desc in statuses:
+            if st == "gpu":
+                return "gpu", f"[{desc}]"
+        for st, desc in statuses:
+            if st == "dynamic":
+                return "dynamic", f"[{desc}]"
+        return "none", "[]"
+
+    if isinstance(node, ast.Name):
+        name = node.id
+        if name in _seen:
+            return "dynamic", name
+        if name in const_env_all:
+            results = [
+                _classify_gpu_expr(val_node, const_env_all, imported_names, _seen | {name})
+                for val_node in const_env_all[name]
+            ]
+            for st, desc in results:
+                if st == "gpu":
+                    return "gpu", f"{name}={desc}"
+            for st, desc in results:
+                if st == "dynamic":
+                    return "dynamic", f"{name}({desc})"
+            return "none", f"{name}=None"
+        if name in imported_names:
+            target = imported_names[name]
+            low = f"{name} {target}".lower()
+            if "gpu" in low or "modal_ppo" in low:
+                return "gpu", f"imported {target}"
+            return "dynamic", f"imported {target}"
+        return "dynamic", name
+
+    if isinstance(node, ast.Attribute):
+        dotted = _ast_dotted_name(node)
+        low = dotted.lower()
+        if ".gpu" in low or low.startswith("gpu.") or "default_gpu" in low or "gpu_type" in low:
+            return "gpu", dotted
+        return "dynamic", dotted or f"<attr:.{node.attr}>"
+
+    if isinstance(node, ast.Call):
+        dotted = _ast_dotted_name(node.func)
+        low = dotted.lower()
+        if "modal.gpu" in low or low.startswith("gpu."):
+            return "gpu", f"{dotted}()"
+        if dotted in ("os.environ.get", "os.getenv"):
+            default_node: ast.AST | None = node.args[1] if len(node.args) >= 2 else None
+            if default_node is None:
+                for kw in node.keywords:
+                    if kw.arg == "default":
+                        default_node = kw.value
+                        break
+            if default_node is not None:
+                st, desc = _classify_gpu_expr(default_node, const_env_all, imported_names, _seen)
+                if st == "gpu":
+                    return "gpu", f"{dotted}(default={desc})"
+            return "dynamic", f"{dotted}(...)"
+        return "dynamic", f"{dotted or 'call'}(...)"
+
+    if isinstance(node, ast.IfExp):
+        st_b, d_b = _classify_gpu_expr(node.body, const_env_all, imported_names, _seen)
+        st_o, d_o = _classify_gpu_expr(node.orelse, const_env_all, imported_names, _seen)
+        if st_b == "gpu":
+            return "gpu", d_b
+        if st_o == "gpu":
+            return "gpu", d_o
+        if st_b == "dynamic" or st_o == "dynamic":
+            return "dynamic", f"IfExp({d_b}, {d_o})"
+        return "none", "IfExp(None, None)"
+
+    if isinstance(node, ast.BoolOp):
+        results = [_classify_gpu_expr(v, const_env_all, imported_names, _seen) for v in node.values]
+        for st, desc in results:
+            if st == "gpu":
+                return "gpu", desc
+        for st, desc in results:
+            if st == "dynamic":
+                return "dynamic", desc
+        return "none", "None"
+
+    return "dynamic", f"<{type(node).__name__}>"
+
+
+def _classify_unpacked_kwargs_gpu(
+    node: ast.AST,
+    const_env_all: dict[str, list[ast.AST]],
+    imported_names: dict[str, str],
+) -> tuple[str, str]:
+    """Inspect `**kwargs` passed into `@app.function`/`@app.cls`/`.with_options`."""
+    dicts: list[ast.Dict] = []
+    if isinstance(node, ast.Dict):
+        dicts.append(node)
+    elif isinstance(node, ast.Name) and node.id in const_env_all:
+        for assigned in const_env_all[node.id]:
+            if isinstance(assigned, ast.Dict):
+                dicts.append(assigned)
+            else:
+                return "dynamic", f"**{node.id}"
+    else:
+        return "dynamic", f"**{_ast_kw_repr(node)}"
+
+    if not dicts:
+        return "dynamic", "**kwargs"
+
+    for d in dicts:
+        for k, v in zip(d.keys, d.values):
+            if k is None:
+                return "dynamic", "**nested"
+            if isinstance(k, ast.Constant) and k.value == "gpu":
+                st, desc = _classify_gpu_expr(v, const_env_all, imported_names)
+                if st != "none":
+                    return st, f"**kwargs[gpu={desc}]"
+    return "none", "None"
+
+
+def _inspect_modal_kwargs(
+    keywords: list[ast.keyword],
+    const_env_all: dict[str, list[ast.AST]],
+    imported_names: dict[str, str],
+) -> tuple[str, str, bool, int | None, bool, int | None, bool]:
+    """Return `(gpu_status, gpu_desc, has_timeout, timeout_int, has_max_containers, ephemeral_disk, nonpreemptible)`."""
+    gpu_status = "none"
+    gpu_desc = "None"
+    has_timeout = False
+    timeout_int: int | None = None
+    has_max_containers = False
+    ephemeral_disk: int | None = None
+    nonpreemptible = False
+
+    for kw in keywords:
+        if kw.arg is None:
+            st, desc = _classify_unpacked_kwargs_gpu(kw.value, const_env_all, imported_names)
+            if st == "gpu" or (st == "dynamic" and gpu_status == "none"):
+                gpu_status, gpu_desc = st, desc
+            continue
+        if kw.arg == "gpu":
+            st, desc = _classify_gpu_expr(kw.value, const_env_all, imported_names)
+            if st == "gpu" or (st == "dynamic" and gpu_status == "none"):
+                gpu_status, gpu_desc = st, desc
+        elif kw.arg == "timeout":
+            has_timeout = True
+            iv = _ast_const_int(kw.value)
+            if iv is None and isinstance(kw.value, ast.Name) and kw.value.id in const_env_all:
+                for vn in const_env_all[kw.value.id]:
+                    iv = _ast_const_int(vn)
+                    if iv is not None:
+                        break
+            timeout_int = iv
+        elif kw.arg == "max_containers":
+            has_max_containers = True
+        elif kw.arg == "ephemeral_disk":
+            ephemeral_disk = _ast_const_int(kw.value)
+        elif kw.arg == "nonpreemptible":
+            if isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                nonpreemptible = True
+
+    return (
+        gpu_status,
+        gpu_desc,
+        has_timeout,
+        timeout_int,
+        has_max_containers,
+        ephemeral_disk,
+        nonpreemptible,
+    )
+
+
+def _detect_supported_cheap_flags(source: str, imported_names: dict[str, str]) -> frozenset[str]:
+    """Return which cheap/dry flags the target script genuinely handles in its CLI contract."""
+    low = source.lower()
+    supported: set[str] = set()
+    if "--dry-run" in low or "--dry_run" in low or "dry_run" in low:
+        supported.add("dry_run")
+    if "--eval-only" in low or "--eval_only" in low or "eval_only" in low:
+        supported.add("eval_only")
+    if "--smoke" in low or "allow_unverified_smoke" in low or "allow-unverified-smoke" in low:
+        supported.add("smoke")
+    if any(
+        tok in low
+        for tok in (
+            "max_dollars",
+            "max-dollars",
+            "max_cost",
+            "max-cost",
+            "max_budget",
+            "max-budget",
+            "max_usd",
+            "max-usd",
+        )
+    ):
+        supported.add("max_dollars")
+    if any("modal_ppo" in target for target in imported_names.values()):
+        supported.update({"dry_run", "eval_only", "smoke", "max_dollars"})
+    return frozenset(supported)
+
+
+def _node_has_gpu_or_remote_calls(
+    node: ast.AST,
+    const_env_all: dict[str, list[ast.AST]],
+    imported_names: dict[str, str],
+) -> bool:
+    for sub in ast.walk(node):
+        if not isinstance(sub, ast.Call):
+            continue
+        dotted = _ast_dotted_name(sub.func)
+        attr = sub.func.attr if isinstance(sub.func, ast.Attribute) else ""
+        if "modal.gpu" in dotted.lower():
+            return True
+        if attr in ("remote", "spawn", "map", "starmap", "from_name", "lookup"):
+            return True
+        if attr == "with_options":
+            st, *_ = _inspect_modal_kwargs(sub.keywords, const_env_all, imported_names)
+            if st != "none":
+                return True
+    return False
+
+
+def classify_modal_script_ast(path: Path, *, entrypoint: str = "") -> tuple[str, str, dict[str, Any]]:
+    """Classify a Modal Python script via `ast` as `('known-cheap' | 'requires-authorization' | 'unknown', reason, ast_info)`."""
+    empty_info: dict[str, Any] = {
+        "decorators": [],
+        "has_map_or_starmap": False,
+        "capture_output_count": 0,
+        "has_stage_loop_without_vol_commit": False,
+        "has_subprocess_timeout": False,
+        "supported_cheap_flags": frozenset(),
+    }
+    try:
+        if path.stat().st_size > MAX_RECEIPT_BYTES:
+            return "unknown", f"script exceeds size limit ({path.name})", empty_info
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(path))
+    except (OSError, UnicodeDecodeError, SyntaxError, RecursionError) as exc:
+        return "unknown", f"failed to parse Python AST for {path.name} ({type(exc).__name__})", empty_info
+
+    const_env_all: dict[str, list[ast.AST]] = {}
+    imported_names: dict[str, str] = {}
+    _collect_module_bindings(tree.body, const_env_all, imported_names)
+
+    decorators: list[dict[str, Any]] = []
+    gpu_reasons: list[str] = []
+    unknown_reasons: list[str] = []
+    entrypoint_clean = entrypoint.split(".", 1)[0] if entrypoint else ""
+    entrypoint_safe_cpu = False
+
+    has_map_or_starmap = False
+    capture_output_count = 0
+    has_stage_loop_without_vol_commit = False
+    has_subprocess_timeout = False
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            is_local_ep = False
+            node_modal_decs: list[dict[str, Any]] = []
+            for dec in node.decorator_list:
+                if not isinstance(dec, ast.Call):
+                    continue
+                fn = dec.func
+                dec_name = fn.attr if isinstance(fn, ast.Attribute) else (fn.id if isinstance(fn, ast.Name) else "")
+                if dec_name == "local_entrypoint":
+                    is_local_ep = True
+                    continue
+                if dec_name in _MODAL_DECORATOR_NAMES:
+                    (
+                        gpu_st,
+                        gpu_desc,
+                        has_to,
+                        to_int,
+                        has_mc,
+                        ep_disk,
+                        nonpreempt,
+                    ) = _inspect_modal_kwargs(dec.keywords, const_env_all, imported_names)
+                    rec = {
+                        "name": dec_name,
+                        "target_name": node.name,
+                        "lineno": dec.lineno,
+                        "gpu_status": gpu_st,
+                        "gpu_repr": gpu_desc,
+                        "has_timeout": has_to,
+                        "timeout_int": to_int,
+                        "has_max_containers": has_mc,
+                        "ephemeral_disk": ep_disk,
+                        "nonpreemptible": nonpreempt,
+                    }
+                    decorators.append(rec)
+                    node_modal_decs.append(rec)
+                    if gpu_st == "gpu":
+                        gpu_reasons.append(f"@{dec_name}(gpu={gpu_desc}) at {path.name}:{dec.lineno}")
+                    elif gpu_st == "dynamic":
+                        unknown_reasons.append(f"dynamic @{dec_name}(gpu={gpu_desc}) at {path.name}:{dec.lineno}")
+                    if dec_name == "stage":
+                        has_for = any(isinstance(sub, (ast.For, ast.AsyncFor)) for sub in ast.walk(node))
+                        has_commit = any(
+                            isinstance(sub, ast.Call)
+                            and isinstance(sub.func, ast.Attribute)
+                            and sub.func.attr == "commit"
+                            for sub in ast.walk(node)
+                        )
+                        if has_for and not has_commit:
+                            has_stage_loop_without_vol_commit = True
+                else:
+                    # Catch custom decorator helpers passing gpu=... (e.g. @my_gpu_task(gpu="L4")).
+                    for kw in dec.keywords:
+                        if kw.arg == "gpu":
+                            gpu_st, gpu_desc = _classify_gpu_expr(kw.value, const_env_all, imported_names)
+                            if gpu_st == "gpu":
+                                gpu_reasons.append(f"@{dec_name}(gpu={gpu_desc}) at {path.name}:{dec.lineno}")
+                            elif gpu_st == "dynamic":
+                                unknown_reasons.append(f"dynamic @{dec_name}(gpu={gpu_desc}) at {path.name}:{dec.lineno}")
+
+            if (
+                entrypoint_clean
+                and node.name == entrypoint_clean
+                and not is_local_ep
+                and node_modal_decs
+                and all(d["gpu_status"] == "none" for d in node_modal_decs)
+                and not _node_has_gpu_or_remote_calls(node, const_env_all, imported_names)
+            ):
+                entrypoint_safe_cpu = True
+
+        elif isinstance(node, ast.Call):
+            dotted = _ast_dotted_name(node.func)
+            attr = node.func.attr if isinstance(node.func, ast.Attribute) else ""
+            if attr in ("map", "starmap"):
+                has_map_or_starmap = True
+            if attr == "with_options":
+                gpu_st, gpu_desc, *_ = _inspect_modal_kwargs(node.keywords, const_env_all, imported_names)
+                if gpu_st == "gpu":
+                    gpu_reasons.append(f".with_options(gpu={gpu_desc}) at {path.name}:{node.lineno}")
+                elif gpu_st == "dynamic":
+                    unknown_reasons.append(f"dynamic .with_options(gpu={gpu_desc}) at {path.name}:{node.lineno}")
+            if "modal.gpu" in dotted.lower():
+                gpu_reasons.append(f"{dotted}() at {path.name}:{node.lineno}")
+            if dotted in ("modal.Function.from_name", "modal.Cls.from_name", "modal.Function.lookup", "modal.Cls.lookup"):
+                unknown_reasons.append(f"remote lookup {dotted}() at {path.name}:{node.lineno}")
+            if attr in ("remote", "spawn") and "modal_ppo" in dotted:
+                gpu_reasons.append(f"modal_ppo remote call {dotted}() at {path.name}:{node.lineno}")
+            if dotted == "subprocess.run":
+                for kw in node.keywords:
+                    if kw.arg == "capture_output" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                        capture_output_count += 1
+                    elif kw.arg == "timeout":
+                        has_subprocess_timeout = True
+            elif attr == "Popen":
+                for kw in node.keywords:
+                    if kw.arg == "capture_output" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                        capture_output_count += 1
+
+    # Also check explicit module-level GPU config constants (e.g. GPU_TYPE = "L4", DEFAULT_GPU = "A100").
+    for cname in _GPU_CONST_NAMES:
+        if cname in const_env_all:
+            for val_node in const_env_all[cname]:
+                st, desc = _classify_gpu_expr(val_node, const_env_all, imported_names)
+                if st == "gpu":
+                    gpu_reasons.append(f"{cname}={desc} in {path.name}")
+                elif st == "dynamic":
+                    unknown_reasons.append(f"dynamic {cname}={desc} in {path.name}")
+        elif cname in imported_names:
+            gpu_reasons.append(f"imported {imported_names[cname]} in {path.name}")
+
+    ast_info: dict[str, Any] = {
+        "decorators": decorators,
+        "has_map_or_starmap": has_map_or_starmap,
+        "capture_output_count": capture_output_count,
+        "has_stage_loop_without_vol_commit": has_stage_loop_without_vol_commit,
+        "has_subprocess_timeout": has_subprocess_timeout,
+        "supported_cheap_flags": _detect_supported_cheap_flags(source, imported_names),
+    }
+
+    if entrypoint_safe_cpu:
+        return "known-cheap", f"explicit CPU-only entrypoint {path.name}::{entrypoint_clean}", ast_info
+
+    if gpu_reasons:
+        return "requires-authorization", f"AST detected GPU resource ({gpu_reasons[0]})", ast_info
+
+    if unknown_reasons:
+        return "unknown", f"AST detected dynamic/unverified resource ({unknown_reasons[0]})", ast_info
+
+    if not decorators:
+        # Thin wrapper script with no local @app.function/@app.cls: check if it imports modal_ppo/app.
+        imports_modal_ppo = any("modal_ppo" in tgt for tgt in imported_names.values())
+        if imports_modal_ppo:
+            return "requires-authorization", f"{path.name} imports modal_ppo without local CPU-only function definitions", ast_info
+        return "unknown", f"{path.name} defines no verifiable CPU-only @app.function/@app.cls", ast_info
+
+    return "known-cheap", f"AST verified CPU-only ({len(decorators)} decorator(s), gpu=None everywhere)", ast_info
+
+
+def _cheap_bypass_supported_by_contract(
+    script_args: list[str], supported_flags: frozenset[str]
+) -> bool:
+    """Verify cheap/dry bypass flags in `script_args` are actually honored by the target script."""
+    if not has_cheap_or_dry_bypass(script_args):
+        return False
+
+    for tok in script_args:
+        low = tok.lower()
+        flag, val = (low.split("=", 1) if "=" in low else (low, "true"))
+        if flag in ("--dry-run", "--dry_run") and val in _TRUTHY_FLAG_VALS and "dry_run" in supported_flags:
+            return True
+        if flag in ("--eval-only", "--eval_only") and val in _TRUTHY_FLAG_VALS and "eval_only" in supported_flags:
+            return True
+
+    cap, cap_status = extract_dollar_cap_state(script_args)
+    if cap_status == "unparseable":
+        return False
+    if cap_status == "parsed" and cap is not None:
+        return (0.0 < cap <= MAX_CHEAP_SMOKE_DOLLARS) and ("max_dollars" in supported_flags)
+
+    for tok in script_args:
+        low = tok.lower()
+        flag, val = (low.split("=", 1) if "=" in low else (low, "true"))
+        if flag in _SMOKE_BYPASS_FLAGS and val in _TRUTHY_FLAG_VALS and "smoke" in supported_flags:
+            return True
+
+    return False
+
+
+def extract_modal_operations(
+    cmd: str, *, cwd: str = "", workspace_cwd: str = ""
+) -> list[ModalOperation]:
+    """Extract and classify every Modal compute operation (`run`, `deploy`, `shell`) in `cmd`.
+
+    Single shared parser used by both `ml_diag_gate.py` and `pretool-bash-dispatch.py`.
+    Safe and non-executing: resolves simple inline shell variable assignments and `cd`
+    segments purely in Python, strips `::entrypoint`, and inspects target scripts via `ast`.
+    """
+    if not cmd or "modal" not in cmd.lower():
+        return []
+
+    ops: list[ModalOperation] = []
+    shell_vars: dict[str, str] = {}
+    eff_cwd = cwd
+    cwd_unknown = False
+
+    for seg in _split_segments(cmd):
+        if not seg:
+            continue
+        if seg[0] == "cd":
+            eff_cwd, cwd_unknown = _apply_cd_with_vars(seg, eff_cwd, shell_vars)
+            continue
+        is_pure_assign, local_vars = _update_shell_vars_from_segment(seg, shell_vars, cwd=eff_cwd)
+        if is_pure_assign:
+            continue
+
+        parsed = _parse_modal_segment(seg)
+        if parsed is None:
+            continue
+        sub, raw_target, is_module, modal_flags, script_args, shell_gpu_arg = parsed
+
+        if sub == "shell":
+            # Classify `modal shell`: explicit `--gpu` requires authorization; dynamic `$VAR` is unknown.
+            if shell_gpu_arg is not None:
+                exp_gpu, gpu_unres = _expand_shell_vars(shell_gpu_arg, local_vars, cwd=eff_cwd)
+                if gpu_unres:
+                    cls, reason = "unknown", f"unresolvable shell variable in `modal shell --gpu {shell_gpu_arg}`"
+                elif exp_gpu.strip().lower() in _FALSY_GPU_STRINGS:
+                    cls, reason = "known-cheap", "modal shell with falsy --gpu"
+                else:
+                    cls, reason = "requires-authorization", f"`modal shell --gpu {exp_gpu}` requests GPU container"
+                ops.append(
+                    ModalOperation(
+                        subcommand="shell",
+                        raw_target=raw_target or f"--gpu {shell_gpu_arg}",
+                        expanded_target="",
+                        entrypoint="",
+                        is_module=is_module,
+                        resolved_path=None,
+                        unresolved_var=gpu_unres,
+                        script_args=tuple(script_args),
+                        modal_flags=tuple(modal_flags),
+                        effective_cwd=eff_cwd,
+                        classification=cls,
+                        reason=reason,
+                        ast_info={},
+                    )
+                )
+                continue
+            if not raw_target:
+                ops.append(
+                    ModalOperation(
+                        subcommand="shell",
+                        raw_target="",
+                        expanded_target="",
+                        entrypoint="",
+                        is_module=False,
+                        resolved_path=None,
+                        unresolved_var=False,
+                        script_args=tuple(script_args),
+                        modal_flags=tuple(modal_flags),
+                        effective_cwd=eff_cwd,
+                        classification="known-cheap",
+                        reason="CPU-only `modal shell` (no --gpu, no script target)",
+                        ast_info={},
+                    )
+                )
+                continue
+
+        # Split `::entrypoint` and safely expand inline shell vars on target path/module.
+        if "::" in raw_target:
+            target_part, entrypoint = raw_target.split("::", 1)
+        else:
+            target_part, entrypoint = raw_target, ""
+
+        expanded_target, unresolved_var = _expand_shell_vars(target_part, local_vars, cwd=eff_cwd)
+        resolved_path: Path | None = None
+        ast_info: dict[str, Any] = {}
+
+        if unresolved_var:
+            classification = "unknown"
+            reason = f"unresolvable shell variable in target '{raw_target}'"
+        else:
+            resolved_path = _resolve_modal_script_path(
+                expanded_target,
+                is_module=is_module,
+                eff_cwd=eff_cwd,
+                workspace_cwd=workspace_cwd,
+                local_vars=local_vars,
+                cwd_unknown=cwd_unknown,
+            )
+            if resolved_path is not None:
+                classification, reason, ast_info = classify_modal_script_ast(
+                    resolved_path, entrypoint=entrypoint
+                )
+                if (
+                    sub == "run"
+                    and classification != "known-cheap"
+                    and _cheap_bypass_supported_by_contract(
+                        script_args, ast_info.get("supported_cheap_flags", frozenset())
+                    )
+                ):
+                    classification = "known-cheap"
+                    reason = f"verified cheap/dry-run flag on {resolved_path.name}"
+            else:
+                # Target script/module could not be located on disk: fail-closed (`unknown` or
+                # `requires-authorization`), allowing only explicit cheap/dry flags on known
+                # literal training contracts (e.g., `modal_ppo.py --dry-run` / `--max-dollars 0.25`).
+                is_train = is_training_modal_target(
+                    f"{expanded_target}::{entrypoint}" if entrypoint else expanded_target,
+                    is_module=is_module,
+                )
+                if sub == "run" and is_train and has_cheap_or_dry_bypass(script_args):
+                    classification = "known-cheap"
+                    reason = f"explicit cheap/dry-run flag on known training target '{expanded_target}'"
+                elif is_train:
+                    classification = "requires-authorization"
+                    reason = f"training target '{expanded_target}' requires authorization"
+                else:
+                    classification = "unknown"
+                    reason = (
+                        f"target script '{expanded_target}' not found on disk (cannot verify CPU-only AST)"
+                        if not cwd_unknown
+                        else f"unresolvable working directory before relative target '{expanded_target}'"
+                    )
+
+        ops.append(
+            ModalOperation(
+                subcommand=sub,
+                raw_target=raw_target,
+                expanded_target=expanded_target,
+                entrypoint=entrypoint,
+                is_module=is_module,
+                resolved_path=resolved_path,
+                unresolved_var=unresolved_var,
+                script_args=tuple(script_args),
+                modal_flags=tuple(modal_flags),
+                effective_cwd=eff_cwd,
+                classification=classification,
+                reason=reason,
+                ast_info=ast_info,
+            )
+        )
+
+    return ops
 
 
 def _parse_dollar_float(raw: str) -> float | None:
@@ -1489,6 +2526,10 @@ def _format_deny(
     receipt_path: Path | None,
     receipt_problems: list[str],
     tool_problems: list[str],
+    *,
+    subcommand: str = "run",
+    classification: str = "requires-authorization",
+    classification_reason: str = "",
 ) -> str:
     canonical_dir = Path.home() / ".cache" / project
     example_path = canonical_dir / "diag-receipt-<git_sha>-<config_hash>.json"
@@ -1498,6 +2539,8 @@ def _format_deny(
         else "your repo's $0 mech-interp + failure-trace autopsy diagnostic"
     )
     sections: list[str] = []
+    if classification_reason:
+        sections.append(f"Classification [{classification}]: {classification_reason}")
     if tool_problems:
         shown_tools = tool_problems[:MAX_FORMATTED_ERRORS]
         suffix = f" (+{len(tool_problems) - MAX_FORMATTED_ERRORS} more)" if len(tool_problems) > MAX_FORMATTED_ERRORS else ""
@@ -1508,8 +2551,16 @@ def _format_deny(
         suffix = f" (+{len(receipt_problems) - MAX_FORMATTED_ERRORS} more)" if len(receipt_problems) > MAX_FORMATTED_ERRORS else ""
         sections.append(f"Receipt {where}: " + "; ".join(shown_rcpt) + suffix)
     detail = " | ".join(sections)
+    extra_hint = (
+        "For `unknown` targets, pass a literal existing script path verified CPU-only (`gpu=None` everywhere) "
+        "or a verified cheap contract (`--dry-run`, `0 < --max-dollars <= 0.50`) — shell variables like `$S1/...` "
+        "or dynamic `gpu=` expressions fail closed.\n"
+        if classification == "unknown"
+        else ""
+    )
     return (
-        f"BLOCKED: Pre-spend ML diagnostic gate for `modal run {func_ref}` — {detail}.\n"
+        f"BLOCKED: Pre-spend ML diagnostic gate for `modal {subcommand} {func_ref}` — {detail}.\n"
+        f"{extra_hint}"
         f"Run $0 diagnostics + canonical tools first ({diag_hint}) and write a fresh (<48h) "
         f"`{SCHEMA_VERSION}` JSON receipt keyed by `(git_sha, config_hash)` to `{example_path}` "
         "(or `<repo>/.claude/cache/diag-receipt-<sha>-<cfg>.json`, or set `ML_DIAG_RECEIPT_PATH`) with:\n"
@@ -1519,8 +2570,8 @@ def _format_deny(
         '"eval_report": {"path": "...json", "sha256": "<64-hex>"}}, '
         '"prereg": {"hypothesis": "...", "min_delta": "...", "kill_threshold": "..."}, '
         '"frontier_refs": ["arXiv:..."], "metrics": {...}}\n'
-        "Unblocked without a receipt: `--dry-run`, `--eval-only`, `--allow-unverified-smoke`, "
-        "`--smoke`, `0 < --max-dollars <= 0.50`, or non-training scripts (`eval`, `diagnose`, `referee`)."
+        "Unblocked without a receipt: literal scripts verified CPU-only (`gpu=None` everywhere via AST), "
+        "or verified cheap flags (`--dry-run`, `--eval-only`, `--smoke`, `0 < --max-dollars <= 0.50`)."
     )
 
 
@@ -1597,21 +2648,17 @@ def check_ml_data_audit_advisory(
     if not cmd or "modal" not in cmd.lower():
         return None
     now_ts = time.time() if now is None else now
-    eff_cwd = cwd
-    for seg in _split_segments(cmd):
-        if seg and seg[0] == "cd":
-            eff_cwd = _apply_cd(seg, eff_cwd)
+    for op in extract_modal_operations(cmd, cwd=cwd, workspace_cwd=workspace_cwd):
+        if op.classification == "known-cheap":
             continue
-        parsed = _parse_modal_run_segment(seg)
-        if parsed is None:
-            continue
-        func_ref, is_module, script_args = parsed
-        if not is_training_modal_target(func_ref, is_module=is_module):
-            continue
-        if has_cheap_or_dry_bypass(script_args):
-            continue
+        script_args = list(op.script_args)
+        func_ref = op.raw_target
         cap, cap_status = extract_dollar_cap_state(script_args)
-        repo_cwd = _resolve_effective_repo_cwd(eff_cwd, func_ref=func_ref, workspace_cwd=workspace_cwd)
+        repo_cwd = _resolve_effective_repo_cwd(
+            op.effective_cwd,
+            func_ref=str(op.resolved_path) if op.resolved_path is not None else op.expanded_target,
+            workspace_cwd=workspace_cwd,
+        )
         manifest_thresh = _manifest_data_audit_threshold(repo_cwd, workspace_cwd=workspace_cwd)
         preferred_cfg = _extract_script_flag_value(script_args, _CONFIG_SELECTOR_FLAGS)
         explicit_receipt = _extract_script_flag_value(script_args, _RECEIPT_SELECTOR_FLAGS)
@@ -1641,14 +2688,14 @@ def check_ml_data_audit_advisory(
                 _, da_warns = audit_data_confounders_split(parsed_json["data_audit"], require_complete=True)
                 if da_warns:
                     return (
-                        f"DATA-AUDIT ADVISORY: `modal run {func_ref}` passed with data_audit exemptions/warnings "
+                        f"DATA-AUDIT ADVISORY: `modal {op.subcommand} {func_ref}` passed with data_audit exemptions/warnings "
                         f"in `{cand.name}`: {'; '.join(da_warns[:4])}"
                     )
                 return None
             if manifest_thresh is None and _exceeds_dollar_threshold(cap, cap_status, DATA_AUDIT_REQUIRED_DOLLARS):
                 cap_desc = f"${cap:.2f}" if (cap_status == "parsed" and cap is not None) else f"cap={cap_status}"
                 return (
-                    f"DATA-AUDIT ADVISORY: Paid launch `modal run {func_ref}` ({cap_desc} > ${DATA_AUDIT_REQUIRED_DOLLARS:.2f} "
+                    f"DATA-AUDIT ADVISORY: Paid launch `modal {op.subcommand} {func_ref}` ({cap_desc} > ${DATA_AUDIT_REQUIRED_DOLLARS:.2f} "
                     f"or unspecified) uses receipt `{cand.name}` with no `data_audit` block. "
                     "Before running algo/arch contrasts, verify data/teacher ceiling, stomp share, feature/action support, "
                     "and prior-anchor controls via `ml-ladder/scripts/preflight_check.py --check-data-confounders <audit.json> --require-complete` "
@@ -1661,11 +2708,13 @@ def check_ml_data_audit_advisory(
 def check_ml_spend_gate(
     cmd: str, *, cwd: str = "", workspace_cwd: str = "", now: float | None = None
 ) -> str | None:
-    """Return a BLOCKED reason string if `cmd` is an un-receipted paid Modal ML training run, else None.
+    """Return a BLOCKED reason string if `cmd` is an un-receipted `requires-authorization` or `unknown` Modal launch, else None.
 
-    Enforces both:
-      1. Repo manifest `required_before_paid: true` canonical tool freshness (if manifest exists).
-      2. Fresh (<48h) SHA-256-verified `ml-diag-receipt/2` receipt keyed by `(git_sha, config_hash)`
+    Uses the unified safe non-executing Modal classifier (`extract_modal_operations`) and enforces:
+      1. Fail-closed on both `requires-authorization` (any non-None GPU / training target)
+         AND `unknown` (unresolvable shell var / missing file / dynamic `gpu=`).
+      2. Repo manifest `required_before_paid: true` canonical tool freshness (if manifest exists).
+      3. Fresh (<48h) SHA-256-verified `ml-diag-receipt/2` receipt keyed by `(git_sha, config_hash)`
          matching repo HEAD (when resolvable) and `--run-id`/`--config-hash` (when passed).
 
     Corrupt, non-dict, oversized, or deeply-nested receipt files are DENIED (never pass silently).
@@ -1674,21 +2723,17 @@ def check_ml_spend_gate(
         return None
 
     now_ts = time.time() if now is None else now
-    eff_cwd = cwd
-    for seg in _split_segments(cmd):
-        if seg and seg[0] == "cd":
-            eff_cwd = _apply_cd(seg, eff_cwd)
-            continue
-        parsed = _parse_modal_run_segment(seg)
-        if parsed is None:
-            continue
-        func_ref, is_module, script_args = parsed
-        if not is_training_modal_target(func_ref, is_module=is_module):
-            continue
-        if has_cheap_or_dry_bypass(script_args):
+    for op in extract_modal_operations(cmd, cwd=cwd, workspace_cwd=workspace_cwd):
+        if op.classification == "known-cheap":
             continue
 
-        repo_cwd = _resolve_effective_repo_cwd(eff_cwd, func_ref=func_ref, workspace_cwd=workspace_cwd)
+        script_args = list(op.script_args)
+        func_ref = op.raw_target
+        repo_cwd = _resolve_effective_repo_cwd(
+            op.effective_cwd,
+            func_ref=str(op.resolved_path) if op.resolved_path is not None else op.expanded_target,
+            workspace_cwd=workspace_cwd,
+        )
 
         # 1. Check `required_before_paid: true` canonical tools (if repo has a manifest).
         tool_problems = _check_required_before_paid(repo_cwd, now_ts=now_ts, workspace_cwd=workspace_cwd)
@@ -1752,6 +2797,15 @@ def check_ml_spend_gate(
                     receipt_problems = first_matched_errors or ["invalid ml-diag-receipt/2 receipt"]
 
         if tool_problems or receipt_problems:
-            return _format_deny(project, func_ref, receipt_path, receipt_problems, tool_problems)
+            return _format_deny(
+                project,
+                func_ref,
+                receipt_path,
+                receipt_problems,
+                tool_problems,
+                subcommand=op.subcommand,
+                classification=op.classification,
+                classification_reason=op.reason,
+            )
 
     return None

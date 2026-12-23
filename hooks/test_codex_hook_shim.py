@@ -303,3 +303,213 @@ def test_g1_postcompact_stop_subagentstop_strip_hook_specific_into_system_messag
         assert prob and "hookSpecificOutput is forbidden" in prob
         good = json.dumps({"systemMessage": "clean advisory"})
         assert chc._json_stdout_problem(ref, good) is None
+
+
+def test_extract_apply_patch_mutations_all_operations_and_relative_cwd() -> None:
+    sys.path.insert(0, str(SHIM.parent))
+    import codex_hook_shim as shim
+
+    patch = "\n".join(
+        [
+            "*** Begin Patch",
+            "*** Add File: scripts/new_tool.py",
+            "+def f():",
+            "+    # *** Delete File: fake_inside_body.py",
+            "+    return 1",
+            "*** Update File: GOALS.md",
+            "@@",
+            "-old",
+            "+*** Add File: fake_in_hunk.py",
+            "+new",
+            "*** Update File: src/old name.py",
+            "*** Move to: src/new name.py",
+            "@@",
+            "-a",
+            "+b",
+            "*** Delete File: /abs/obsolete.txt",
+            "*** End Patch",
+        ]
+    )
+    muts = shim.extract_apply_patch_mutations(patch, cwd="/Users/alien/Projects/arena")
+    assert muts == [
+        shim.FileMutation("add", "/Users/alien/Projects/arena/scripts/new_tool.py", None),
+        shim.FileMutation("update", "/Users/alien/Projects/arena/GOALS.md", None),
+        shim.FileMutation(
+            "move",
+            "/Users/alien/Projects/arena/src/old name.py",
+            "/Users/alien/Projects/arena/src/new name.py",
+        ),
+        shim.FileMutation("delete", "/abs/obsolete.txt", None),
+    ]
+
+    # Heredoc-wrapped shell invocation form also parses cleanly
+    wrapped = "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: ./sub/../GOALS.md\n@@\n-x\n+y\n*** End Patch\nEOF\n"
+    assert shim.extract_apply_patch_mutations(wrapped, cwd="/repo") == [
+        shim.FileMutation("update", "/repo/GOALS.md", None)
+    ]
+
+
+def test_apply_patch_pretool_enforces_shared_infra_guard_single_multi_and_move(tmp_path: Path) -> None:
+    guard = tmp_path / "pretool-shared-infra-guard.sh"
+    guard.write_text(
+        "#!/usr/bin/env bash\n"
+        "INPUT=$(cat)\n"
+        'FPATH=$(echo "$INPUT" | python3 -c "import sys,json; print(json.load(sys.stdin).get(\'file_path\',\'\'))" 2>/dev/null)\n'
+        'case "$FPATH" in\n'
+        "  */GOALS.md)\n"
+        '    echo "BLOCK: GOALS.md is human-owned. Edit it yourself." >&2\n'
+        "    exit 2\n"
+        "    ;;\n"
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    guard.chmod(0o755)
+    log = tmp_path / ".codex/log/hook_shim_invocations.jsonl"
+    log.parent.mkdir(parents=True)
+
+    def _run_patch(patch_text: str) -> subprocess.CompletedProcess:
+        payload = json.dumps(
+            {
+                "session_id": "codex-ap-1",
+                "cwd": str(tmp_path),
+                "tool_name": "apply_patch",
+                "tool_use_id": "call_ap_1",
+                "tool_input": {"command": patch_text},
+            }
+        )
+        return run_shim(
+            str(guard),
+            "PreToolUse",
+            payload,
+            extra_env={"HOME": str(tmp_path), "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin"},
+        )
+
+    # Positive control 1: direct Update File on GOALS.md -> BLOCKED (exit 2)!
+    r_upd = _run_patch("*** Begin Patch\n*** Update File: GOALS.md\n@@\n-a\n+b\n*** End Patch\n")
+    assert r_upd.returncode == 2
+    assert "GOALS.md is human-owned" in r_upd.stderr
+
+    # Positive control 2: multi-file patch touching safe file FIRST and GOALS.md SECOND -> BLOCKED!
+    r_multi = _run_patch(
+        "*** Begin Patch\n"
+        "*** Update File: README.md\n@@\n-x\n+y\n"
+        "*** Update File: GOALS.md\n@@\n-a\n+b\n"
+        "*** End Patch\n"
+    )
+    assert r_multi.returncode == 2
+    assert "GOALS.md is human-owned" in r_multi.stderr
+
+    # Positive control 3: Move TO GOALS.md AND Move FROM GOALS.md -> BOTH BLOCKED!
+    r_mv_to = _run_patch("*** Begin Patch\n*** Update File: draft.md\n*** Move to: GOALS.md\n@@\n-a\n+b\n*** End Patch\n")
+    assert r_mv_to.returncode == 2
+    r_mv_from = _run_patch("*** Begin Patch\n*** Update File: GOALS.md\n*** Move to: backup.md\n@@\n-a\n+b\n*** End Patch\n")
+    assert r_mv_from.returncode == 2
+
+    # Positive control 4: Delete File on GOALS.md -> BLOCKED!
+    r_del = _run_patch("*** Begin Patch\n*** Delete File: GOALS.md\n*** End Patch\n")
+    assert r_del.returncode == 2
+
+    # Negative control: patch touching only normal files -> ALLOWED (exit 0)!
+    r_ok = _run_patch("*** Begin Patch\n*** Add File: src/ok.py\n+x = 1\n*** End Patch\n")
+    assert r_ok.returncode == 0
+    assert r_ok.stderr == ""
+
+    # Ground-truth invocation receipt preserves original tool_name='apply_patch' without leaking patch text
+    receipt = json.loads(log.read_text().splitlines()[-1])
+    assert receipt["pending_tool"]["tool_name"] == "apply_patch"
+    assert receipt["pending_tool"]["tool_input_keys"] == ["command"]
+    assert "x = 1" not in log.read_text()
+
+
+def test_apply_patch_posttool_logs_every_mutated_file_to_session_touched_log(tmp_path: Path) -> None:
+    sid = f"codex-ap-touch-{tmp_path.name}"
+    touched = Path(f"/tmp/session-touched-{sid}.txt")
+    hashes = Path(f"/tmp/session-touched-{sid}.hashes.txt")
+    touched.unlink(missing_ok=True)
+    hashes.unlink(missing_ok=True)
+    try:
+        (tmp_path / "a.py").write_text("a = 1\n", encoding="utf-8")
+        (tmp_path / "b.py").write_text("b = 2\n", encoding="utf-8")
+        (tmp_path / "moved_dst.py").write_text("m = 3\n", encoding="utf-8")
+        patch = (
+            "*** Begin Patch\n"
+            "*** Add File: a.py\n+a = 1\n"
+            "*** Update File: b.py\n@@\n-b = 1\n+b = 2\n"
+            "*** Update File: moved_src.py\n*** Move to: moved_dst.py\n@@\n-m = 1\n+m = 3\n"
+            "*** End Patch\n"
+        )
+        payload = json.dumps(
+            {
+                "session_id": sid,
+                "cwd": str(tmp_path),
+                "tool_name": "apply_patch",
+                "tool_use_id": "call_ap_post",
+                "tool_input": {"command": patch},
+            }
+        )
+        hook_script = SHIM.parent / "posttool-session-touched-log.sh"
+        res = run_shim(
+            str(hook_script),
+            "PostToolUse",
+            payload,
+            extra_env={"HOME": str(tmp_path), "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin"},
+        )
+        assert res.returncode == 0
+        recorded = touched.read_text(encoding="utf-8").splitlines()
+        assert recorded == ["a.py", "b.py", "moved_src.py", "moved_dst.py"]
+        hash_lines = hashes.read_text(encoding="utf-8").splitlines()
+        assert any(ln.startswith("a.py\t") for ln in hash_lines)
+        assert any(ln.startswith("b.py\t") for ln in hash_lines)
+        assert any(ln.startswith("moved_dst.py\t") for ln in hash_lines)
+    finally:
+        touched.unlink(missing_ok=True)
+        hashes.unlink(missing_ok=True)
+
+
+def test_apply_patch_pretool_triggers_circuit_breaker_tool_neglect_advisory(tmp_path: Path) -> None:
+    repo = tmp_path / "arena"
+    (repo / ".git").mkdir(parents=True)
+    manifest = repo / "tools" / "canonical_tools.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(
+        json.dumps(
+            {
+                "tools": [
+                    {
+                        "name": "referee",
+                        "cmd": "uv run --project bots python3 -m arena_bots.referee",
+                        "proof_globs": [str(tmp_path / "missing-proof.sqlite3")],
+                        "max_age_hours": 48,
+                    }
+                ],
+                "scratch_bypass_patterns": [r"\bplay_native_panel\b"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    patch = "*** Begin Patch\n*** Add File: scratch/my_grader.py\n+from arena_bots import play_native_panel\n*** End Patch\n"
+    payload = json.dumps(
+        {
+            "session_id": "codex-neg-1",
+            "cwd": str(repo),
+            "tool_name": "apply_patch",
+            "tool_use_id": "call_ap_neg",
+            "tool_input": {"command": patch},
+        }
+    )
+    breaker = SHIM.parent / "pretool-circuit-breaker.py"
+    res = run_shim(
+        f"{sys.executable} {breaker} --dialect claude",
+        "PreToolUse",
+        payload,
+        extra_env={
+            "HOME": str(tmp_path),
+            "AGENT_STOP_DIR": str(tmp_path / "STOP"),
+            "PRETOOL_BREAKER_STATE_DIR": str(tmp_path / "cb-state"),
+            "TRANSCRIPT_TELEMETRY_DIR": str(tmp_path / "tel"),
+        },
+    )
+    assert res.returncode == 0
+    out = json.loads(res.stdout)
+    assert "TOOL-NEGLECT ALARM:" in out["hookSpecificOutput"]["additionalContext"]

@@ -267,6 +267,9 @@ def test_three_strike_cli_breaker_claude_dialect_and_cargo_tdd_exemption(monkeyp
             dialect="claude",
         )
 
+    # Provide a verified CPU-only app.py so the test exercises the 3-strike CLI guard (not unknown-script fail-closed).
+    (tmp_path / "app.py").write_text("import modal\napp = modal.App('t')\n@app.function(gpu=None)\ndef run(): pass\n", encoding="utf-8")
+
     # 3 consecutive modal failures in Claude transcript (failed Bash -> PostToolUseFailure -> only transcript sees it!)
     for i in range(3):
         tid = f"tu_m_{i}"
@@ -995,7 +998,20 @@ def test_ml_spend_gate_v2_crypto_evidence_parallel_receipts_and_bypasses(monkeyp
     # Negative control: comment mentioning modal run MUST ALLOW
     assert run_agy("echo hi # modal run modal_ppo.py --max-dollars 6.0\ngit status") is None
 
-    # Negative controls: dry-run, eval-only, --allow-unverified-smoke, smoke, 0 < cap <= $0.50, help, non-training ALL allowed
+    # Negative controls: verified CPU-only scripts on disk (gpu=None) + dry-run/cheap flags on known contracts ALL allowed!
+    cpu_stub = "import modal\napp = modal.App('cpu')\n@app.function(gpu=None, cpu=4, timeout=600)\ndef run():\n    return 1\n"
+    for rel_cpu in (
+        "bots/arena_bots/learner/diagnose.py",
+        "bots/arena_bots/learner/exploit_gate.py",
+        "bots/referee.py",
+        "scripts/eval_ppo.py",
+        "scripts/ppo_eval.py",
+        "scripts/distill_report.py",
+    ):
+        p_cpu = repo / rel_cpu
+        p_cpu.parent.mkdir(parents=True, exist_ok=True)
+        p_cpu.write_text(cpu_stub, encoding="utf-8")
+
     assert run_agy(real_arena_cmd + " --dry-run") is None
     assert run_agy("modal run bots/modal_ppo.py --dry-run=true") is None
     assert run_agy("modal run bots/modal_ppo.py --eval-only") is None
@@ -2145,5 +2161,264 @@ def test_ml_spend_gate_data_audit_over_two_dollars_and_confounder_blocks(monkeyp
     }
     receipt_path.write_text(json.dumps({**base_rcpt, "data_audit": clean_da}), encoding="utf-8")
     assert eval_agy("modal run bots/modal_ppo.py --run-id cfg_wave4c --max-dollars 5.00") == (None, None)
+
+
+def test_ml_spend_gate_closes_modal_var_ast_deploy_shell_bypasses(monkeypatch, tmp_path: Path):
+    """Positive + negative controls for the shared safe Modal operation & AST classifier."""
+    _setup_dirs(monkeypatch, tmp_path)
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("ML_DIAG_CACHE_DIR", str(cache_dir))
+    monkeypatch.delenv("ML_DIAG_RECEIPT_PATH", raising=False)
+    mod = _load_mod(HOOK, "pretool_cb_modal_ast")
+    gate = _load_mod(ML_GATE, "ml_diag_gate_modal_ast")
+
+    repo = tmp_path / "arena"
+    (repo / ".git").mkdir(parents=True)
+    now_ts = 1_796_700_000.0
+
+    s1_dir = tmp_path / "wave_c_dir"
+    s1_dir.mkdir(parents=True)
+    wave_c = s1_dir / "modal_wave_c_s1.py"
+    wave_c.write_text(
+        'import modal\napp = modal.App("wave-c-s1")\nGPU_TYPE = "L4"\n\n'
+        "@app.function(gpu=GPU_TYPE, timeout=7200)\n"
+        "def run_arm():\n"
+        "    return 1\n",
+        encoding="utf-8",
+    )
+
+    # Sneaky eval-named script requesting GPU -> AST MUST classify requires-authorization!
+    sneaky_eval = repo / "scripts" / "eval_fast.py"
+    sneaky_eval.parent.mkdir(parents=True)
+    sneaky_eval.write_text(
+        'import modal\napp = modal.App("e")\n@app.function(gpu="A10G", timeout=600)\ndef eval_it(): pass\n',
+        encoding="utf-8",
+    )
+
+    # @app.cls GPU, .with_options(gpu=...), dynamic os.environ.get, imported GPU_TYPE, **kwargs
+    cls_gpu = repo / "scripts" / "svc_cls.py"
+    cls_gpu.write_text(
+        'import modal\napp = modal.App("c")\n@app.cls(gpu="H100", timeout=600)\nclass Svc: pass\n',
+        encoding="utf-8",
+    )
+    with_opt_gpu = repo / "scripts" / "with_opt.py"
+    with_opt_gpu.write_text(
+        'import modal\napp = modal.App("w")\n@app.function(cpu=4)\ndef f(): pass\n'
+        'def main(): f.with_options(gpu="L4").remote()\n',
+        encoding="utf-8",
+    )
+    dyn_gpu = repo / "scripts" / "dyn_gpu.py"
+    dyn_gpu.write_text(
+        'import os, modal\napp = modal.App("d")\n@app.function(gpu=os.environ.get("MY_GPU"))\ndef f(): pass\n',
+        encoding="utf-8",
+    )
+    imp_gpu = repo / "scripts" / "imp_gpu.py"
+    imp_gpu.write_text(
+        'import modal\nfrom gpu_cfg import GPU_TYPE\napp = modal.App("i")\n@app.function(gpu=GPU_TYPE)\ndef f(): pass\n',
+        encoding="utf-8",
+    )
+    dyn_kwargs = repo / "scripts" / "dyn_kw.py"
+    dyn_kwargs.write_text(
+        'import modal\nfrom cfg import KWARGS\napp = modal.App("k")\n@app.function(**KWARGS)\ndef f(): pass\n',
+        encoding="utf-8",
+    )
+
+    # Verified CPU-only scripts (`gpu=None` and omitted `gpu=`)
+    cpu_eval = repo / "scripts" / "cpu_eval.py"
+    cpu_eval.write_text(
+        'import modal\napp = modal.App("cpu-eval")\n'
+        "@app.function(gpu=None, cpu=8, timeout=900)\n"
+        "def grade():\n"
+        "    return 42\n",
+        encoding="utf-8",
+    )
+    cpu_implicit = repo / "scripts" / "cpu_implicit.py"
+    cpu_implicit.write_text(
+        'import modal\napp = modal.App("cpu-imp")\n'
+        "@app.function(cpu=12, memory=8192, timeout=900)\n"
+        "def grade():\n"
+        "    return 42\n",
+        encoding="utf-8",
+    )
+    mixed_ep = repo / "scripts" / "mixed_ep.py"
+    mixed_ep.write_text(
+        'import modal\napp = modal.App("mixed")\n'
+        '@app.function(gpu="L4", timeout=3600)\n'
+        "def train_gpu(): pass\n"
+        "@app.function(gpu=None, cpu=4, timeout=600)\n"
+        "def eval_cpu(): return 1\n",
+        encoding="utf-8",
+    )
+
+    def run_agy(cmd: str) -> str | None:
+        return mod.evaluate(
+            {
+                "conversationId": "modal-ast-test",
+                "cwd": str(repo),
+                "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+            },
+            dialect="agy",
+            now=now_ts,
+        )
+
+    # 1. Exact incident replay & inline shell variable forms -> ALL DENIED (requires-authorization)!
+    for deny_cmd in (
+        f'S1="{s1_dir}" && modal run --detach "$S1/modal_wave_c_s1.py"',
+        f'export S1="{s1_dir}"; modal run --detach "${{S1}}/modal_wave_c_s1.py"',
+        f'S1="{s1_dir}" modal run --detach "$S1/modal_wave_c_s1.py"',
+        f'cd "{s1_dir}" && modal run --detach ./modal_wave_c_s1.py::run_arm',
+        f'S1="{s1_dir}" && uv run modal run --detach "$S1/modal_wave_c_s1.py"',
+        f'S1="{s1_dir}" && python -m modal run --detach "$S1/modal_wave_c_s1.py"',
+        # Flag-spoofing bypass: modal_wave_c_s1.py has NO --max-dollars / --dry-run contract -> MUST DENY!
+        f'S1="{s1_dir}" && modal run --detach "$S1/modal_wave_c_s1.py" --max-dollars 0.10',
+        f'S1="{s1_dir}" && modal run --detach "$S1/modal_wave_c_s1.py" --dry-run',
+        # Sneaky eval-named GPU script, @app.cls GPU, .with_options(gpu=), imported GPU_TYPE
+        "modal run scripts/eval_fast.py",
+        "modal run scripts/svc_cls.py",
+        "modal run scripts/with_opt.py",
+        "modal run scripts/imp_gpu.py",
+        # modal deploy with GPU, modal shell --gpu
+        "modal deploy scripts/svc_cls.py",
+        f'S1="{s1_dir}" && modal deploy "$S1/modal_wave_c_s1.py"',
+        "modal shell --gpu L4",
+        "modal shell --gpu=A100",
+        "modal run scripts/mixed_ep.py",
+        "modal run scripts/mixed_ep.py::train_gpu",
+    ):
+        res = run_agy(deny_cmd)
+        assert res is not None, f"expected DENY for {deny_cmd!r}"
+        assert "requires-authorization" in res, f"expected requires-authorization for {deny_cmd!r}, got {res!r}"
+
+    # 2. Fail-closed on `unknown`: unresolved shell var, missing file, dynamic gpu=, **kwargs, shell --gpu $VAR
+    for unk_cmd in (
+        'modal run --detach "$S1/modal_wave_c_s1.py"',
+        'modal run --detach "$S1/modal_wave_c_s1.py" --max-dollars 0.10',
+        "modal run scripts/does_not_exist_eval.py",
+        "modal run scripts/dyn_gpu.py",
+        "modal run scripts/dyn_kw.py",
+        "modal deploy scripts/missing_svc.py",
+        "modal shell --gpu $MY_GPU",
+        'cd "$UNKNOWN_DIR" && modal run scripts/cpu_eval.py',
+    ):
+        res = run_agy(unk_cmd)
+        assert res is not None, f"expected fail-closed DENY on unknown for {unk_cmd!r}"
+        assert "Classification [unknown]" in res, f"expected [unknown] for {unk_cmd!r}, got {res!r}"
+        assert "literal existing script path" in res
+
+    # 3. Negative controls: verified CPU-only (`gpu=None` everywhere), CPU deploy, CPU shell, CPU entrypoint -> ALL ALLOWED!
+    for allow_cmd in (
+        "modal run scripts/cpu_eval.py",
+        "modal run scripts/cpu_implicit.py",
+        f'D="{repo}/scripts" && modal run "$D/cpu_eval.py"',
+        "modal deploy scripts/cpu_eval.py",
+        "modal shell",
+        "modal run scripts/mixed_ep.py::eval_cpu",
+        "modal app list",
+        "modal volume ls arena-learner",
+    ):
+        assert run_agy(allow_cmd) is None, f"expected ALLOW for {allow_cmd!r}"
+
+    # 4. With valid fresh ml-diag-receipt/2, the resolved GPU wave_c script IS ALLOWED!
+    rcpt = gate.receipt_path_for("arena", "3fd79a1a", "cfg_wave_c", cache_dir=cache_dir)
+    rcpt.parent.mkdir(parents=True, exist_ok=True)
+    rcpt.write_text(json.dumps(_valid_receipt_v2(tmp_path / "rc", now_ts, config_hash="cfg_wave_c")), encoding="utf-8")
+    assert run_agy(f'S1="{s1_dir}" && modal run --detach "$S1/modal_wave_c_s1.py"') is None
+
+
+def test_three_strike_cli_breaker_codex_rollout_classic_and_modern(monkeypatch, tmp_path: Path):
+    """Positive + negative controls for 3-strike CLI guard on Codex rollouts via transcript_event_adapter."""
+    _setup_dirs(monkeypatch, tmp_path)
+    mod = _load_mod(HOOK, "pretool_cb_codex_3strike")
+    tr = tmp_path / "codex_rollout.jsonl"
+    sid = "codex-3s-1"
+
+    def pretool(cmd: str) -> str | None:
+        return mod.evaluate(
+            {
+                "session_id": sid,
+                "cwd": str(tmp_path),
+                "transcript_path": str(tr),
+                "tool_name": "Bash",
+                "tool_input": {"command": cmd},
+            },
+            dialect="claude",
+        )
+
+    # 3 consecutive git failures in classic Codex response_item (exec_command + textual exit code)
+    for i in range(3):
+        cid = f"call_git_{i}"
+        _append(tr, {
+            "timestamp": f"2026-12-22T10:00:0{i}Z",
+            "type": "response_item",
+            "payload": {"type": "function_call", "name": "exec_command", "call_id": cid, "arguments": json.dumps({"cmd": f"git badflag-{i}"})},
+        })
+        _append(tr, {
+            "timestamp": f"2026-12-22T10:00:0{i}Z",
+            "type": "response_item",
+            "payload": {"type": "function_call_output", "call_id": cid, "output": "Process exited with code 129\nusage: git"},
+        })
+
+    blocked = pretool("git badflag-3")
+    assert blocked is not None and "'git' failed 3 consecutive times" in blocked
+
+    # event_msg user_message resets streak cleanly!
+    _append(tr, {"timestamp": "2026-12-22T10:01:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "try again"}})
+    assert pretool("git status") is None
+
+    # Modern Codex CommandExecution: 3 consecutive cargo failures WITH apply_patch edits between them -> TDD exempted!
+    for i in range(3):
+        _append(tr, {
+            "timestamp": f"2026-12-22T10:02:0{i}Z",
+            "type": "response_item",
+            "payload": {"type": "custom_tool_call", "name": "apply_patch", "call_id": f"ap_{i}", "input": "*** Begin Patch\n*** Update File: lib.rs\n@@\n-a\n+b\n*** End Patch"},
+        })
+        _append(tr, {
+            "timestamp": f"2026-12-22T10:02:0{i}Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "item_completed",
+                "item": {
+                    "type": "CommandExecution",
+                    "id": f"ce_cargo_{i}",
+                    "command": ["/bin/zsh", "-lc", "cargo test -p arena-core"],
+                    "exit_code": 101,
+                    "aggregated_output": "test result: FAILED.",
+                },
+            },
+        })
+    assert pretool("cargo test -p arena-core") is None
+
+    # A passing cargo test resets streak to 0; then 3 consecutive cargo failures WITHOUT edits -> BLOCKS 4th!
+    _append(tr, {
+        "timestamp": "2026-12-22T10:02:30Z",
+        "type": "event_msg",
+        "payload": {
+            "type": "item_completed",
+            "item": {
+                "type": "CommandExecution",
+                "id": "ce_cargo_pass",
+                "command": ["/bin/zsh", "-lc", "cargo test -p arena-core"],
+                "exit_code": 0,
+                "aggregated_output": "test result: ok.",
+            },
+        },
+    })
+    for i in range(3):
+        _append(tr, {
+            "timestamp": f"2026-12-22T10:03:0{i}Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "item_completed",
+                "item": {
+                    "type": "CommandExecution",
+                    "id": f"ce_cargo_fail_{i}",
+                    "command": ["/bin/zsh", "-lc", f"cargo test --bad-{i}"],
+                    "exit_code": 2,
+                    "aggregated_output": "error: unexpected argument '--bad'",
+                },
+            },
+        })
+    blocked_c = pretool("cargo test --bad-3")
+    assert blocked_c is not None and "'cargo' failed 3 consecutive times" in blocked_c
 
 

@@ -78,6 +78,17 @@ from cli_breaker_lib import (
     slug,
     unquote_json_str,
 )
+from transcript_event_adapter import (
+    CompactBoundary,
+    ToolFinished,
+    ToolStarted,
+    UserMessage,
+    bound_adapter_state,
+    default_adapter_state,
+    is_edit_tool,
+    is_shell_tool,
+    read_and_parse_transcript,
+)
 
 CLI_ERR_STRIKE_LIMIT = 3
 POLL_WINDOW_S = 90.0
@@ -86,12 +97,6 @@ POLL_RATE_MAX = 3
 INITIAL_TAIL_BYTES = 131_072
 MID_SESSION_ATTACH_BYTES = 16_384
 
-_BG_START_RE = re.compile(
-    r"Tool is running as a background task with task id:\s*([A-Za-z0-9._/-]+)(?:\s+Task Description:\s*(.*))?",
-    re.DOTALL,
-)
-_BG_DONE_RE = re.compile(r'Task id "([^"]+)" finished with result:')
-_EXIT_CODE_RE = re.compile(r"^(?:Command exited with code|Exit code)\s+(\d+)\.?\s*$", re.IGNORECASE | re.MULTILINE)
 _GIT_FATAL_RE = re.compile(r"\bfatal:|\busage:", re.IGNORECASE)
 _STOP_WRITER_RE = re.compile(r"^STOP\s*\([^)]*\bfrom\s+([A-Za-z0-9._-]+)\):", re.IGNORECASE)
 _STOP_EXEMPT_TOOLS = frozenset({"read_board", "post_message", "swarm_wait", "send_message", "SendMessage"})
@@ -118,19 +123,18 @@ def _state_file(sid_key: str) -> Path:
 
 
 def _default_state() -> dict[str, Any]:
-    return {
-        "offset": -1,
-        "bg_starts": {},
-        "pending_tools": [],
-        "last_cmd": "",
-        "claude_tool_starts": {},
-        "cli_streaks": {},
-        "cli_edited_since": {},
-        "poll_streak_tasks": {},
-        "task_poll_ts": {},
-        "read_poll_streak": {},
-        "read_poll_ts": {},
-    }
+    base = default_adapter_state()
+    base.update(
+        {
+            "cli_streaks": {},
+            "cli_edited_since": {},
+            "poll_streak_tasks": {},
+            "task_poll_ts": {},
+            "read_poll_streak": {},
+            "read_poll_ts": {},
+        }
+    )
+    return base
 
 
 def _load_state(sid_key: str) -> tuple[dict[str, Any], bool]:
@@ -152,14 +156,7 @@ def _save_state(sid_key: str, state: dict[str, Any]) -> None:
     d = _state_dir()
     try:
         d.mkdir(parents=True, exist_ok=True)
-        if len(state.get("pending_tools") or []) > 64:
-            state["pending_tools"] = state["pending_tools"][-64:]
-        if len(state.get("bg_starts") or {}) > 64:
-            keys = list(state["bg_starts"].keys())[-64:]
-            state["bg_starts"] = {k: state["bg_starts"][k] for k in keys}
-        if len(state.get("claude_tool_starts") or {}) > 64:
-            keys = list(state["claude_tool_starts"].keys())[-64:]
-            state["claude_tool_starts"] = {k: state["claude_tool_starts"][k] for k in keys}
+        bound_adapter_state(state)
         if len(state.get("poll_streak_tasks") or {}) > 64:
             keys = list(state["poll_streak_tasks"].keys())[-64:]
             state["poll_streak_tasks"] = {k: state["poll_streak_tasks"][k] for k in keys}
@@ -257,47 +254,6 @@ def check_stop_file(
 
 # ── Breaker 2: O(delta) transcript sync for 3-strike CLI --help guard ─────────
 
-def _read_new_lines(transcript: Path, prev_offset: int) -> tuple[list[dict[str, Any]], int]:
-    if not transcript.is_file():
-        return [], prev_offset
-    try:
-        size = transcript.stat().st_size
-    except OSError:
-        return [], prev_offset
-
-    discard_partial = False
-    if prev_offset < 0:
-        start = max(0, size - INITIAL_TAIL_BYTES)
-        discard_partial = start > 0
-    elif size < prev_offset:
-        start = 0
-    elif size == prev_offset:
-        return [], prev_offset
-    else:
-        start = prev_offset
-
-    try:
-        with transcript.open("rb") as fh:
-            fh.seek(start)
-            if discard_partial:
-                fh.readline()
-            raw = fh.read()
-            new_offset = fh.tell()
-    except OSError:
-        return [], prev_offset
-
-    objs: list[dict[str, Any]] = []
-    for line in raw.decode("utf-8", errors="replace").splitlines():
-        if not line.strip():
-            continue
-        try:
-            obj = json.loads(line)
-            if isinstance(obj, dict):
-                objs.append(obj)
-        except ValueError:
-            continue
-    return objs, new_offset
-
 
 def _mark_all_clis_edited(state: dict[str, Any]) -> None:
     edited = state.setdefault("cli_edited_since", {})
@@ -328,162 +284,39 @@ def _record_cli_result(cmd: str, exit_code: int, output: str, state: dict[str, A
     edited[cli] = False
 
 
-def _extract_claude_result_text(block: dict[str, Any]) -> str:
-    content = block.get("content")
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = [str(item.get("text") or "") for item in content if isinstance(item, dict)]
-        return "\n".join(parts)
-    return ""
-
-
-def _process_agy_event(o: dict[str, Any], state: dict[str, Any]) -> None:
-    t = o.get("type")
-    c = o.get("content") if isinstance(o.get("content"), str) else ""
-
-    if t == "USER_INPUT":
-        if "<USER_REQUEST>" in c:
+def _apply_transcript_events(events: list[Any], state: dict[str, Any]) -> None:
+    """Apply normalized events from `transcript_event_adapter` to circuit-breaker state."""
+    for ev in events:
+        if isinstance(ev, UserMessage):
             state["cli_streaks"] = {}
             state["cli_edited_since"] = {}
             state["poll_streak_tasks"] = {}
             state["task_poll_ts"] = {}
             state["read_poll_streak"] = {}
             state["read_poll_ts"] = {}
-        return
-
-    if t == "PLANNER_RESPONSE":
-        tcs = o.get("tool_calls")
-        if isinstance(tcs, list) and tcs:
-            batch: list[list[str]] = []
-            for tc in tcs:
-                if not isinstance(tc, dict):
-                    continue
-                name = str(tc.get("name") or "")
-                args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
-                cmd = ""
-                if name == "run_command":
-                    cmd = unquote_json_str(args.get("CommandLine") or args.get("toolSummary") or "")
-                    state["last_cmd"] = cmd
-                    for cli in extract_tracked_clis(cmd):
-                        if is_cli_help_cmd(cmd, cli):
-                            state["cli_streaks"][cli] = 0
-                            state["cli_edited_since"][cli] = False
-                elif name in ("write_file", "edit_file"):
-                    _mark_all_clis_edited(state)
-                batch.append([name, cmd])
-            state["pending_tools"] = batch
-        return
-
-    if t == "GENERIC":
-        pending = state.get("pending_tools")
-        slot = pending.pop(0) if isinstance(pending, list) and pending else None
-        if slot is not None:
-            tool_name = str(slot[0] or "")
-            cmd = str(slot[1] or "")
-            if tool_name != "run_command":
-                return  # Never parse read_file / read_board / edit_file output as shell results.
-        else:
-            # Orphan GENERIC (no preceding PLANNER_RESPONSE, e.g. synthetic test or mid-turn attach).
-            cmd = str(state.get("last_cmd") or "")
-
-        head_lines = "\n".join(c.splitlines()[:3])
-        if "Tool is running as a background task" in head_lines:
-            m = _BG_START_RE.search(c[:500])
-            if m:
-                tid = m.group(1)
-                raw_desc = (m.group(2) or "").strip()
-                desc = (raw_desc.splitlines() or [""])[0].strip()
-                state["bg_starts"][tid] = cmd or desc
-            return
-        m_exit = _EXIT_CODE_RE.search(c[:800])
-        if m_exit:
-            code = int(m_exit.group(1))
-            _record_cli_result(cmd, code, c, state)
-        return
-
-    if t == "SYSTEM_MESSAGE" and "finished with result:" in c:
-        m = _BG_DONE_RE.search(c)
-        if not m:
-            return
-        tid = m.group(1)
-        cmd = str(state["bg_starts"].pop(tid, "") or "")
-        m_exit = _EXIT_CODE_RE.search(c[:800])
-        if cmd and m_exit:
-            _record_cli_result(cmd, int(m_exit.group(1)), c, state)
-
-
-def _process_claude_event(
-    o: dict[str, Any], state: dict[str, Any], *, allow_sidechain: bool = False
-) -> None:
-    if o.get("isSidechain") and not allow_sidechain:
-        return
-    t = o.get("type")
-    if t == "system":
-        if o.get("subtype") == "compact_boundary":
+        elif isinstance(ev, CompactBoundary):
             state["read_poll_streak"] = {}
             state["read_poll_ts"] = {}
-        return
-    msg = o.get("message")
-    content = msg.get("content") if isinstance(msg, dict) else None
-
-    if t == "assistant" and isinstance(content, list):
-        for b in content:
-            if not isinstance(b, dict) or b.get("type") != "tool_use":
-                continue
-            name = str(b.get("name") or "")
-            inp = b.get("input") if isinstance(b.get("input"), dict) else {}
-            if name == "Bash":
-                cmd = _normalize_shell_cmd(inp.get("command"))
-                tid = str(b.get("id") or "")
-                if tid:
-                    state["claude_tool_starts"][tid] = cmd
-                for cli in extract_tracked_clis(cmd):
-                    if is_cli_help_cmd(cmd, cli):
+        elif isinstance(ev, ToolStarted):
+            if is_shell_tool(ev.tool_name) and ev.command:
+                for cli in extract_tracked_clis(ev.command):
+                    if is_cli_help_cmd(ev.command, cli):
                         state["cli_streaks"][cli] = 0
                         state["cli_edited_since"][cli] = False
-            elif name in ("Write", "Edit", "MultiEdit"):
+            elif is_edit_tool(ev.tool_name):
                 _mark_all_clis_edited(state)
-        return
-
-    if t == "user":
-        if o.get("isCompactSummary"):
-            state["read_poll_streak"] = {}
-            state["read_poll_ts"] = {}
-            return
-        if isinstance(content, list):
-            has_tool_result = False
-            for b in content:
-                if not isinstance(b, dict) or b.get("type") != "tool_result":
+        elif isinstance(ev, ToolFinished):
+            if is_edit_tool(ev.tool_name):
+                _mark_all_clis_edited(state)
+            elif is_shell_tool(ev.tool_name) and ev.command:
+                for cli in extract_tracked_clis(ev.command):
+                    if is_cli_help_cmd(ev.command, cli):
+                        state["cli_streaks"][cli] = 0
+                        state["cli_edited_since"][cli] = False
+                if ev.is_blocked:
                     continue
-                has_tool_result = True
-                tid = str(b.get("tool_use_id") or "")
-                cmd = str(state["claude_tool_starts"].pop(tid, "") or "")
-                if not cmd:
-                    continue
-                out_text = _extract_claude_result_text(b)
-                if b.get("is_error"):
-                    if "BLOCKED:" in out_text[:300] or "PreToolUse" in out_text[:300]:
-                        continue
-                    m_exit = _EXIT_CODE_RE.search(out_text[:400])
-                    code = int(m_exit.group(1)) if m_exit else 1
-                    _record_cli_result(cmd, code, out_text, state)
-                else:
-                    _record_cli_result(cmd, 0, out_text, state)
-            if not has_tool_result and not o.get("isMeta"):
-                state["cli_streaks"] = {}
-                state["cli_edited_since"] = {}
-                state["poll_streak_tasks"] = {}
-                state["task_poll_ts"] = {}
-                state["read_poll_streak"] = {}
-                state["read_poll_ts"] = {}
-        elif isinstance(content, str) and not o.get("isMeta"):
-            state["cli_streaks"] = {}
-            state["cli_edited_since"] = {}
-            state["poll_streak_tasks"] = {}
-            state["task_poll_ts"] = {}
-            state["read_poll_streak"] = {}
-            state["read_poll_ts"] = {}
+                if ev.exit_code is not None:
+                    _record_cli_result(ev.command, ev.exit_code, ev.output, state)
 
 
 def _resolve_effective_transcript(
@@ -519,20 +352,17 @@ def _sync_transcript(
 ) -> bool:
     if not transcript_path:
         return False
-    transcript = Path(transcript_path)
-    prev_offset = int(state.get("offset", -1))
-    objs, new_offset = _read_new_lines(transcript, prev_offset)
-    if new_offset == prev_offset:
+    res = read_and_parse_transcript(
+        Path(transcript_path),
+        state,
+        allow_sidechain=allow_sidechain,
+        initial_tail_bytes=INITIAL_TAIL_BYTES,
+        mid_session_attach_bytes=MID_SESSION_ATTACH_BYTES,
+    )
+    if not res.advanced:
         return False
-    state["offset"] = new_offset
-    is_mid_session_attach = prev_offset < 0 and new_offset > MID_SESSION_ATTACH_BYTES
-    for o in objs:
-        ot = o.get("type")
-        if ot in ("USER_INPUT", "PLANNER_RESPONSE", "GENERIC", "SYSTEM_MESSAGE"):
-            _process_agy_event(o, state)
-        elif ot in ("assistant", "user", "system"):
-            _process_claude_event(o, state, allow_sidechain=allow_sidechain)
-    if is_mid_session_attach:
+    _apply_transcript_events(res.events, state)
+    if res.is_mid_session_attach:
         state["cli_streaks"] = {}
         state["cli_edited_since"] = {}
         state["pending_tools"] = []

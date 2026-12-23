@@ -42,6 +42,7 @@ import shutil
 import subprocess
 import sys
 import time
+from typing import NamedTuple
 
 # The invocation log grew to 1.6 GB between 2026-08-20 and 2026-10-20 with no
 # rotation. Past this size it is renamed aside and zstd-compressed (~30x).
@@ -74,6 +75,203 @@ ADDITIONAL_CONTEXT_EVENTS = {"PreToolUse", "PostToolUse", "UserPromptSubmit"}
 NO_HOOK_SPECIFIC_EVENTS = {"PostCompact", "Stop", "SubagentStop"}
 
 REASON_KEYS = ("reason", "permissionDecisionReason", "additionalContext", "message", "stopReason")
+
+_PATCH_BEGIN = "*** Begin Patch"
+_PATCH_END = "*** End Patch"
+_PATCH_ADD_PREFIX = "*** Add File:"
+_PATCH_UPDATE_PREFIX = "*** Update File:"
+_PATCH_DELETE_PREFIX = "*** Delete File:"
+_PATCH_MOVE_PREFIX = "*** Move to:"
+
+
+class FileMutation(NamedTuple):
+    operation: str  # "add" | "update" | "delete" | "move"
+    source_path: str
+    destination_path: str | None = None
+
+
+def _resolve_mutation_path(raw_path: str, cwd: str = "") -> str:
+    p = raw_path.strip()
+    if not p:
+        return ""
+    if p == "~" or p.startswith("~/"):
+        p = os.path.expanduser(p)
+    if cwd and not os.path.isabs(p):
+        return os.path.normpath(os.path.join(cwd, p))
+    return os.path.normpath(p)
+
+
+def _extract_apply_patch_sections(command_text: str, cwd: str = "") -> list[tuple[FileMutation, str]]:
+    """Parse Codex `apply_patch` text into `[(FileMutation, added_lines_text), ...]`.
+
+    Handles `*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`,
+    multi-file patches, heredoc-wrapped `apply_patch <<'EOF' ... EOF`, and relative
+    paths resolved against `cwd`. Ignores diff-body lines prefixed with `+`/`-`/` `.
+    """
+    if not command_text:
+        return []
+    lines = command_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    has_begin = any(ln.strip() == _PATCH_BEGIN for ln in lines)
+    in_patch = not has_begin
+
+    sections: list[tuple[FileMutation, str]] = []
+    cur_op: str | None = None
+    cur_src: str = ""
+    cur_dst: str | None = None
+    cur_added: list[str] = []
+
+    def _flush() -> None:
+        nonlocal cur_op, cur_src, cur_dst, cur_added
+        if cur_op and cur_src:
+            sections.append(
+                (
+                    FileMutation(operation=cur_op, source_path=cur_src, destination_path=cur_dst),
+                    "\n".join(cur_added),
+                )
+            )
+        cur_op = None
+        cur_src = ""
+        cur_dst = None
+        cur_added = []
+
+    for line in lines:
+        if line.strip() == _PATCH_BEGIN:
+            _flush()
+            in_patch = True
+            continue
+        if not in_patch:
+            continue
+        if line.strip() == _PATCH_END:
+            _flush()
+            if has_begin:
+                in_patch = False
+            continue
+        # Only column-0 `*** ...` directives can start file headers (diff body lines
+        # start with `+`, `-`, ` `, or `@@`).
+        if line.startswith(_PATCH_ADD_PREFIX):
+            _flush()
+            path = _resolve_mutation_path(line[len(_PATCH_ADD_PREFIX) :], cwd)
+            if path:
+                cur_op, cur_src, cur_dst = "add", path, None
+            continue
+        if line.startswith(_PATCH_UPDATE_PREFIX):
+            _flush()
+            path = _resolve_mutation_path(line[len(_PATCH_UPDATE_PREFIX) :], cwd)
+            if path:
+                cur_op, cur_src, cur_dst = "update", path, None
+            continue
+        if line.startswith(_PATCH_DELETE_PREFIX):
+            _flush()
+            path = _resolve_mutation_path(line[len(_PATCH_DELETE_PREFIX) :], cwd)
+            if path:
+                cur_op, cur_src, cur_dst = "delete", path, None
+            continue
+        if line.startswith(_PATCH_MOVE_PREFIX) and cur_op == "update":
+            dest = _resolve_mutation_path(line[len(_PATCH_MOVE_PREFIX) :], cwd)
+            if dest:
+                cur_op = "move"
+                cur_dst = dest
+            continue
+        if cur_op in ("add", "update", "move") and line.startswith("+"):
+            cur_added.append(line[1:])
+
+    _flush()
+    return sections
+
+
+def extract_apply_patch_mutations(command_text: str, cwd: str = "") -> list[FileMutation]:
+    """Extract normalized `FileMutation(operation, source_path, destination_path)` entries from `apply_patch`."""
+    return [mut for mut, _ in _extract_apply_patch_sections(command_text, cwd=cwd)]
+
+
+def _translate_apply_patch_payloads(event: str, payload: str) -> list[str] | None:
+    """When Codex sends `tool_name == 'apply_patch'` on PreToolUse/PostToolUse, return one
+    normalized `tool_name='Edit'` JSON payload per mutated file path (both source and
+    destination for moves), populating both `tool_input.file_path` and top-level `file_path`.
+    """
+    if event not in ("PreToolUse", "PostToolUse") or not payload.strip():
+        return None
+    try:
+        data = json.loads(payload)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("tool_name") != "apply_patch":
+        return None
+    ti = data.get("tool_input")
+    if not isinstance(ti, dict):
+        return None
+    raw_cmd = ti.get("command") or ti.get("input") or ti.get("patch") or ""
+    if not isinstance(raw_cmd, str) or not raw_cmd.strip():
+        return None
+    cwd = str(data.get("cwd") or "")
+    sections = _extract_apply_patch_sections(raw_cmd, cwd=cwd)
+    if not sections:
+        return None
+
+    targets: list[tuple[str, str]] = []
+    seen_paths: set[str] = set()
+    for mut, added_text in sections:
+        for path in (mut.source_path, mut.destination_path):
+            if path and path not in seen_paths:
+                seen_paths.add(path)
+                targets.append((path, added_text))
+
+    out_payloads: list[str] = []
+    for fp, added_text in targets:
+        norm = dict(data)
+        norm["tool_name"] = "Edit"
+        norm["file_path"] = fp
+        norm_ti = dict(ti)
+        norm_ti["file_path"] = fp
+        if added_text and "new_string" not in norm_ti:
+            norm_ti["new_string"] = added_text
+        norm["tool_input"] = norm_ti
+        out_payloads.append(json.dumps(norm, ensure_ascii=False))
+    return out_payloads or None
+
+
+def _is_block_result(rc: int, stdout: str) -> bool:
+    if rc == 2:
+        return True
+    text = stdout.strip()
+    if not text:
+        return False
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(obj, dict) and obj.get("decision") == "block"
+
+
+def _merge_advisory_outputs(outputs: list[str], event: str) -> str:
+    """Merge normalized stdout JSON strings across multi-file apply_patch hook runs."""
+    contexts: list[str] = []
+    last_obj: dict | None = None
+    for raw in outputs:
+        norm = _normalize_stdout(raw, event).strip()
+        if not norm:
+            continue
+        try:
+            obj = json.loads(norm)
+        except ValueError:
+            if norm not in contexts:
+                contexts.append(norm)
+            continue
+        if isinstance(obj, dict):
+            last_obj = obj
+            hs = obj.get("hookSpecificOutput")
+            if isinstance(hs, dict):
+                ac = hs.get("additionalContext")
+                if isinstance(ac, str) and ac.strip() and ac.strip() not in contexts:
+                    contexts.append(ac.strip())
+            sm = obj.get("systemMessage")
+            if isinstance(sm, str) and sm.strip() and sm.strip() not in contexts:
+                contexts.append(sm.strip())
+    if contexts:
+        return json.dumps(
+            {"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n\n".join(contexts)}}
+        )
+    return json.dumps(last_obj) if last_obj is not None else ""
 
 
 def _resolve_agent_tty(start_pid: int | None = None) -> tuple[int, str]:
@@ -378,25 +576,60 @@ def main(argv: list[str]) -> int:
         agent_pid = 0
     agent_pid = agent_pid or os.getppid()
     agent_tty = os.environ.get("COCKPIT_TTY", "")
-    hook_env = _hook_env(event, payload, agent_pid, agent_tty)
-
     started_at = time.monotonic()
-    try:
-        proc = subprocess.run(
-            command,
-            input=payload,
-            text=True,
-            capture_output=True,
-            shell=True,
-            executable="/bin/bash",
-            env=hook_env,
-        )
-    except Exception:
-        # Could not even launch the inner hook — fail open, do not block.
-        return 0
+    translated_payloads = _translate_apply_patch_payloads(event, payload)
+    stdout = ""
+    stderr = ""
+    rc = 0
+    if translated_payloads:
+        collected_out: list[str] = []
+        collected_err: list[str] = []
+        blocked = False
+        for tp in translated_payloads:
+            tp_env = _hook_env(event, tp, agent_pid, agent_tty)
+            try:
+                proc = subprocess.run(
+                    command,
+                    input=tp,
+                    text=True,
+                    capture_output=True,
+                    shell=True,
+                    executable="/bin/bash",
+                    env=tp_env,
+                )
+            except Exception:
+                continue
+            if event == "PreToolUse" and _is_block_result(proc.returncode, proc.stdout):
+                stdout, stderr, rc = proc.stdout, proc.stderr, proc.returncode
+                blocked = True
+                break
+            if proc.stdout:
+                collected_out.append(proc.stdout)
+            if proc.stderr:
+                collected_err.append(proc.stderr)
+            if proc.returncode != 0 and rc == 0:
+                rc = proc.returncode
+        if not blocked:
+            stdout = _merge_advisory_outputs(collected_out, event)
+            stderr = "".join(collected_err)
+    else:
+        hook_env = _hook_env(event, payload, agent_pid, agent_tty)
+        try:
+            proc = subprocess.run(
+                command,
+                input=payload,
+                text=True,
+                capture_output=True,
+                shell=True,
+                executable="/bin/bash",
+                env=hook_env,
+            )
+        except Exception:
+            # Could not even launch the inner hook — fail open, do not block.
+            return 0
+        stdout, stderr, rc = proc.stdout, proc.stderr, proc.returncode
     duration_ms = round((time.monotonic() - started_at) * 1000)
 
-    stdout, stderr, rc = proc.stdout, proc.stderr, proc.returncode
     _flush_tab_title(agent_pid, agent_tty)
 
     # Invocation log — the only ground truth that Codex actually fired the hook

@@ -38,7 +38,6 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -51,20 +50,18 @@ _HOOK_DIR = Path(__file__).resolve().parent
 if str(_HOOK_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOK_DIR))
 
-from cli_breaker_lib import unquote_json_str
+from transcript_event_adapter import (
+    ToolFinished,
+    bound_adapter_state,
+    default_adapter_state,
+    is_shell_tool,
+    read_and_parse_transcript,
+)
 
 SLOW_ONCE_S = 180.0
 SLOW_REPEAT_S = 120.0
 SLOW_COOLDOWN_S = 45 * 60.0
 INITIAL_TAIL_BYTES = 131_072
-
-_BG_START_RE = re.compile(
-    r"Tool is running as a background task with task id:\s*([A-Za-z0-9._/-]+)(?:\s+Task Description:\s*(.*))?",
-    re.DOTALL,
-)
-_BG_DONE_RE = re.compile(r'Task id "([^"]+)" finished with result:')
-_MSG_TS_RE = re.compile(r"timestamp=(\S+)")
-_EXIT_CODE_RE = re.compile(r"^Command exited with code (\d+)\.?\s*$", re.MULTILINE)
 
 # Local harness tools whose slowness (>2-3 min) is a defect in our own test/build/gate loop.
 _LOCAL_HARNESS_RE = re.compile(
@@ -109,15 +106,6 @@ _TOOL_FAMILIES: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 
-def _parse_iso(s: str) -> float | None:
-    if not s:
-        return None
-    try:
-        return datetime.fromisoformat(s).timestamp()
-    except ValueError:
-        return None
-
-
 def _tool_family(cmd: str) -> str:
     for name, rx in _TOOL_FAMILIES:
         if rx.search(cmd):
@@ -131,8 +119,13 @@ def _is_slow_local_harness_cmd(cmd: str) -> bool:
     return bool(_LOCAL_HARNESS_RE.search(cmd)) and not bool(_INTENTIONAL_LONG_RE.search(cmd))
 
 
+_LOG_FILE_RE = re.compile(r"\.(?:log|out)\b", re.IGNORECASE)
+
+
 def _is_file_view_only(cmd: str) -> bool:
     if not cmd:
+        return False
+    if _LOG_FILE_RE.search(cmd) and not re.search(r"\b(?:llmx|codex\s+exec|claude\s+-p|modal\s+run)\b", cmd, re.IGNORECASE):
         return False
     if _INTENTIONAL_LONG_RE.search(cmd):
         return True
@@ -149,16 +142,15 @@ def _state_file(sid8: str) -> Path:
 
 
 def _default_state() -> dict[str, Any]:
-    return {
-        "offset": -1,
-        "bg_starts": {},
-        "pending_tools": [],
-        "claude_tool_starts": {},
-        "last_cmd": "",
-        "slow_counts": {},
-        "slow_last_alarm": {},
-        "flaky_seen": [],
-    }
+    base = default_adapter_state()
+    base.update(
+        {
+            "slow_counts": {},
+            "slow_last_alarm": {},
+            "flaky_seen": [],
+        }
+    )
+    return base
 
 
 def _load_state(sid8: str) -> dict[str, Any]:
@@ -215,14 +207,7 @@ def _save_state(sid8: str, state: dict[str, Any]) -> None:
         # Bound maps so state files stay tiny across multi-day sessions.
         if len(state.get("flaky_seen") or []) > 100:
             state["flaky_seen"] = state["flaky_seen"][-100:]
-        if len(state.get("pending_tools") or []) > 64:
-            state["pending_tools"] = state["pending_tools"][-64:]
-        if len(state.get("bg_starts") or {}) > 64:
-            items = sorted(state["bg_starts"].items(), key=lambda kv: kv[1][0])[-64:]
-            state["bg_starts"] = dict(items)
-        if len(state.get("claude_tool_starts") or {}) > 64:
-            items = sorted(state["claude_tool_starts"].items(), key=lambda kv: kv[1][0])[-64:]
-            state["claude_tool_starts"] = dict(items)
+        bound_adapter_state(state)
         p = _state_file(sid8)
         tmp = p.parent / f".{p.name}.{os.getpid()}.tmp"
         tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
@@ -231,46 +216,30 @@ def _save_state(sid8: str, state: dict[str, Any]) -> None:
         pass
 
 
-def _read_new_lines(transcript: Path, prev_offset: int) -> tuple[list[dict[str, Any]], int]:
-    if not transcript.is_file():
-        return [], prev_offset
-    try:
-        size = transcript.stat().st_size
-    except OSError:
-        return [], prev_offset
-
-    discard_partial = False
-    if prev_offset < 0:
-        start = max(0, size - INITIAL_TAIL_BYTES)
-        discard_partial = start > 0
-    elif size < prev_offset:
-        start = 0  # file truncated/rotated
-    elif size == prev_offset:
-        return [], prev_offset
+def _extract_sync_tool_response(payload: dict[str, Any]) -> tuple[str, str]:
+    """Extract `(cmd, output_text)` from a synchronous PostToolUse payload (Claude/Codex)."""
+    tool_name = str(payload.get("tool_name") or "")
+    if tool_name and not is_shell_tool(tool_name):
+        return "", ""
+    tool_input = payload.get("tool_input")
+    raw_cmd = tool_input.get("command") if isinstance(tool_input, dict) else ""
+    if isinstance(raw_cmd, list):
+        cmd = " ".join(str(x) for x in raw_cmd if x is not None)
     else:
-        start = prev_offset
-
-    try:
-        with transcript.open("rb") as fh:
-            fh.seek(start)
-            if discard_partial:
-                fh.readline()  # align to next full line when seeking into tail
-            raw = fh.read()
-            new_offset = fh.tell()
-    except OSError:
-        return [], prev_offset
-
-    objs: list[dict[str, Any]] = []
-    for line in raw.decode("utf-8", errors="replace").splitlines():
-        if not line.strip():
-            continue
-        try:
-            o = json.loads(line)
-            if isinstance(o, dict):
-                objs.append(o)
-        except ValueError:
-            continue
-    return objs, new_offset
+        cmd = str(raw_cmd or "")
+    tr = payload.get("tool_response")
+    if tr is None:
+        return cmd, ""
+    if isinstance(tr, str):
+        return cmd, tr
+    if isinstance(tr, dict):
+        parts: list[str] = []
+        for key in ("stdout", "stderr", "output"):
+            val = tr.get(key)
+            if isinstance(val, str) and val:
+                parts.append(val)
+        return cmd, "\n".join(parts)
+    return cmd, ""
 
 
 def _maybe_slow_alarm(
@@ -317,111 +286,15 @@ def _maybe_flaky_alarm(cmd: str, output: str, state: dict[str, Any], alarms: lis
             return
 
 
-def _process_agy_event(
-    o: dict[str, Any],
-    state: dict[str, Any],
-    now_ts: float,
-    alarms: list[str],
+def _process_finished_event(
+    ev: ToolFinished, state: dict[str, Any], now_ts: float, alarms: list[str]
 ) -> None:
-    t = o.get("type")
-    ts = _parse_iso(str(o.get("created_at") or "")) or now_ts
-    c = o.get("content") if isinstance(o.get("content"), str) else ""
-
-    if t == "PLANNER_RESPONSE":
-        tcs = o.get("tool_calls")
-        if isinstance(tcs, list) and tcs:
-            batch: list[list[str]] = []
-            for tc in tcs:
-                if not isinstance(tc, dict):
-                    continue
-                name = str(tc.get("name") or "")
-                cmd = ""
-                if name == "run_command":
-                    args = tc.get("args")
-                    if isinstance(args, dict):
-                        cmd = unquote_json_str(args.get("CommandLine") or args.get("toolSummary") or "")
-                        state["last_cmd"] = cmd
-                batch.append([name, cmd])
-            state["pending_tools"] = batch
+    if not is_shell_tool(ev.tool_name):
         return
-
-    if t == "GENERIC":
-        pending = state.get("pending_tools")
-        slot = pending.pop(0) if isinstance(pending, list) and pending else None
-        if slot is not None:
-            tool_name = str(slot[0] or "")
-            cmd = str(slot[1] or "")
-            if tool_name != "run_command":
-                return  # Ignore read_file / read_board / edit_file output; not a shell result.
-        else:
-            cmd = str(state.get("last_cmd") or "")
-
-        head_lines = "\n".join(c.splitlines()[:3])
-        if "Tool is running as a background task" in head_lines:
-            m = _BG_START_RE.search(c[:500])
-            if m:
-                tid = m.group(1)
-                raw_desc = (m.group(2) or "").strip()
-                desc = (raw_desc.splitlines() or [""])[0].strip() or cmd
-                state["bg_starts"][tid] = [ts, desc]
-            return
-        if _EXIT_CODE_RE.search(c[:800]):
-            _maybe_flaky_alarm(cmd, c, state, alarms)
-        return
-
-    if t == "SYSTEM_MESSAGE" and "finished with result:" in c:
-        m = _BG_DONE_RE.search(c)
-        if not m:
-            return
-        tid = m.group(1)
-        mts = _MSG_TS_RE.search(c)
-        end_ts = (_parse_iso(mts.group(1)) if mts else None) or ts
-        entry = state["bg_starts"].pop(tid, None)
-        cmd = ""
-        if isinstance(entry, list) and len(entry) >= 2:
-            t0, cmd = float(entry[0]), str(entry[1])
-            _maybe_slow_alarm(cmd, max(0.0, end_ts - t0), state, now_ts, alarms)
-        _maybe_flaky_alarm(cmd, c, state, alarms)
-
-
-def _process_claude_event(
-    o: dict[str, Any],
-    state: dict[str, Any],
-    now_ts: float,
-    alarms: list[str],
-) -> None:
-    if o.get("isSidechain"):
-        return
-    t = o.get("type")
-    if t == "system":
-        return
-
-    ts = _parse_iso(str(o.get("timestamp") or "")) or now_ts
-    msg = o.get("message")
-    content = msg.get("content") if isinstance(msg, dict) else None
-
-    if t == "assistant" and isinstance(msg, dict):
-        if isinstance(content, list):
-            for tu in content:
-                if isinstance(tu, dict) and tu.get("type") == "tool_use" and tu.get("name") == "Bash":
-                    cmd = str((tu.get("input") or {}).get("command") or "")
-                    tid = str(tu.get("id") or "")
-                    if tid:
-                        state["claude_tool_starts"][tid] = [ts, cmd]
-        return
-
-    if t == "user":
-        if o.get("isCompactSummary"):
-            return
-        if isinstance(content, list):
-            for b in content:
-                if not isinstance(b, dict) or b.get("type") != "tool_result":
-                    continue
-                tid = str(b.get("tool_use_id") or "")
-                entry = state["claude_tool_starts"].pop(tid, None)
-                if isinstance(entry, list) and len(entry) >= 2:
-                    t0, cmd = float(entry[0]), str(entry[1])
-                    _maybe_slow_alarm(cmd, max(0.0, ts - t0), state, now_ts, alarms)
+    if ev.duration_s is not None and ev.command:
+        _maybe_slow_alarm(ev.command, ev.duration_s, state, now_ts, alarms)
+    if ev.output:
+        _maybe_flaky_alarm(ev.command, ev.output, state, alarms)
 
 
 def _pop_pending_advisory(sid8: str, now_ts: float) -> str | None:
@@ -517,31 +390,44 @@ def handle_payload(
 
     alarms: list[str] = []
     pending_advisory: str | None = None
+    sync_cmd, sync_out = _extract_sync_tool_response(payload)
+    has_transcript = transcript is not None and transcript.is_file()
     with _try_session_lock(sid8) as acquired:
         if not acquired:
             return {}
         pending_advisory = _pop_pending_advisory(sid8, now_ts) if sid8 else None
-        if not telemetry_off and transcript is not None and transcript.is_file():
+        if not telemetry_off and (has_transcript or sync_out):
             state = _load_state(sid8)
 
-            prev_offset = int(state.get("offset", -1))
-            objs, new_offset = _read_new_lines(transcript, prev_offset)
-            if new_offset != prev_offset:
-                state["offset"] = new_offset
+            # 1. Synchronous PostToolUse flaky-output scan (Claude/Codex parity with
+            #    posttool-harness-defect.sh, firing immediately even before transcript flush).
+            if sync_out:
+                _maybe_flaky_alarm(sync_cmd, sync_out, state, alarms)
 
-            # First attach mid-session (large existing file): seed bg_starts/offset
-            # silently so we never fire stale alarms for work that happened before hook attach.
-            is_mid_session_attach = prev_offset < 0 and new_offset > 16_384
+            # 2. Incremental transcript delta scan (Claude, Codex, agy via shared adapter).
+            if has_transcript and transcript is not None:
+                res = read_and_parse_transcript(
+                    transcript,
+                    state,
+                    now_ts=now_ts,
+                    allow_sidechain=False,
+                    initial_tail_bytes=INITIAL_TAIL_BYTES,
+                )
+                tr_alarms: list[str] = []
+                for ev in res.events:
+                    if isinstance(ev, ToolFinished):
+                        _process_finished_event(ev, state, now_ts, tr_alarms)
 
-            for o in objs:
-                if o.get("type") in ("PLANNER_RESPONSE", "GENERIC", "SYSTEM_MESSAGE"):
-                    _process_agy_event(o, state, now_ts, alarms)
-                elif o.get("type") in ("assistant", "user", "system"):
-                    _process_claude_event(o, state, now_ts, alarms)
+                # First attach mid-session (large existing file): seed pending starts/offset
+                # silently so we never fire stale alarms for work before hook attach.
+                # Note: 0-parsed schema-drift canary is NEVER suppressed by mid-session attach.
+                if res.is_mid_session_attach:
+                    tr_alarms.clear()
+                    state["pending_tools"] = []
 
-            if is_mid_session_attach:
-                alarms.clear()
-                state["pending_tools"] = []
+                alarms.extend(tr_alarms)
+                if res.canary_warning:
+                    alarms.append(res.canary_warning)
 
             _save_state(sid8, state)
 

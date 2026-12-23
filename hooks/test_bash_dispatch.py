@@ -2470,3 +2470,79 @@ def test_uv_python_guard_parent_walk_skips_non_pyproject_dirs(sandbox, tmp_path)
     )
     assert d_sub["exit_code"] == 0
     assert d_sub["final_command"] == "uv run python3 foo.py"
+
+
+def test_modal_gates_share_ast_classifier_and_resolve_shell_vars(sandbox, tmp_path):
+    """All 3 Modal gates in pretool-bash-dispatch.py consume ml_diag_gate.extract_modal_operations,
+    resolving inline shell vars + AST GPU constants instead of naive regex/split parsing."""
+    s1 = tmp_path / "s1"
+    s1.mkdir()
+
+    # 1. modal-cost-guard blocks GPU_TYPE="L4" + .starmap() without max_containers behind $S1/!
+    bad_cost = s1 / "bad_cost.py"
+    bad_cost.write_text(
+        'import modal\napp = modal.App("bc")\nGPU_TYPE = "L4"\n'
+        "@app.function(gpu=GPU_TYPE, timeout=3600)\n"
+        "def f(x): return x\n"
+        "def main(): list(f.starmap([(1,)]))\n",
+        encoding="utf-8",
+    )
+    d_cost = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": f'S1="{s1}" && modal run --detach "$S1/bad_cost.py"'}, "cwd": str(tmp_path)},
+        dict(sandbox["env"]),
+        str(tmp_path),
+    )
+    assert d_cost["exit_code"] == 2
+    assert "max_containers" in d_cost["block_msg"]
+
+    # 2. modal-run-guard blocks nonpreemptible=True + gpu=GPU_TYPE behind $S1/!
+    bad_np = s1 / "bad_np.py"
+    bad_np.write_text(
+        'import modal\napp = modal.App("bnp")\nGPU_TYPE = "L4"\n'
+        "@app.function(gpu=GPU_TYPE, timeout=3600, nonpreemptible=True)\n"
+        "def f(): return 1\n",
+        encoding="utf-8",
+    )
+    d_np = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": f'S1="{s1}" && modal run --detach "$S1/bad_np.py"'}, "cwd": str(tmp_path)},
+        dict(sandbox["env"]),
+        str(tmp_path),
+    )
+    assert d_np["exit_code"] == 2
+    assert "nonpreemptible" in d_np["block_msg"]
+
+    # 3. Negative control: CPU-only gpu=None with .map() and nonpreemptible=True passes cleanly with 0 warnings!
+    cpu_ok = s1 / "cpu_ok.py"
+    cpu_ok.write_text(
+        'import modal\napp = modal.App("ok")\n'
+        "@app.function(gpu=None, nonpreemptible=True)\n"
+        "def f(x): return x\n"
+        "def main(): list(f.map([1, 2]))\n",
+        encoding="utf-8",
+    )
+    d_ok = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": f'S1="{s1}" && modal run --detach "$S1/cpu_ok.py"'}, "cwd": str(tmp_path)},
+        dict(sandbox["env"]),
+        str(tmp_path),
+    )
+    assert d_ok["exit_code"] == 0
+    assert not d_ok.get("additionalContext")
+
+    # 4. modal-script-audit warns on capture_output=True + subprocess.run(timeout=) behind $S1/ --detach!
+    audit_py = s1 / "audit_s1.py"
+    audit_py.write_text(
+        'import subprocess, modal\napp = modal.App("aud")\n'
+        "@app.function(gpu=None, timeout=600)\n"
+        "def f():\n"
+        "    subprocess.run(['echo', 'hi'], capture_output=True, timeout=30)\n",
+        encoding="utf-8",
+    )
+    d_aud = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": f'S1="{s1}" && modal run --detach "$S1/audit_s1.py"'}, "cwd": str(tmp_path)},
+        dict(sandbox["env"]),
+        str(tmp_path),
+    )
+    assert d_aud["exit_code"] == 0
+    ctx = d_aud.get("additionalContext") or ""
+    assert "capture_output=True" in ctx
+    assert "subprocess.run(timeout=)" in ctx

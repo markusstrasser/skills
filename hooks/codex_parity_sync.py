@@ -37,16 +37,14 @@ Full record + the two superseded mis-reads: decisions/2026-06-02-codex-cli-proje
     (`[hooks.state."<abs-path>:<event>:<group>:<hook>"]`, with trusted_hash/enabled).
     Presence in hooks.json is NOT enough; this sync does NOT generate that state, so
     freshly-synced hooks may be untrusted/disabled until codex's trust flow enables them.
-  - Bash/shell PreToolUse fired (non-deterministically); file-edit (apply_patch)
-    PreToolUse did NOT fire in any probe (Write|Edit alias AND canonical apply_patch).
-    => DO NOT assume Write|Edit-matched guards (data-guard, append-only-guard) protect
-       Codex sessions. For must-hold protection under Codex use git pre-commit hooks /
-       FS perms, not PreToolUse hooks.
+  - Bash/shell PreToolUse fired; as of codex-cli 0.179.0 (verified Dec 2026 via
+    hook_shim_invocations.jsonl), `Write|Edit` / `Write|Edit|MultiEdit` hooks DO fire on
+    `apply_patch` (sending `tool_name="apply_patch"`, `tool_input={"command": "..."}`).
+    `codex_hook_shim.py` parses `apply_patch` headers (`Add`/`Update`/`Delete`/`Move`) and
+    translates each mutated file into Claude-compatible `Edit` + `file_path` payloads.
+    Keep git pre-commit hooks / FS perms as defense-in-depth for must-hold guards.
   - Same $CLAUDE_TOOL_INPUT contract; OUTPUT diverges (exit-2 reason on stderr,
     hookSpecificOutput nesting) and is reshaped by codex_hook_shim.py.
-  - Source (hook_names.rs) DEFINES apply_patch/spawn_agent hook names + Write/Edit/Agent
-    aliases, but "defined != reliably invoked" — the probe did not confirm firing. Do not
-    re-derive a "they port over" claim from source alone; verify empirically.
 
 Run:
   uv run python3 hooks/codex_parity_sync.py            # sync all mirrored repos

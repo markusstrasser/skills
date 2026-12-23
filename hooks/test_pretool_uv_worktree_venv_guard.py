@@ -153,12 +153,13 @@ def test_rewritten_command_delivers_the_variables_through_wrappers() -> None:
 
 
 def test_dispatcher_runs_the_gate_after_the_bare_python_rewrite() -> None:
-    """A bare `python3` in a worktree becomes `uv run python3` first, then gets the shared venv."""
+    """A bare `python3` in a worktree becomes `uv run python3` first, then silently gets the shared venv."""
     with tempfile.TemporaryDirectory() as tmp:
         main, wt = _repo(Path(tmp))
         out = _run("python3 x.py", wt, hook=DISPATCH)
         assert _command(out) == _prefix(main) + "uv run python3 x.py"
-        assert "uv-worktree-venv-guard" in out["hookSpecificOutput"]["additionalContext"]
+        # Clean dispatcher rewrites silence uv-worktree-venv-guard advisory text (2,112 noisy warns in 14d).
+        assert not _note(out), out
 
 
 def _note(out: dict) -> str | None:
@@ -166,22 +167,33 @@ def _note(out: dict) -> str | None:
 
 
 def test_note_shows_once_per_session_but_rewrite_every_time() -> None:
-    for hook in (HOOK, DISPATCH):
-        with tempfile.TemporaryDirectory() as tmp:
-            main, wt = _repo(Path(tmp))
-            cache = str(Path(tmp) / "cache")
-            cmd = "uv run python3 x.py" if hook == HOOK else "python3 x.py"
-            want = _prefix(main) + "uv run python3 x.py"
-            first = _run(cmd, wt, hook, session_id="s1", cache=cache)
-            assert _command(first) == want and "uv-worktree-venv-guard" in (_note(first) or ""), hook
-            second = _run(cmd, wt, hook, session_id="s1", cache=cache)
-            assert _command(second) == want, hook
-            assert not _note(second), (hook, second)
-            other = _run(cmd, wt, hook, session_id="s2", cache=cache)
-            assert "uv-worktree-venv-guard" in (_note(other) or ""), hook
-            for _ in range(2):  # no session id: always explain
-                missing = _run(cmd, wt, hook, cache=cache)
-                assert _command(missing) == want and _note(missing), hook
+    # Standalone HOOK keeps once-per-session note; DISPATCH silences clean rewrite advisory text.
+    with tempfile.TemporaryDirectory() as tmp:
+        main, wt = _repo(Path(tmp))
+        cache = str(Path(tmp) / "cache")
+        want = _prefix(main) + "uv run python3 x.py"
+        first = _run("uv run python3 x.py", wt, HOOK, session_id="s1", cache=cache)
+        assert _command(first) == want and "uv-worktree-venv-guard" in (_note(first) or "")
+        second = _run("uv run python3 x.py", wt, HOOK, session_id="s1", cache=cache)
+        assert _command(second) == want and not _note(second)
+        other = _run("uv run python3 x.py", wt, HOOK, session_id="s2", cache=cache)
+        assert "uv-worktree-venv-guard" in (_note(other) or "")
+        for _ in range(2):  # no session id: standalone always explains
+            missing = _run("uv run python3 x.py", wt, HOOK, cache=cache)
+            assert _command(missing) == want and _note(missing)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main, wt = _repo(Path(tmp))
+        cache = str(Path(tmp) / "cache")
+        want = _prefix(main) + "uv run python3 x.py"
+        for sid in ("s1", "s1", "s2", None):
+            out = _run("python3 x.py", wt, DISPATCH, session_id=sid, cache=cache)
+            assert _command(out) == want
+            assert not _note(out), (sid, out)
+        # Positive control: genuine downstream conflict block STILL blocks loudly even after silent rewrite!
+        proc = _run_raw("python3 x.py && git add -A", wt, DISPATCH, session_id="s-blk", cache=cache)
+        assert proc.returncode == 2
+        assert "git add -A" in proc.stderr
 
 
 def _run_raw(
@@ -240,9 +252,14 @@ def test_auto_mode_exits_2_with_exact_command_and_is_idempotent() -> None:
             rerun = _run_raw(extracted, wt, hook, permission_mode="auto", session_id="s-auto", cache=cache)
             assert rerun.returncode == 0, (hook, rerun.stderr)
             assert rerun.stdout == "", (hook, repr(rerun.stdout))
-            # Auto-mode exit 2 must not consume the non-auto first-note session marker.
+            # Auto-mode exit 2 must not consume the non-auto first-note session marker (standalone HOOK),
+            # while DISPATCH silences clean non-auto rewrites (auto-mode block diagnostic already verified above).
             non_auto = _run(cmd, wt, hook, session_id="s-auto", cache=cache)
-            assert _command(non_auto) == want and _note(non_auto), (hook, non_auto)
+            assert _command(non_auto) == want, (hook, non_auto)
+            if hook == HOOK:
+                assert _note(non_auto), (hook, non_auto)
+            else:
+                assert not _note(non_auto), (hook, non_auto)
             # Env vars must never override permission_mode from payload JSON.
             env_ignored = _run_raw(
                 cmd,

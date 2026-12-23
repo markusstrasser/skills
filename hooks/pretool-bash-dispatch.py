@@ -853,44 +853,61 @@ def gate_no_background_commit(raw_payload: str) -> GateResult:
 
 
 # --- 16. ~/.claude/hooks/pretool-modal-cost-guard.sh (BLOCKER+ADVISORY, no if) ---
+# Consumes the shared safe Modal operation + AST classifier in `ml_diag_gate.py`
+# (single parser across ml_diag_gate and all 3 bash-dispatch Modal gates).
+
+
+def _modal_ops_for_payload(raw_payload: str):
+    try:
+        data = json.loads(raw_payload)
+    except Exception:
+        return None, "", []
+    if not isinstance(data, dict):
+        return None, "", []
+    cmd = (data.get("tool_input") or data).get("command", "") or ""
+    if not cmd or "modal" not in cmd.lower():
+        return data, cmd, []
+    cwd = data.get("cwd", "") or ""
+    if not cwd and isinstance(data.get("tool_input"), dict):
+        cwd = data["tool_input"].get("workdir") or data["tool_input"].get("cwd") or ""
+    if str(HOOKS_DIR) not in sys.path:
+        sys.path.insert(0, str(HOOKS_DIR))
+    mod = _load_module(HOOKS_DIR / "ml_diag_gate.py", "ml_diag_gate")
+    ops = mod.extract_modal_operations(cmd, cwd=cwd)
+    return data, cmd, ops
 
 
 def gate_modal_cost_guard(raw_payload: str) -> GateResult:
-    try:
-        data = json.loads(raw_payload)
-        cmd = (data.get("tool_input") or data).get("command", "") or ""
-    except Exception:
+    _data, _cmd, ops = _modal_ops_for_payload(raw_payload)
+    if not ops:
         return GateResult(0, "", "")
-    if not re.search(r"modal run", cmd):
-        return GateResult(0, "", "")
-    m = re.search(r"[^ ]+\.py", cmd)
-    if not m:
-        return GateResult(0, "", "")
-    script = m.group(0)
-    if not os.path.isfile(script):
-        return GateResult(0, "", "")
-    try:
-        src = open(script).read()
-    except Exception:
-        return GateResult(0, "", "")
-    warnings, is_block = [], False
-    if re.search(r"gpu=", src):
-        if not re.search(r"timeout=", src):
+    warnings: list[str] = []
+    is_block = False
+    for op in ops:
+        if op.subcommand not in ("run", "deploy") or op.resolved_path is None:
+            continue
+        info = op.ast_info or {}
+        decs = info.get("decorators") or []
+        gpu_decs = [d for d in decs if d.get("gpu_status") in ("gpu", "dynamic")]
+        if not gpu_decs:
+            continue
+        if not any(d.get("has_timeout") for d in gpu_decs):
             warnings.append(
                 "WARNING: GPU function has no timeout= set. Add timeout = 1.5x expected duration as cost circuit breaker."
             )
         else:
-            tm = re.search(r"timeout=([0-9]+)", src)
-            if tm and int(tm.group(1)) > 43200:
-                warnings.append(
-                    f"WARNING: timeout={tm.group(1)} ({int(tm.group(1)) // 3600}h) is very high. Is this intentional?"
-                )
-        if re.search(r"\.(starmap|map)\(", src):
-            if "max_containers" not in src:
-                warnings.append(
-                    "BLOCK: Script uses .starmap()/.map() with GPU but no max_containers set. Unbounded auto-scaling will burn money. Add max_containers= to the @app.function decorator."
-                )
-                is_block = True
+            for d in gpu_decs:
+                t_val = d.get("timeout_int")
+                if isinstance(t_val, int) and t_val > 43200:
+                    warnings.append(
+                        f"WARNING: timeout={t_val} ({t_val // 3600}h) is very high. Is this intentional?"
+                    )
+                    break
+        if info.get("has_map_or_starmap") and not any(d.get("has_max_containers") for d in decs):
+            warnings.append(
+                "BLOCK: Script uses .starmap()/.map() with GPU but no max_containers set. Unbounded auto-scaling will burn money. Add max_containers= to the @app.function decorator."
+            )
+            is_block = True
     if not warnings:
         return GateResult(0, "", "")
     text = "\n".join(warnings) + "\n"
@@ -903,39 +920,30 @@ def gate_modal_cost_guard(raw_payload: str) -> GateResult:
 
 
 def gate_modal_script_audit(raw_payload: str) -> GateResult:
-    try:
-        data = json.loads(raw_payload)
-        cmd = (data.get("tool_input") or data).get("command", "") or ""
-    except Exception:
+    _data, _cmd, ops = _modal_ops_for_payload(raw_payload)
+    if not ops:
         return GateResult(0, "", "")
-    if not re.search(r"modal run.*--detach|modal run.*\.py", cmd):
-        return GateResult(0, "", "")
-    m = re.search(r"[^ ]+\.py", cmd)
-    if not m:
-        return GateResult(0, "", "")
-    script = m.group(0)
-    if not os.path.isfile(script):
-        return GateResult(0, "", "")
-    try:
-        src = open(script).read()
-    except Exception:
-        return GateResult(0, "", "")
-    warnings = []
-    if re.search(r"@app\.function|@stage", src):
-        cap_count = len(re.findall(r"capture_output=True", src))
-        if cap_count > 0:
-            warnings.append(
-                f"WARNING: {cap_count} subprocess call(s) use capture_output=True — output invisible in modal app logs (gotcha #16). Use stdout=subprocess.PIPE, stderr=subprocess.STDOUT instead."
-            )
-    if re.search(r"@stage", src):
-        if re.search(r"for .* in .*:", src) and "vol.commit()" not in src:
+    warnings: list[str] = []
+    for op in ops:
+        if op.subcommand not in ("run", "deploy") or op.resolved_path is None:
+            continue
+        info = op.ast_info or {}
+        decs = info.get("decorators") or []
+        if decs:
+            cap_count = int(info.get("capture_output_count") or 0)
+            if cap_count > 0:
+                warnings.append(
+                    f"WARNING: {cap_count} subprocess call(s) use capture_output=True — output invisible in modal app logs (gotcha #16). Use stdout=subprocess.PIPE, stderr=subprocess.STDOUT instead."
+                )
+        if info.get("has_stage_loop_without_vol_commit"):
             warnings.append(
                 "WARNING: Script has loops in @stage functions but no vol.commit() — intermediate results lost on crash (gotcha #20). Add vol.commit() after each iteration."
             )
-    if "--detach" in cmd and re.search(r"subprocess\.run\(.*timeout=", src):
-        warnings.append(
-            "WARNING: subprocess.run(timeout=) in a --detach script can create orphan apps (gotcha #32). Remove subprocess timeouts for detached runs."
-        )
+        is_detach = any(f in ("-d", "--detach") for f in op.modal_flags)
+        if is_detach and info.get("has_subprocess_timeout"):
+            warnings.append(
+                "WARNING: subprocess.run(timeout=) in a --detach script can create orphan apps (gotcha #32). Remove subprocess timeouts for detached runs."
+            )
     if not warnings:
         return GateResult(0, "", "")
     return GateResult(0, "\n".join(warnings) + "\n", "")
@@ -979,75 +987,30 @@ def gate_commit_check(raw_payload: str) -> GateResult:
 # --- 23. pretool-modal-run-guard.sh (BLOCKER, no if) -----------------------
 
 
-def _kw_value(node):
-    if isinstance(node, ast.Constant):
-        return node.value
-    if (
-        isinstance(node, ast.UnaryOp)
-        and isinstance(node.op, ast.USub)
-        and isinstance(node.operand, ast.Constant)
-    ):
-        return -node.operand.value
-    if isinstance(node, ast.Name):
-        return f"<name:{node.id}>"
-    return None
-
-
 def gate_modal_run_guard(raw_payload: str) -> GateResult:
-    try:
-        data = json.loads(raw_payload)
-    except Exception:
-        return GateResult(0, "", "")
-    if data.get("tool_name", "") != "Bash":
-        return GateResult(0, "", "")
-    cmd = (data.get("tool_input") or {}).get("command", "") or ""
-    if not cmd or not re.search(r"\bmodal\s+run\b", cmd):
-        return GateResult(0, "", "")
-    tokens = cmd.split()
-    target = None
-    for t in tokens:
-        tt = t.split("::")[0]
-        if tt.endswith(".py"):
-            target = tt
-            break
-    if not target:
-        return GateResult(0, "", "")
-    cwd = data.get("cwd", "") or ""
-    if not os.path.isabs(target):
-        target = os.path.join(cwd, target)
-    if not os.path.isfile(target):
-        return GateResult(0, "", "")
-    try:
-        tree = ast.parse(open(target).read())
-    except Exception:
+    data, _cmd, ops = _modal_ops_for_payload(raw_payload)
+    if not isinstance(data, dict) or data.get("tool_name", "") != "Bash" or not ops:
         return GateResult(0, "", "")
 
-    findings = []
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+    findings: list[str] = []
+    for op in ops:
+        if op.subcommand not in ("run", "deploy") or op.resolved_path is None:
             continue
-        for dec in node.decorator_list:
-            if not isinstance(dec, ast.Call):
-                continue
-            fn = dec.func
-            name = (
-                fn.attr
-                if isinstance(fn, ast.Attribute)
-                else (fn.id if isinstance(fn, ast.Name) else "")
-            )
+        info = op.ast_info or {}
+        basename = op.resolved_path.name
+        for dec in info.get("decorators") or []:
+            name = dec.get("name", "")
             if name not in ("function", "cls"):
                 continue
-            kwargs = {kw.arg: _kw_value(kw.value) for kw in dec.keywords if kw.arg is not None}
-            line = dec.lineno
-            ed = kwargs.get("ephemeral_disk")
+            line = dec.get("lineno", 0)
+            ed = dec.get("ephemeral_disk")
             if isinstance(ed, int) and not (524288 <= ed <= 3145728):
                 findings.append(
-                    f"{os.path.basename(target)}:{line} @app.{name} has ephemeral_disk={ed} — Modal requires [524288, 3145728] MiB. Use ephemeral_disk=524288 (512 GB min)."
+                    f"{basename}:{line} @app.{name} has ephemeral_disk={ed} — Modal requires [524288, 3145728] MiB. Use ephemeral_disk=524288 (512 GB min)."
                 )
-            np_val, gpu_val = kwargs.get("nonpreemptible"), kwargs.get("gpu")
-            if np_val is True and gpu_val not in (None, False):
+            if dec.get("nonpreemptible") is True and dec.get("gpu_status") in ("gpu", "dynamic"):
                 findings.append(
-                    f"{os.path.basename(target)}:{line} @app.{name} has nonpreemptible=True AND gpu={gpu_val!r} — Modal does not support nonpreemptible for GPU functions. Drop one."
+                    f"{basename}:{line} @app.{name} has nonpreemptible=True AND gpu={dec.get('gpu_repr')!r} — Modal does not support nonpreemptible for GPU functions. Drop one."
                 )
     if not findings:
         return GateResult(0, "", "")
@@ -3369,6 +3332,10 @@ def main() -> None:
         if kind == "mutate" and isinstance(val, dict):
             changed = val != current_ti
             note = _mutate_note(result)
+            if gate["name"] == "uv-worktree-venv-guard" and not is_auto:
+                # Silence advisory text on clean uv-worktree-venv-guard rewrites
+                # (2,112 noisy warn triggers in 14d); preserve blocks and auto-mode diagnostics.
+                note = ""
             if not is_auto:
                 _log_gate(gate["name"], kind, bool(note))
             current_ti = val
