@@ -1,6 +1,6 @@
 ---
 name: taste
-description: "Use when choosing a visual direction for an app, UI, page, 3D scene, animation, diagram, poster, or artwork, or matching menswear to Markus's taste. Uses saved media and, for clothing, the personal shopping profile and votes. NOT data-form choice (/figure) or interaction design."
+description: "Use for visual associations, edit references, Are.na and Google Lens alongside saved media, choosing a visual direction for an app, UI, page, 3D scene, animation, diagram, poster or artwork, or matching menswear to Markus's taste. For clothing use the shopping profile and votes. Excludes data-form choice (/figure) and interaction design."
 user-invocable: true
 argument-hint: "[design brief]"
 allowed-tools: [Bash, Read]
@@ -22,6 +22,10 @@ the path, and the description. For a video the path is a 2x2 frame grid in the
 order 10/35/60/85% of the clip; `--json` also gives the original video `path`.
 
 ## How to use it
+
+For visual associations, montage, or a new round of image pairs, read
+[ASSOCIATIONS.md](ASSOCIATIONS.md). Run `discover.py` for parallel local
+and public leads. Test the relation against the images and the cue.
 
 For Markus's menswear, shoes, belts and jewelry, start with the clothing entry in
 [`life/CURRENT.md`](/Users/alien/Projects/personal/life/CURRENT.md) and its linked
