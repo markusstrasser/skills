@@ -283,7 +283,7 @@ def test_three_strike_cli_breaker_claude_dialect_and_cargo_tdd_exemption(monkeyp
         })
 
     # 4th modal attempt blocked
-    blocked = pretool("modal run --bad-3 app.py")
+    blocked = pretool("modal run app.py --bad-3")
     assert blocked is not None
     assert "'modal' failed 3 consecutive times" in blocked
 
@@ -2277,8 +2277,10 @@ def test_ml_spend_gate_closes_modal_var_ast_deploy_shell_bypasses(monkeypatch, t
         "modal run scripts/svc_cls.py",
         "modal run scripts/with_opt.py",
         "modal run scripts/imp_gpu.py",
-        # modal deploy with GPU, modal shell --gpu
+        # modal deploy / serve / launch with GPU, modal shell --gpu
         "modal deploy scripts/svc_cls.py",
+        "modal serve scripts/svc_cls.py",
+        "modal launch scripts/svc_cls.py",
         f'S1="{s1_dir}" && modal deploy "$S1/modal_wave_c_s1.py"',
         "modal shell --gpu L4",
         "modal shell --gpu=A100",
@@ -2289,10 +2291,12 @@ def test_ml_spend_gate_closes_modal_var_ast_deploy_shell_bypasses(monkeypatch, t
         assert res is not None, f"expected DENY for {deny_cmd!r}"
         assert "requires-authorization" in res, f"expected requires-authorization for {deny_cmd!r}, got {res!r}"
 
-    # 2. Fail-closed on `unknown`: unresolved shell var, missing file, dynamic gpu=, **kwargs, shell --gpu $VAR
+    # 2. Fail-closed on `unknown`: unresolved shell var, missing file, dynamic gpu=, **kwargs, shell --gpu $VAR, unknown pre-target flag
     for unk_cmd in (
         'modal run --detach "$S1/modal_wave_c_s1.py"',
         'modal run --detach "$S1/modal_wave_c_s1.py" --max-dollars 0.10',
+        "modal run --new-value-flag foo scripts/cpu_eval.py",
+        "modal serve --mystery-flag scripts/cpu_eval.py",
         "modal run scripts/does_not_exist_eval.py",
         "modal run scripts/dyn_gpu.py",
         "modal run scripts/dyn_kw.py",

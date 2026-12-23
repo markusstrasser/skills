@@ -134,14 +134,27 @@ def _extract_apply_patch_sections(command_text: str, cwd: str = "") -> list[tupl
         cur_dst = None
         cur_added = []
 
+    eff_cwd = cwd
+    if has_begin:
+        prefix = command_text.split(_PATCH_BEGIN, 1)[0]
+        m_cd = re.search(r"\bcd\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;&|]+))", prefix)
+        if m_cd:
+            cd_dir = next((g for g in m_cd.groups() if g), "")
+            if cd_dir and cd_dir != "-":
+                resolved_cd = _resolve_mutation_path(cd_dir, cwd)
+                if resolved_cd:
+                    eff_cwd = resolved_cd
+
     for line in lines:
-        if line.strip() == _PATCH_BEGIN:
+        # Require column-0 patch envelope markers so indented diff context lines
+        # like ` *** End Patch` can never prematurely terminate parsing.
+        if line == _PATCH_BEGIN:
             _flush()
             in_patch = True
             continue
         if not in_patch:
             continue
-        if line.strip() == _PATCH_END:
+        if line == _PATCH_END:
             _flush()
             if has_begin:
                 in_patch = False
@@ -150,24 +163,24 @@ def _extract_apply_patch_sections(command_text: str, cwd: str = "") -> list[tupl
         # start with `+`, `-`, ` `, or `@@`).
         if line.startswith(_PATCH_ADD_PREFIX):
             _flush()
-            path = _resolve_mutation_path(line[len(_PATCH_ADD_PREFIX) :], cwd)
+            path = _resolve_mutation_path(line[len(_PATCH_ADD_PREFIX) :], eff_cwd)
             if path:
                 cur_op, cur_src, cur_dst = "add", path, None
             continue
         if line.startswith(_PATCH_UPDATE_PREFIX):
             _flush()
-            path = _resolve_mutation_path(line[len(_PATCH_UPDATE_PREFIX) :], cwd)
+            path = _resolve_mutation_path(line[len(_PATCH_UPDATE_PREFIX) :], eff_cwd)
             if path:
                 cur_op, cur_src, cur_dst = "update", path, None
             continue
         if line.startswith(_PATCH_DELETE_PREFIX):
             _flush()
-            path = _resolve_mutation_path(line[len(_PATCH_DELETE_PREFIX) :], cwd)
+            path = _resolve_mutation_path(line[len(_PATCH_DELETE_PREFIX) :], eff_cwd)
             if path:
                 cur_op, cur_src, cur_dst = "delete", path, None
             continue
         if line.startswith(_PATCH_MOVE_PREFIX) and cur_op == "update":
-            dest = _resolve_mutation_path(line[len(_PATCH_MOVE_PREFIX) :], cwd)
+            dest = _resolve_mutation_path(line[len(_PATCH_MOVE_PREFIX) :], eff_cwd)
             if dest:
                 cur_op = "move"
                 cur_dst = dest

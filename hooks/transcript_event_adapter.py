@@ -56,6 +56,7 @@ _EDIT_TOOLS = frozenset(
         "Write",
         "Edit",
         "MultiEdit",
+        "NotebookEdit",
         "write_file",
         "edit_file",
         "apply_patch",
@@ -310,11 +311,11 @@ def _parse_codex_output(raw_out: Any) -> tuple[str, int | None, float | None]:
             text = json.dumps(out_val, ensure_ascii=False)
 
         if ec is None and text:
-            m_ec = _EXIT_CODE_RE.search(text[:1000])
+            m_ec = _EXIT_CODE_RE.search(text[:400])
             if m_ec:
                 ec = int(m_ec.group(1))
         if dur is None and text:
-            m_wt = _CODEX_WALL_TIME_RE.search(text[:1000])
+            m_wt = _CODEX_WALL_TIME_RE.search(text[:400])
             if m_wt:
                 dur = max(0.0, float(m_wt.group(1)))
         return text, ec, dur
@@ -354,13 +355,13 @@ def _parse_codex_output(raw_out: Any) -> tuple[str, int | None, float | None]:
             texts.append(btxt)
         joined = "\n".join(texts)
         if found_ec is None:
-            m_ec = _EXIT_CODE_RE.search(joined[:1000])
+            m_ec = _EXIT_CODE_RE.search(joined[:400])
             if m_ec:
                 found_ec = int(m_ec.group(1))
             elif _CODEX_FAILED_RE.match(joined.lstrip()):
                 found_ec = 1
         if found_dur is None:
-            m_wt = _CODEX_WALL_TIME_RE.search(joined[:1000])
+            m_wt = _CODEX_WALL_TIME_RE.search(joined[:400])
             if m_wt:
                 found_dur = max(0.0, float(m_wt.group(1)))
         return joined, found_ec, found_dur
@@ -377,12 +378,12 @@ def _parse_codex_output(raw_out: Any) -> tuple[str, int | None, float | None]:
         ec = None
         dur = None
         if not _CODEX_RUNNING_RE.match(stripped):
-            m_ec = _EXIT_CODE_RE.search(raw_out[:1000])
+            m_ec = _EXIT_CODE_RE.search(raw_out[:400])
             if m_ec:
                 ec = int(m_ec.group(1))
             elif _CODEX_FAILED_RE.match(stripped):
                 ec = 1
-        m_wt = _CODEX_WALL_TIME_RE.search(raw_out[:1000])
+        m_wt = _CODEX_WALL_TIME_RE.search(raw_out[:400])
         if m_wt:
             dur = max(0.0, float(m_wt.group(1)))
         return raw_out, ec, dur

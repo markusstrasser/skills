@@ -757,3 +757,34 @@ def test_claude_posttooluse_flaky_parity_sync_and_transcript_dedup(monkeypatch, 
         dialect="claude",
         now=now + 6,
     ) == {}
+
+
+def test_mixed_stream_tool_coverage_across_claude_codex_and_agy(tmp_path: Path):
+    """Regression: verify tool events parse independently alongside user messages in all 3 harnesses."""
+    import transcript_event_adapter as tea
+
+    now = 1_800_000_000.0
+    streams = {
+        "claude": [
+            {"type": "user", "timestamp": "2026-12-22T10:00:00Z", "message": {"content": "run tests"}},
+            {"type": "assistant", "timestamp": "2026-12-22T10:00:01Z", "message": {"content": [{"type": "tool_use", "id": "c1", "name": "Bash", "input": {"command": "uv run pytest"}}]}},
+            {"type": "user", "timestamp": "2026-12-22T10:00:05Z", "message": {"content": [{"type": "tool_result", "tool_use_id": "c1", "content": "ok"}]}},
+        ],
+        "codex": [
+            {"type": "event_msg", "timestamp": "2026-12-22T10:00:00Z", "payload": {"type": "user_message", "message": "run tests"}},
+            {"type": "event_msg", "timestamp": "2026-12-22T10:00:05Z", "payload": {"type": "item_completed", "item": {"type": "CommandExecution", "id": "cx1", "command": ["zsh", "-lc", "uv run pytest"], "exit_code": 0, "duration": {"secs": 4, "nanos": 0}, "aggregated_output": "ok"}}},
+        ],
+        "agy": [
+            {"type": "USER_INPUT", "created_at": "2026-12-22T10:00:00Z", "content": "<USER_REQUEST>\nrun tests\n</USER_REQUEST>"},
+            {"type": "PLANNER_RESPONSE", "created_at": "2026-12-22T10:00:01Z", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "\"uv run pytest\""}}]},
+            {"type": "GENERIC", "created_at": "2026-12-22T10:00:05Z", "step_index": 2, "content": "Command exited with code 0.\nok\n"},
+        ],
+    }
+    for name, rows in streams.items():
+        tr = tmp_path / f"{name}.jsonl"
+        for r in rows:
+            _append(tr, r)
+        res = tea.read_and_parse_transcript(tr, tea.default_adapter_state(), now_ts=now)
+        assert any(isinstance(e, tea.UserMessage) for e in res.events), f"{name} missing UserMessage"
+        fin = [e for e in res.events if isinstance(e, tea.ToolFinished)]
+        assert len(fin) == 1 and fin[0].command == "uv run pytest" and fin[0].exit_code == 0, f"{name} bad ToolFinished: {fin}"

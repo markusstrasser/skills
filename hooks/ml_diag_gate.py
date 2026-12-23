@@ -359,9 +359,9 @@ def _has_help_flag(args: list[str]) -> bool:
 
 def _parse_modal_segment(
     seg: list[str],
-) -> tuple[str, str, bool, list[str], list[str], str | None] | None:
-    """If `seg` executes `modal run|deploy|shell`, return
-    `(subcommand, raw_target, is_module, modal_flags, script_args, shell_gpu_arg)`.
+) -> tuple[str, str, bool, list[str], list[str], str | None, str | None] | None:
+    """If `seg` executes `modal run|deploy|serve|launch|shell`, return
+    `(subcommand, raw_target, is_module, modal_flags, script_args, shell_gpu_arg, unknown_flag)`.
 
     Returns None for help flags or non-compute subcommands (`app`, `volume`, `secret`, etc.).
     """
@@ -372,6 +372,7 @@ def _parse_modal_segment(
 
     i = 0
     n = len(args)
+    unknown_flag: str | None = None
     while i < n and args[i].startswith("-"):
         tok = args[i]
         if tok in ("-h", "--help"):
@@ -381,12 +382,14 @@ def _parse_modal_segment(
         elif tok in _MODAL_GLOBAL_VALUE_FLAGS and i + 1 < n:
             i += 2
         else:
+            if unknown_flag is None:
+                unknown_flag = tok
             i += 1
 
     if i >= n:
         return None
     sub = args[i]
-    if sub not in ("run", "deploy", "shell"):
+    if sub not in ("run", "deploy", "serve", "launch", "shell"):
         return None
 
     sub_args = args[i + 1 :]
@@ -417,25 +420,34 @@ def _parse_modal_segment(
                 j += 2
                 continue
             if tok.startswith("-") and tok != "-":
+                flag_head = tok.split("=", 1)[0]
+                if "=" not in tok or flag_head not in (_MODAL_RUN_VALUE_FLAGS | _MODAL_RUN_BOOL_FLAGS):
+                    if unknown_flag is None:
+                        unknown_flag = tok
                 modal_flags.append(tok)
                 j += 1
                 continue
             break
         if j >= rn:
+            if unknown_flag is not None:
+                return "run", "", is_module, modal_flags, [], None, unknown_flag
             return None
         func_ref = sub_args[j]
         if not func_ref or func_ref == "-":
+            if unknown_flag is not None:
+                return "run", "", is_module, modal_flags, [], None, unknown_flag
             return None
         script_args = sub_args[j + 1 :]
         if _has_help_flag(script_args):
             return None
-        return "run", func_ref, is_module, modal_flags, script_args, None
+        return "run", func_ref, is_module, modal_flags, script_args, None, unknown_flag
 
-    if sub == "deploy":
+    if sub in ("deploy", "serve", "launch"):
         is_module = False
         modal_flags = []
         j = 0
         rn = len(sub_args)
+        known_val = _MODAL_DEPLOY_VALUE_FLAGS | ({"--timeout"} if sub == "serve" else set())
         while j < rn:
             tok = sub_args[j]
             if tok == "--":
@@ -450,21 +462,29 @@ def _parse_modal_segment(
                 modal_flags.append(tok)
                 j += 1
                 continue
-            if tok in _MODAL_DEPLOY_VALUE_FLAGS:
+            if tok in known_val:
                 modal_flags.extend(sub_args[j : j + 2])
                 j += 2
                 continue
             if tok.startswith("-") and tok != "-":
+                flag_head = tok.split("=", 1)[0]
+                if "=" not in tok or flag_head not in (known_val | _MODAL_DEPLOY_BOOL_FLAGS):
+                    if unknown_flag is None:
+                        unknown_flag = tok
                 modal_flags.append(tok)
                 j += 1
                 continue
             break
         if j >= rn:
+            if unknown_flag is not None:
+                return sub, "", is_module, modal_flags, [], None, unknown_flag
             return None
         func_ref = sub_args[j]
         if not func_ref or func_ref == "-":
+            if unknown_flag is not None:
+                return sub, "", is_module, modal_flags, [], None, unknown_flag
             return None
-        return "deploy", func_ref, is_module, modal_flags, sub_args[j + 1 :], None
+        return sub, func_ref, is_module, modal_flags, sub_args[j + 1 :], None, unknown_flag
 
     # sub == "shell"
     is_module = False
@@ -502,13 +522,17 @@ def _parse_modal_segment(
             j += 2
             continue
         if tok.startswith("-") and tok != "-":
+            flag_head = tok.split("=", 1)[0]
+            if "=" not in tok or flag_head not in (_MODAL_SHELL_VALUE_FLAGS | _MODAL_SHELL_BOOL_FLAGS):
+                if unknown_flag is None:
+                    unknown_flag = tok
             modal_flags.append(tok)
             j += 1
             continue
         break
     func_ref = sub_args[j] if j < rn and sub_args[j] != "-" else ""
     script_args = sub_args[j + 1 :] if func_ref else []
-    return "shell", func_ref, is_module, modal_flags, script_args, gpu_val
+    return "shell", func_ref, is_module, modal_flags, script_args, gpu_val, unknown_flag
 
 
 def _parse_modal_run_segment(seg: list[str]) -> tuple[str, bool, list[str]] | None:
@@ -1286,7 +1310,27 @@ def extract_modal_operations(
         parsed = _parse_modal_segment(seg)
         if parsed is None:
             continue
-        sub, raw_target, is_module, modal_flags, script_args, shell_gpu_arg = parsed
+        sub, raw_target, is_module, modal_flags, script_args, shell_gpu_arg, unknown_flag = parsed
+
+        if unknown_flag is not None:
+            ops.append(
+                ModalOperation(
+                    subcommand=sub,
+                    raw_target=raw_target or unknown_flag,
+                    expanded_target="",
+                    entrypoint="",
+                    is_module=is_module,
+                    resolved_path=None,
+                    unresolved_var=False,
+                    script_args=tuple(script_args),
+                    modal_flags=tuple(modal_flags),
+                    effective_cwd=eff_cwd,
+                    classification="unknown",
+                    reason=f"unsupported/unknown `modal {sub}` option '{unknown_flag}' before target (cannot reliably identify script)",
+                    ast_info={},
+                )
+            )
+            continue
 
         if sub == "shell":
             # Classify `modal shell`: explicit `--gpu` requires authorization; dynamic `$VAR` is unknown.

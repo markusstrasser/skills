@@ -342,10 +342,35 @@ def test_extract_apply_patch_mutations_all_operations_and_relative_cwd() -> None
         shim.FileMutation("delete", "/abs/obsolete.txt", None),
     ]
 
-    # Heredoc-wrapped shell invocation form also parses cleanly
+    # Heredoc-wrapped shell invocation form also parses cleanly (including leading `cd sub &&`)
     wrapped = "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: ./sub/../GOALS.md\n@@\n-x\n+y\n*** End Patch\nEOF\n"
     assert shim.extract_apply_patch_mutations(wrapped, cwd="/repo") == [
         shim.FileMutation("update", "/repo/GOALS.md", None)
+    ]
+
+    cd_wrapped = "cd nested && apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: GOALS.md\n@@\n-x\n+y\n*** End Patch\nEOF\n"
+    assert shim.extract_apply_patch_mutations(cd_wrapped, cwd="/repo") == [
+        shim.FileMutation("update", "/repo/nested/GOALS.md", None)
+    ]
+
+    # Security regression: indented ` *** End Patch` context line inside a diff hunk must NOT stop parsing!
+    spoof_end = "\n".join(
+        [
+            "*** Begin Patch",
+            "*** Update File: README.md",
+            "@@",
+            " *** End Patch",
+            "+safe line",
+            "*** Update File: GOALS.md",
+            "@@",
+            "-old",
+            "+new",
+            "*** End Patch",
+        ]
+    )
+    assert shim.extract_apply_patch_mutations(spoof_end, cwd="/repo") == [
+        shim.FileMutation("update", "/repo/README.md", None),
+        shim.FileMutation("update", "/repo/GOALS.md", None),
     ]
 
 

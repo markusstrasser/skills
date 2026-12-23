@@ -850,10 +850,22 @@ def evaluate_steer_overlap(
     }
 
 
+PROSPECTIVE_FREEZE_DATE = "2026-12-23"
+E1_FROZEN_SPEC = {
+    "freeze_date_utc": PROSPECTIVE_FREEZE_DATE,
+    "min_consecutive_same_family_kills": 2,
+    "min_prod_commits_after": 3,
+    "min_prod_loc_after": 500,
+    "cooldown_hours": 4.0,
+    "target_review_window_days": 60,
+}
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Historical zero-lookahead replay for evidence_debt triggers.")
     p.add_argument("--repo", required=True, help="Path to git repository")
     p.add_argument("--since", default="2026-11-25", help="Start date for git log (default: 2026-11-25)")
+    p.add_argument("--prospective", action="store_true", help=f"Score only prospective commits since frozen date ({PROSPECTIVE_FREEZE_DATE})")
     p.add_argument("--ledger", default=None, help="Repo-relative path to ledger JSONL (e.g. bots/EXPERIMENTS.jsonl)")
     p.add_argument("--receipt-dir", default=None, help="Optional directory containing diag-receipt-*.json")
     p.add_argument("--scope-prefix", action="append", default=[], help="Optional prod path prefix for scoped E3 (repeatable)")
@@ -865,15 +877,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
+    since = PROSPECTIVE_FREEZE_DATE if args.prospective else args.since
     result = replay_repo(
         repo=Path(args.repo).resolve(),
-        since=args.since,
+        since=since,
         ledger_rel=args.ledger,
         receipt_dir=Path(args.receipt_dir).expanduser().resolve() if args.receipt_dir else None,
         scope_prefixes=tuple(args.scope_prefix),
         cooldown_hours=args.cooldown_hours,
         allow_no_ledger_e3=args.allow_no_ledger_e3,
     )
+    if args.prospective:
+        result["prospective_freeze"] = E1_FROZEN_SPEC
     text = json.dumps(result, indent=2)
     if args.json_out:
         Path(args.json_out).write_text(text + "\n", encoding="utf-8")

@@ -32,16 +32,16 @@ Before escalating code, PRs, or compute under uncertainty, climb in order (detai
 
 1. **Stage 0 — Discriminating Formal / Code Check** *(when math, semantics, or invariance is load-bearing)*: Verify equations, units, bounds, masks, or invariances on exact code slices — local check first; run a cross-lab formal proof only when local checks cannot decide.
 2. **Stage 1 — Raw-Trace & `$0` Frozen-Data Probe:** Inspect raw traces (`grep`/`cat`, never summaries) and run `$0` paired sham → 1-step → sustained interventions on existing artifacts before writing training code or spending compute.
-3. **Stage 2 — Cheap / Parallel Prototype** *(for uncertain mechanisms)*: Test surviving mechanisms cheaply before paying full PR/review/landing tax. **Preserve failed discriminators and reopening criteria** in the owning memo/ledger even when prototype code is discarded (prevents survivorship bias).
+3. **Stage 2 — Cheap / Parallel Prototype** *(for uncertain mechanisms)*: Test surviving mechanisms cheaply before paying full PR/review/landing tax. **Preserve raw receipts, failed discriminators, and reopening criteria** in the owning ledger/memo (optional `one_line <= 140c` signage is non-evidentiary) even when prototype code is discarded.
 4. **Stage 3 — Land Proven Winners & Disclose L2+ Changes:** Land validated changes and explicitly surface non-obvious reward, eval, metric, data-filter, or architecture changes in the owning artifact/PR.
 
 ### 3. Named-Alternative Reopening & Blind Challenger
 
-When stuck (2+ consecutive failures in the same mechanism family, plateau, or pre-escalation under uncertainty), run the narrative-blind cross-lab challenger script — it strips agent prose/verdicts and sends only raw goal, git diffstat, and ledger tail:
+When stuck (2+ consecutive failures in the same mechanism family or plateau) and cheap local discrimination is exhausted, run the narrative-blind cross-lab challenger script — it strips agent prose/commit subjects/verdicts and sends only the goal, git diffstat, and machine ledger fields to a different lab's model:
 
 `python3 ~/Projects/skills/rsi/scripts/challenger.py --repo .`
 
-The script writes a SHA-bound `challenger-receipt/1` (`NOOP` or `CHALLENGE`: `load_bearing_assumption`, `distinct_alternative`, `cheapest_probe`, `kill_rule`) to `<git-common-dir>/rsi-challenger-receipts/` and fails open if offline or rate-limited. When local tweaks are basin-bounded, pull outside ideas via `frontier brief --auto . --lenses <lenses>`, `frontier shepard . --project <project>`, and `frontier hot --days 7`.
+The script writes a SHA-bound `challenger-receipt/1` (`NOOP`, `CHALLENGE`: `load_bearing_assumption`, `distinct_alternative`, `cheapest_probe`, `kill_rule`, or `UNAVAILABLE` if offline/quota-limited) to `<git-common-dir>/rsi-challenger-receipts/`. When local tweaks are basin-bounded, pull outside ideas via `frontier brief --auto . --lenses <lenses>`, `frontier shepard . --project <project>`, and `frontier hot --days 7`.
 
 ### 4. Self-Owning Harness Loop (class-level fixes)
 

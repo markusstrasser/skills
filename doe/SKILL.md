@@ -84,7 +84,7 @@ If a venue/task parameter was tuned until a baseline failed, that failure is the
 - Claims about an *idea* need ≥2 fresh-session implementations per idea arm.
 
 ### 8a. Runtime semantics
-- Paid APIs/GPUs: freeze a hard external spend circuit breaker. Local `$0` work: derive the wall from `calibration × workload ratio × safety factor` (or a startup throughput probe) and use a progress-aware stall watchdog, not a round number.
+- Paid APIs/GPUs & consequential studies: freeze a hard external spend circuit breaker and hash the approved contract bytes pre-launch (`approved_sha`), checking at finish that the executed configuration matched it. Local `$0` work: derive the wall from `calibration × workload ratio × safety factor` (or a startup throughput probe) and use a progress-aware stall watchdog, not a round number.
 - A watchdog kill is runtime invalidity, never capability zero; resume from the last immutable checkpoint, never silently shrink the budget.
 - If fixed wall is part of the construct, label it a treatment variable and match it across arms; otherwise keep it out of capability bands. (`fixed-wall-as-cost-ceiling`.)
 
