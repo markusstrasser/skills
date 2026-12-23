@@ -40,6 +40,38 @@ uv run python3 ~/Projects/skills/taste/discover.py \
   Export the cumulative list for next time. Keep shown, noticed, explicitly
   saved and used in a cut separate. Never write retrievals to the sync.
 
+## Search an implied meaning
+
+For an abstract cue, independently propose a short subject name and a
+concrete scene someone could recognize. Use the original brief for local
+caption search. Try both visual queries against the existing CLIP index.
+
+```bash
+uv run python3 ~/Projects/skills/taste/discover.py \
+  "a task that undoes itself each night" --subject "Sisyphus" \
+  --visual "a tiny figure bracing against a huge stone on a slope" \
+  --limit 10 --output candidates.json
+```
+
+When both CLIP queries succeed, the visual list takes turns in subject-first
+order, skipping repeated assets and preserving which query supplied each
+row. The final list respects the same limit. An unavailable query keeps its
+error and the surviving list. Try the same cue with different plausible
+stories before concluding the library has no match.
+
+Record three things separately. What is visible? What does a linked source
+say about this work or motif? What would the proposed pairing suggest?
+For example, [Ahmed Mater](https://www.ahmedmater.com/artworks/magnetism)
+describes the pilgrims evoked by his magnet and filings. A similar black
+cube alone cannot establish that reading. Keep documented context separate
+from speculative tags. Never turn formal resemblance into allegations about
+people or groups.
+
+For comparisons, freeze the queries before annotation. Send only expressly
+selected inputs to an external model. Keep additional controls local.
+Give every candidate in each comparison the same treatment. Report the
+pool size, exact ranks and a separate assessment of plausible alternatives.
+
 ## Find the part an embedding misses
 
 1. Write three queries per event. Try the visible object, the proper name

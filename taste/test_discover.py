@@ -114,3 +114,28 @@ def test_rate_limit_and_denial(monkeypatch):
     monkeypatch.setattr(d, "urlopen", denied)
     with pytest.raises(RuntimeError, match="403.*access denied.*User-Agent"):
         d.arena("blocks/1")
+
+
+def test_two_visual_queries_share_one_budget():
+    def result(ids):
+        return {"rows": [{"canonical_path": p} for p in ids], "excluded": 0}
+
+    data = {"subject": result("ab"), "visual": result("acdef")}
+    d.merge_visual(data, 4)
+    rows = data["visual"]["rows"]
+    assert [row["canonical_path"] for row in rows] == list("abcd")
+    assert [row["matched_by"] for row in rows] == [
+        "subject",
+        "subject",
+        "visual",
+        "visual",
+    ]
+    assert "subject" not in data
+    data = {"subject": result("abd"), "visual": result("cde")}
+    d.merge_visual(data, 3)
+    assert [row["canonical_path"] for row in data["visual"]["rows"]] == list("acb")
+    for failed, good in [("subject", "visual"), ("visual", "subject")]:
+        data = {failed: {"error": "unavailable", "rows": []}, good: result("abc")}
+        d.merge_visual(data, 3)
+        assert data[good] == result("abc")
+        assert data[failed]["error"] == "unavailable"

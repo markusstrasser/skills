@@ -46,8 +46,10 @@ photo when judging fit.
 
 ## Limits
 
-- Descriptions are written by a model (gpt-6.2-sol) and are unverified. They
-  never record why Markus saved something.
+- Descriptions are unverified. Check the stored model and prompt version
+  in the description records when provenance matters. The current generator
+  default can differ from the model that wrote a saved description. No
+  description records why Markus saved something.
 - Saved items are all positives: the library knows what he kept, not what he
   rejects. Do not infer dislikes from absence.
 - Images open from the local archive through the personal workspace links.

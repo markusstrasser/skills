@@ -13,6 +13,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from itertools import zip_longest
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -248,10 +249,30 @@ def exclude(data, seen):
         result.update(rows=kept, excluded=len(rows) - len(kept))
 
 
+def merge_visual(results, limit):
+    """Combine two CLIP rankings within one budget. Keep partial failures explicit."""
+    names = ("subject", "visual")
+    if any("error" in results[name] for name in names):
+        return
+    rows, seen = [], set()
+    for pair in zip_longest(*(results[name]["rows"] for name in names)):
+        for origin, item in zip(names, pair, strict=True):
+            if item and item["canonical_path"] not in seen:
+                seen.add(item["canonical_path"])
+                rows.append({**item, "matched_by": origin})
+    subject = results.pop("subject")
+    visual = results["visual"]
+    visual["rows"] = rows[:limit]
+    visual["excluded"] += subject["excluded"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("brief", help="Local description search")
     parser.add_argument("--visual", help="Concrete local CLIP query, defaults to brief")
+    parser.add_argument(
+        "--subject", help="Additional short subject or motif for local CLIP"
+    )
     parser.add_argument("--channel", action="append", type=slug, default=[])
     parser.add_argument(
         "--connections", type=int, help="Are.na block ID for related channels"
@@ -284,6 +305,8 @@ def main():
         "descriptions": (local, "taste", args.brief, k),
         "visual": (local, "media-search", args.visual or args.brief, k),
     }
+    if args.subject and args.subject != (args.visual or args.brief):
+        jobs["subject"] = (local, "media-search", args.subject, k)
     for name in args.channel:
         jobs[f"channel/{name}"] = (channel, name, k)
     if args.connections:
@@ -292,6 +315,8 @@ def main():
         jobs["lens"] = (lens, args.lens, k)
     data = collect(jobs)
     exclude(data, seen)
+    if "subject" in data:
+        merge_visual(data, k)
     with args.output.open("x") as out:
         json.dump(data, out, indent=2, ensure_ascii=False)
     for key, result in data.items():
