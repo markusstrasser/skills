@@ -1,6 +1,6 @@
 ---
 name: analyze
-description: "Use when: why/root-cause, confounder, regression, ACH, DAG adjustment, weakest-link, official/administrative statistic. Lenses: null, causal, dag, hypotheses, fraud, audit, pipeline, stop. NOT ideation (/brainstorm)."
+description: "Use for why/root-cause, confounders, regression, ACH, DAG adjustment, weakest links, official statistics or double standards in contested claims. Lenses include null, causal, hypotheses, fraud, audit, measurement, contested and stop. For ideation use /brainstorm."
 user-invocable: true
 argument-hint: "[lens] [question or target]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
@@ -22,6 +22,7 @@ Project workflows decide:
 
 | Lens | Use when | Load |
 |---|---|---|
+| contested | Automatically check disputed social, historical or political explanations, selective omissions and asymmetric skepticism. Use alongside the relevant causal or measurement lens. | [Contested claims](../references/contested-claims.md) |
 | null/base-rate | The observation may be normal, seasonal, sector-wide, or mean-reverting | `lenses/null-base-rate.md` |
 | causal-attribution | The user asks why something happened or what caused a change | `lenses/causal-attribution.md` |
 | dag-adjustment | Regression, controls, confounders, causal effect, bad controls | `lenses/dag-adjustment.md` |

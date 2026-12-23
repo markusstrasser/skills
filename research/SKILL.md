@@ -1,6 +1,6 @@
 ---
 name: research
-description: "Use /research for 'find papers', 'what’s new', Frontier scans, literature reviews and source-grounded science or benchmark questions. For coordinated research cycles use /research-ops."
+description: "Use /research for 'find papers', 'what’s new', Frontier scans, literature reviews, source-grounded science or benchmark questions, and fact-checking disputed claims in politics, sociology, history or public policy. For coordinated research cycles use /research-ops."
 user-invocable: true
 argument-hint: '[question] [--quick | --deep] [--adversarial]'
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit, Agent, WebSearch, WebFetch]
@@ -12,13 +12,15 @@ Answer the user's question with traceable evidence and explicit uncertainty. Mat
 
 For recurring cycles, compilation, training-data diffs, or coordinated research dispatch, use [research-ops](../research-ops/SKILL.md). If the result calls for a new benchmark, [eval](../eval/SKILL.md) owns its design. Do not silently turn a research question into an experiment.
 
+Before choosing depth, apply the [contested claims audit](../references/contested-claims.md) to disputed factual claims or suspected selective sourcing, even for a quick “is this true?” This includes politics and institutional power, sociology, social psychology, anthropology, sex and family, race and ethnicity, immigration and crime, Israel and Palestine, Zionism, contested history, propaganda, censorship, and economic or demographic statistics. Skip routine lookups. If another skill already applied the audit, use its findings.
+
 ## Choose depth
 
 Honor `--quick`, `--deep`, and the user's requested depth. Briefly state the chosen tier when a substantial search is needed.
 
 | Mode | Use for | Read when selected | Result |
 |---|---|---|---|
-| **Quick** | A fact, source, or single claim | No additional workflow required | Direct answer with supporting source and any material limit |
+| **Quick** | A fact, source, or single claim | Apply the contested-claim check when relevant | Direct answer with supporting source and any material limit |
 | **Standard** | Topic review, comparison, "what do we know?" | [Topic review](references/topic-review.md) | Focused synthesis; memo when useful or requested |
 | **Deep** | Literature review, novel question, broad investigation | [Topic review](references/topic-review.md), including its Deep section | Report with disconfirmation and a reproducible search/verification record |
 | **Adversarial** | `--adversarial`, challenge, debunk, stress-test, "call BS on" | [Adversarial review](references/adversarial.md) | Labeled case brief testing the strongest critique; usually Deep, but honor a bounded single-claim request |

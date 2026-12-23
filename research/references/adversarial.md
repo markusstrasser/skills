@@ -2,6 +2,8 @@
 
 Use for `--adversarial` or a request to challenge, debunk, stress-test, or "call BS on" a claim, intervention, field, or result. The question is: what is the strongest evidence that this is wrong, noise, or explained by something else, and does that critique survive scrutiny? Broad adversarial reviews normally need Deep scope; a bounded single-claim check can stay bounded.
 
+For disputed social, political or historical claims, use the [shared audit](../../references/contested-claims.md). Challenge both the conventional account and the strongest competing explanation. Test each side’s best rebuttal. Let the evidence determine how much survives of each.
+
 ## Build and test the case
 
 1. State the target claim and steel-man why serious people believe it. Distinguish the strongest version from an easy caricature.

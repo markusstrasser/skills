@@ -1,6 +1,6 @@
 ---
 name: eval
-description: "Use when: /eval, new benchmark/grader/judge, model bakeoff, auditing eval design. Pre-reg decision rule + power preflight. Modes: design, review. NOT spot-checks or code diffs (/diff-review)."
+description: "Use for /eval, benchmark, grader or judge design, model comparisons and testing whether bias audits improve accuracy. Pre-register decision rules and check power. Excludes spot-checks and code diffs (/diff-review)."
 user-invocable: true
 argument-hint: "[design|review] [question or eval path]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
@@ -18,6 +18,8 @@ Home base: `~/Projects/evals` (MACVB + standing bakeoffs + `evalcore` + scaffold
 - **Own-benchmark rule:** adopt literature *design* and confounds (Phase 0), but measure live frontier/rig behavior yourself.
 - **Ride real work:** dispatch production work as preregistered arms so tokens pay twice.
 - **Sanity-check tier:** ≤10-call probe with a 1-line prediction, no scaffold/DECISIONS row. Once its result steers a default, it must retroactively pass the full gate.
+
+When testing whether a bias audit improves answers, use the [paired comparisons and evidence controls](../references/contested-claims.md#testing-the-audit) in the design. Predefine what accuracy loss or increase in abstention would rule out adoption.
 
 ## Where Does This Benchmark Live?
 
