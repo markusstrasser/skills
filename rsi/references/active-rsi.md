@@ -27,17 +27,18 @@ Put executable checks at the boundary that produces the artifact or receipt so b
 
 ## 3. Named-Alternative Reopening & Blind Challenger (`scripts/challenger.py`)
 
-Trigger when stuck (2+ consecutive failures in the same mechanism family, flat score across variants, or before escalating spend/implementation under uncertainty):
+Trigger when stuck (2+ consecutive failures in the same mechanism family or plateau) and cheap local discrimination is exhausted:
 
 ```bash
-python3 ~/Projects/skills/rsi/scripts/challenger.py --repo . [--model claude-opus-5-6] [--effort high]
+python3 ~/Projects/skills/rsi/scripts/challenger.py --repo . [--goal-file README.md] [--effort high]
 ```
 
-- **Manufactured asymmetry (data-sighted, narrative-blind):** The script collects only raw machine facts — first 25 lines of `.claude/mission-state.md` (or `README.md`), `git log --oneline -n 15`, `git diff --stat <base>..HEAD`, and the tail 12 rows of the experiment ledger (`bots/EXPERIMENTS.jsonl`, `EXPERIMENTS.jsonl`, or `evolver/ledger.jsonl`) with agent prose, self-verdicts, and `PASS` badges stripped.
-- **Output:** Writes a SHA-bound `challenger-receipt/1` JSON (`git_sha`, `ledger_sha256`, `verdict: "CHALLENGE"|"NOOP"`, `load_bearing_assumption`, `distinct_alternative`, `cheapest_probe`, `kill_rule`, `raw_markdown_path`) to `<git-common-dir>/rsi-challenger-receipts/` so it is script-authored and shared across worktrees. Fails open cleanly if `llmx` is offline or hits a quota limit (`exit 6`).
+- **Manufactured asymmetry (data-sighted, narrative-blind):** Prefers `--goal-file` or `README.md` (first 20 lines, badges stripped; `.claude/mission-state.md` only as fallback), strips commit subjects (keeping `<sha8> <timestamp>` cadence + `git diff --stat <base>..HEAD`), and allowlists machine ledger fields (preserving numeric `summary` dicts and `reopen_if`/`revive_if` while stripping agent prose and non-evidentiary `one_line` signage). Auto-selects a reviewer model from a different lab than the calling harness and records `caller_lab`, `reviewer_lab`, and `cross_lab`.
+- **Output:** Writes a receipt bound to `git_sha`, `git_dirty`, `ledger_sha256`, and `packet_sha256` (`challenger-receipt/1`: `NOOP`, `CHALLENGE` with `load_bearing_assumption`/`distinct_alternative`/`cheapest_probe`/`kill_rule`, or `UNAVAILABLE` if offline/quota-limited — never conflating unavailable with `NOOP`) to `<git-common-dir>/rsi-challenger-receipts/` (shared across worktrees).
+- **Offline evidence-debt audit (no new hook):** Score frozen prospective `E1` episodes (`>=2` same-family kills + continued prod building) offline via `python3 ~/Projects/skills/rsi/scripts/replay_evidence_debt.py --repo . --prospective`.
 - **Structural lever shift:** When local gradient tweaks are basin-bounded, pull fresh outside ideas before committing to a pivot via `frontier brief --auto . --lenses <lenses>`, `frontier shepard . --project <project>`, and `frontier hot --days 7`.
 
-## 4. Grounded Examples (verified Arena cases)
+## 4. Grounded Examples (verified Arena & harness cases)
 
 | What fooled us first | Cheap check that broke the illusion | Harness check landed |
 |---|---|---|
@@ -47,3 +48,6 @@ python3 ~/Projects/skills/rsi/scripts/challenger.py --repo . [--model claude-opu
 | Low pillar use looked like a legality/dead-zone bug | `PEEK_PILLAR` was legal **`100%` (`752/752`)**; forced priors hurt **`-9.4` to `-37.5 pp`** | Check legality + `$0` paired intervention before exploration hacks |
 | Sharded PPO looked flat from "bad hyperparams" | Step-count audit showed critic starved **`8–9×` (`576` vs `4,632`)**; 2-seed power for `+4 pp` was only **`56.9%`** | `[CADENCE-FORECAST]` / `[CADENCE-ALARM]` + step receipts; hunt `+10–15 pp` levers |
 | Proxy interrupt metric & silent boundary bugs | `_kl_v2` gave `0 * inf = NaN` on inactive heads; shard merge overwrote dupes; `foe CS CD` proxy differed from native `INTERRUPT_EVENT == 17` | Inactive-head `NaN` grad test, fail-loud `referee_merge`, 4 native end-to-end tactic fixtures |
+| `0.95` GRU probe `R²` & Minimax Exploiter shaping looked sound | Stage-0 formal check (`19m`, `$0`) proved `diagnose.py` probed `LN(h_t+scene_t)` (`scene_r2 > r2`) and exploiter shaping flipped advantage sign at `0 < δ < α/(1+α)` | Stage-0 math check before training; split `gru_only` vs `scene_only` probe |
+| `150 ms` cliff looked like pure RL/GRU delay learning | `$0` 4,752-fight causal intervention proved live `OWN_SLOT` + synced foe offset (`Arm C`) recovered **`66.7%`** zero-shot vs naive `Arm B` (`+1.05 yd` error) | Paired Stage-1 causal probe before delay RL sweeps |
+| `8 commits / 3,000 LOC` drift gate looked sharp from quantile ratios | Zero-lookahead replay (`replay_evidence_debt.py`) showed **`1.54/day`** (`89%` unmatched) vs `E1` same-family kills at **`0.167/day` (`0%` infra FP)** | Always replay behavioral gates offline before live wiring |
