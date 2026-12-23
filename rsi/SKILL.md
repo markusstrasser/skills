@@ -1,6 +1,6 @@
 ---
 name: rsi
-description: "Use when: /rsi (active anti-local-optimum & self-building harness: break flatlines/plateaus, build boundary truth-plane checks, run $0 paired interventions, convert catches into class-level checks) OR /rsi close ('ok session end', session closeout, no-iatrogenic-harm infra/tool/goal review, doc+checkpoint sync across Claude Code, Codex, and agy). NOT a review across sessions (/observe health)."
+description: "Use when: /rsi (active anti-local-optimum & self-building harness: 4-stage Pareto escalation, boundary truth-plane checks, $0 paired probes, blind challenger, class-level fixes) OR /rsi close ('ok session end', single-session retro, noop-biased infra/tool/goal closeout, doc+checkpoint sync across Claude Code, Codex, and agy). NOT cross-session fleet mining (/observe health)."
 user-invocable: true
 argument-hint: "[diagnose|harden|close]"
 allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
@@ -9,70 +9,56 @@ allowed-tools: [Read, Glob, Grep, Bash, Write, Edit]
 # RSI — Active Local-Optimum Breaker & Session Close
 
 Two modes:
-- **Mode 1 — Active RSI (`/rsi`, `/rsi diagnose`, `/rsi harden`)**: mid-project whenever a metric plateaus, two probes miss on one theory, a diagnostic looks suspiciously clean/broken, or a bug slips through that a boundary check should have caught.
-- **Mode 2 — Session Close (`/rsi close`)**: cross-harness (Claude Code, Codex, `agy`) noop-biased session-end rubric + doc/checkpoint sync. Do not run mid-goal unless explicitly invoked.
+- **Mode 1 — Active RSI (`/rsi`, `/rsi diagnose`, `/rsi harden`)**: mid-project whenever a metric plateaus, two probes miss in one mechanism family, a diagnostic looks suspiciously clean/broken, or a bug slips through that a boundary check should have caught.
+- **Mode 2 — Session Close (`/rsi close`)**: cross-harness (Claude Code, Codex, `agy`) single-session retro, noop-biased closeout, and doc/checkpoint sync. Do not run mid-goal unless explicitly invoked.
 
 ---
 
-## Mode 1: Active RSI — Escape Local Optima & Build Your Own Harness
+## Mode 1: Active RSI — Pareto Escalation & Self-Owning Harness
 
-**Core failure mode:** testing *inside* the first plausible explanation instead of testing the explanation itself — and shipping proxy diagnostics without positive, negative, and trivial controls. Full checklists and Arena case studies: `references/active-rsi.md`.
+**Core failure mode:** testing *inside* the first plausible explanation and shipping speculative code or unverified proxy diagnostics instead of discriminating assumptions cheaply. Details & cases: `references/active-rsi.md`.
 
 ### 1. Boundary Truth-Plane Checks (inside producing commands, not prose)
 
 1. **Target-runtime load & step smoke:** Load saved incumbent *and* candidate in the target runtime and take a real step before launching.
 2. **Fail-loud aggregation conservation:** Reject missing/duplicate keys, mismatched seeds/roots, and broken conservation (`W + L + D == games`); never emit paired SEs across unpaired roots.
-3. **Diagnostic self-controls:** Every new metric/eval requires a **positive control** (native engine signal end-to-end), **negative control** (inactive head/masked support gives exact `0` contrib and finite `0` grad, never `0 * inf = NaN`), and **trivial comparator** (dumb baseline).
-4. **Cadence & budget forecast on tick 1:** Log real optimizer steps (`actor_steps`, `critic_steps`, `rollouts_done`) and project full-run counts on step 1.
-5. **Capacity, routing & utilization gate (day 1):** Log encoder/memory/critic param shares, hardware roofline utilization, per-group grad/attention norms, and live stream stomp share before tuning knobs.
-6. **Cross-Vertical Confounder Sweep (7 verticals):** Before attributing a result to an algo/arch/HP or entering a graveyard kill, audit **Data × Compute × Eval × Affordance × Representation × Infra × Epistemics/Graveyard** via `ml-ladder/scripts/preflight_check.py --check-data-confounders <audit.json> --require-complete` (and `arena`'s `bots/arena_bots/diag/confounder_check.py` for Arena ML runs), tagging `regime_validity`: `MECHANISTIC | REGIME_BOUND | VOID_CONFOUNDED`.
-7. **Hermetic standalone check:** Run standalone artifacts with `HOME=$(mktemp -d)` and caches disabled so warm `~/.cache` paths cannot mask missing deps.
+3. **Diagnostic self-controls:** Every new metric/eval requires a **positive control** (native engine signal end-to-end), **negative control** (inactive/masked support gives exact `0` contrib and finite `0` grad, never `0 * inf = NaN`), and **trivial comparator** (dumb baseline).
+4. **Hermetic standalone check:** Run standalone artifacts with `HOME=$(mktemp -d)` and caches disabled so warm `~/.cache` paths cannot mask missing deps.
+5. **ML preflight, cadence, capacity & 7-vertical confounders:** Use `/ml-ladder` (`ml-ladder/SKILL.md` + `scripts/preflight_check.py`) as the single source of truth; do not duplicate ML checklists here.
 
-### 2. Five-Stage Anti-Local-Optimum Escalation Ladder
+### 2. Four-Stage Pareto Escalation Order
 
-After two misses or a flat score, stop retrying the same explanation and climb one rung at a time (details: `references/active-rsi.md`):
+Before escalating code, PRs, or compute under uncertainty, climb in order (details: `references/active-rsi.md`):
 
-1. **Stage 0 — Matched trace diff:** Compare 5–10 wins vs 5–10 losses on the *same* seeds/opponents by stage (`no_contact` / `stalled` / `active`), reading raw events, not pooled means.
-2. **Stage 1 — `$0` paired intervention:** Sham → 1-step → $k$-step → sustained takeover on paired seeds before spending compute.
-3. **Stage 2 — Receipts, tradeoffs & power check:** Check per-slice dissociation, multi-seed noise floor, and real step counts.
-4. **Stage 3 — Unprimed cross-lab challenger:** Send one reviewer raw receipts + matched traces + code paths (no leading hypothesis); ask for *the cheapest test that could change the next action*.
-5. **Stage 4 — Structural lever shift:** Move up a structural lever and pull fresh outside ideas via `frontier brief --auto . --lenses <lenses>`, `frontier shepard . --project <project>`, and `frontier hot --days 7`.
+1. **Stage 0 — Discriminating Formal / Code Check** *(when math, semantics, or invariance is load-bearing)*: Verify equations, units, bounds, masks, or invariances on exact code slices — local check first; run a cross-lab formal proof only when local checks cannot decide.
+2. **Stage 1 — Raw-Trace & `$0` Frozen-Data Probe:** Inspect raw traces (`grep`/`cat`, never summaries) and run `$0` paired sham → 1-step → sustained interventions on existing artifacts before writing training code or spending compute.
+3. **Stage 2 — Cheap / Parallel Prototype** *(for uncertain mechanisms)*: Test surviving mechanisms cheaply before paying full PR/review/landing tax. **Preserve failed discriminators and reopening criteria** in the owning memo/ledger even when prototype code is discarded (prevents survivorship bias).
+4. **Stage 3 — Land Proven Winners & Disclose L2+ Changes:** Land validated changes and explicitly surface non-obvious reward, eval, metric, data-filter, or architecture changes in the owning artifact/PR.
 
-### 3. Self-Owning Harness Loop (class-level fixes)
+### 3. Named-Alternative Reopening & Blind Challenger
 
-Every time a bug is caught (by you, a review, or the operator), **never stop at the point fix** — explicitly record: (1) its **defect category** (unless truly one-off), (2) **what boundary check would have caught the entire class automatically**, and (3) either land that class-level check or explicitly log the category so we stay aware of the blind spot:
+When stuck (2+ consecutive failures in the same mechanism family, plateau, or pre-escalation under uncertainty), run the narrative-blind cross-lab challenger script — it strips agent prose/verdicts and sends only raw goal, git diffstat, and ledger tail:
 
-- **First occurrence:** Add a positive-control regression test or report-only receipt/alarm proving it fires on broken runs and stays quiet on healthy ones.
-- **Second occurrence of the same class:** Prefer an assertion inside the producing command. For shared agent rules, prompts, skills or hooks, route the evidence to [paired replay](../observe/references/replay.md) in `/observe health` before promotion. Keep session close local.
-- **Anti-bloat rule:** Never add generic prose, Stop-hooks, or gates without a positive control. Delete noisy checks.
+`python3 ~/Projects/skills/rsi/scripts/challenger.py --repo .`
+
+The script writes a SHA-bound `challenger-receipt/1` (`NOOP` or `CHALLENGE`: `load_bearing_assumption`, `distinct_alternative`, `cheapest_probe`, `kill_rule`) to `<git-common-dir>/rsi-challenger-receipts/` and fails open if offline or rate-limited. When local tweaks are basin-bounded, pull outside ideas via `frontier brief --auto . --lenses <lenses>`, `frontier shepard . --project <project>`, and `frontier hot --days 7`.
+
+### 4. Self-Owning Harness Loop (class-level fixes)
+
+When a bug is caught, record its **defect category** and the **boundary check** that catches the whole class:
+- **First occurrence:** Land a positive-control regression test or report-only alarm proving it fires on broken runs and stays quiet on healthy ones.
+- **Second occurrence:** Prefer an assertion inside the producing command. Route shared rule, prompt, skill, or hook changes to [paired replay](../observe/references/replay.md) in `/observe health` before promotion. Delete noisy checks.
 
 ---
 
-## Mode 2: `/rsi close` — Noop-Biased Closeout, Doc Sync
+## Mode 2: `/rsi close` — Single-Session Retro, Noop-Biased Closeout & Doc Sync
 
-Works identically across **Claude Code**, **Codex**, and **Antigravity (`agy`)**. Trigger on `/rsi close`, "ok session end", or pre-compaction wrap-up.
+Works identically across **Claude Code**, **Codex**, and **Antigravity (`agy`)**. Trigger on `/rsi close`, "ok session end", single-session retro, or pre-compaction wrap-up.
 
-### 1. Noop-Biased Infrastructure & Goal Review <- Criteria
+1. **Single-session retro (raw turns, local only):** Skim *this* session's raw turns for tool failures, operator steers, and time sinks (marking agent-chosen vs harness-imposed). Report 0–2 concrete items; **0 / `noop` is expected and healthy**.
+2. **Noop-biased infra & goal check (No Iatrogenic Harm):** Ask whether anything is *strictly better* to fix, simplify, or delete across tools, hooks, skills, or goals (and when adding machinery, what can be deleted or collapsed). If near Pareto, say `noop`. Fix obvious reversible local bugs with a verifier; emit at most **one** `[obs]` or shared proposal backed by a verified incident.
+3. **Docs & checkpoint sync:** Update only owning docs whose truth changed (`CLAUDE.md`, `<repo>/.claude/mission-state.md`, memory pointers) by deleting stale lines rather than appending contradictions. Check `git status`; update your session-stamped checkpoint if continuing, or delete **only** your own session checkpoint once finished.
 
-Ask honestly across this session's concrete evidence (not speculation):
-- Is there anything **strictly better** we can improve, **eradicate**, or rethink across **smart tooling, hooks, skills, MCPs, or project goals**?
-- Were there any **wasted efforts**, **stupid/noisy rules**, or **bad infrastructure issues** that slowed us down or caused friction?
-
-**No Iatrogenic Harm Rule (MANDATORY):**
-- **"Nothing strictly better / noop" is a fine, expected, and common answer.** If we are near Pareto, say `noop` plainly and close out cleanly.
-- Prefer **deleting or simplifying** bad/noisy rules, hooks, or wrappers over adding new machinery.
-- Act on an obvious, reversible, strictly-better local fix with a clear verifier; for shared/cross-project/hook changes, emit at most **one** concrete proposal (or `[obs]` entry) backed by a verified incident — never invent busywork.
-
-### 2. Docs & Checkpoint Sync (before compaction / closeout) <- Procedural
-
-1. **Sync durable truth:** Update only the owning docs whose behavior changed this session (`CLAUDE.md`, `<repo>/.claude/mission-state.md` Graveyard/Next Priorities, `improvement-log.md`, or topic memory file + one `MEMORY.md` pointer line). Delete stale statements rather than appending contradictions.
-2. **Hygiene & checkpoint:** Check `git status` for stranded uncommitted edits; update your session-stamped checkpoint if work continues, or delete ONLY your own session checkpoint if all tasks finished.
-
-### Vetoes
-
-- **Never hook Stop for this workflow**
-- No LLM on SessionEnd
-- Do not trust goal-achieved without independent verification
-- Max one `[obs]` OR one steward proposal per close; `noop` beats speculative churn
+**Vetoes:** Never hook `Stop`; no LLM on `SessionEnd`; never trust goal-achieved without independent verification; `noop` beats speculative churn.
 
 $ARGUMENTS
