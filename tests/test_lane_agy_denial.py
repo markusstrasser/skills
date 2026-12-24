@@ -11,10 +11,13 @@ import os
 import pathlib
 import sys
 
+import pytest
+
 LANE_AGY = pathlib.Path(__file__).resolve().parents[1] / "bin" / "lane-agy"
 CONV = "509b085c-1d23-4c9c-bff4-66e64f9594c6"
 FAKE = f"""#!{sys.executable}
-import json, os, pathlib
+import json, os, pathlib, sys
+pathlib.Path(os.environ["FAKE_COUNT"] + "-prompts").open("a").write(json.dumps(sys.argv[sys.argv.index("-p") + 1]) + "\\n")
 count = pathlib.Path(os.environ["FAKE_COUNT"])
 n = int(count.read_text()) if count.exists() else 0
 count.write_text(str(n + 1))
@@ -30,7 +33,7 @@ print(json.dumps({{"event": "init", "conversation_id": "{CONV}",
                   "init": {{"model": "gemini-4-neon-xhigh", "permission_mode": "proceed-in-sandbox"}}}}))
 print(json.dumps({{"event": "result", "result": {{"conversation_id": "{CONV}", "status": "SUCCESS",
                   "response": os.environ.get("FAKE_DENY_TEXT", "") if deny else "report written",
-                  "denied_actions": [{{"action": "command"}}] if deny else []}}}}))
+                  "denied_actions": json.loads(os.environ.get("FAKE_DENIED", '[{{"action": "command"}}]')) if deny else []}}}}))
 """
 
 
@@ -91,3 +94,16 @@ def test_main_continues_after_backend_not_found(monkeypatch, tmp_path):
     monkeypatch.setenv("FAKE_LOST", "2")
     assert module.main("false", "task") == 0
     assert count.read_text() == "3"
+
+
+@pytest.mark.parametrize(("actions", "sandbox"), [(["write_file"], False), (["command"], True),
+                                                  (["write_file", "command"], True)])
+def test_the_denial_prompt_names_the_denied_action(monkeypatch, tmp_path, actions, sandbox):
+    # Most live denials were write_file, and the worker was told its last command had been denied.
+    module, _ = load(monkeypatch, tmp_path, denials=1)
+    monkeypatch.setenv("FAKE_DENIED", json.dumps([{"action": action, "display_name": "x"} for action in actions]))
+    assert module.main("false", "task") == 0
+    prompt = json.loads((tmp_path / "count-prompts").read_text().splitlines()[1])
+    assert f"denied this action: {', '.join(actions)}." in prompt
+    assert ("sandbox" in prompt) == sandbox
+    assert prompt.endswith("task")

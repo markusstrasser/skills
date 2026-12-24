@@ -73,9 +73,9 @@ WAITING_PROMPT = ("Your last reply came before a background command you started 
                   "headless run. Commands started in an ended turn may have stopped with it: check each one now, rerun "
                   "any that did not finish in the foreground, and wait for its output before you reply. Then continue "
                   "the task.\n\n")
-DENIAL_PROMPT = ("Your last command was denied: terminal commands run in a sandbox without network, and headless mode "
-                 "cannot approve anything outside it. Do not retry or work around that command; continue the task "
-                 "with local tools and files.\n\n")
+DENIAL_PROMPT = ("Your last turn ended because headless mode denied this action: {actions}. {limits}Do not retry it or work "
+                 "around it; continue the task with what you are allowed to use.\n\n")
+COMMAND_LIMITS = "Terminal commands run in a sandbox without network, and nothing outside it can be approved. "
 # agy matches command rules by prefix, so these stop the direct forms only; sh -c 'security ...'
 # still reaches the keychain (live check 2026-11-27). Only a separate macOS account closes that.
 KEYCHAIN_COMMANDS = ("security", "/usr/bin/security")
@@ -369,7 +369,14 @@ def open_tasks(conversation):
     return pending
 
 
-def run_turn(command, variant, prompt, conversation, session_file):
+def denied_names(result):
+    """The denied actions of a turn, such as "write_file", each named once."""
+    return list(dict.fromkeys(str(entry.get("action") or "unknown") if isinstance(entry, dict) else str(entry)
+                              for entry in result.get("denied_actions") or []))
+
+
+def run_turn(command, variant, prompt, conversation, session_file, denied=None):
+    """One agy turn: (exit code, conversation). A DENIED turn puts the denied action names in the list `denied`."""
     args = command + ["--disable-slash-commands", "--output-format", "stream-json", "-p", prompt]
     if conversation:
         args += ["--conversation", conversation]
@@ -417,6 +424,8 @@ def run_turn(command, variant, prompt, conversation, session_file):
         # with its gates unrun (2026-12-02). Any denial means the turn was cut; main() continues it.
         response = str(result.get("response", "")).strip()
         if result.get("denied_actions"):
+            if denied is not None:
+                denied[:] = denied_names(result)
             return DENIED, conversation
         try:
             pending = open_tasks(conversation)
@@ -477,8 +486,9 @@ def main(resume, prompt):
     prompt = HEADLESS_NOTE + prompt
     attempt_prompt = "Continue the lane from where you stopped.\n\n" + prompt if conversation else prompt
     denials = backend_losses = waits = 0
+    denied = []
     while True:
-        rc, conversation = run_turn(command, variant, attempt_prompt, conversation, session_file)
+        rc, conversation = run_turn(command, variant, attempt_prompt, conversation, session_file, denied)
         if rc == BACKEND_LOST:
             if backend_losses < DENIAL_CONTINUES:
                 backend_losses += 1
@@ -498,8 +508,10 @@ def main(resume, prompt):
         if rc == DENIED:
             if conversation and denials < DENIAL_CONTINUES:
                 denials += 1
-                print(f"lane-agy: headless mode denied a command and ended the turn; continuing ({denials}/{DENIAL_CONTINUES}).")
-                attempt_prompt = DENIAL_PROMPT + prompt
+                actions = ", ".join(denied)
+                print(f"lane-agy: headless mode denied {actions} and ended the turn; continuing ({denials}/{DENIAL_CONTINUES}).")
+                limits = COMMAND_LIMITS if "command" in denied else ""
+                attempt_prompt = DENIAL_PROMPT.format(actions=actions, limits=limits) + prompt
                 continue
             print(f"lane-agy: headless denials ended the turn {denials + 1} times (exit {DENIED}). Run lane resume.")
             return DENIED
