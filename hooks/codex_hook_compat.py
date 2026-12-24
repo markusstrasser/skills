@@ -59,6 +59,8 @@ PLAIN_TEXT_OK_EVENTS = {
 }
 
 BLOCK_RE = re.compile(r"\b(BLOCK(?:ED)?|DENY|DENIED|FORBID|FORBIDDEN|ABORT|STOP)\b", re.IGNORECASE)
+# Python exits 2 for a missing script and quotes its path, so a path containing "stop" looked like a block message.
+MISSING_SCRIPT_RE = re.compile(r"can't open file .*\[Errno 2\]")
 DEFAULT_EVENTS = tuple(sorted(JSON_STDOUT_EVENTS))
 CODEX_OUTPUT_KEYS = {
     "continue",
@@ -335,7 +337,11 @@ def classify_result(repo: str, hook: HookRef, returncode: int, stdout: str, stde
         if problem:
             status = "fail"
 
-    if returncode == 0:
+    missing = MISSING_SCRIPT_RE.search(stderr)
+    if missing:
+        status = "fail"
+        problem = f"hook script is missing: {missing.group(0)}"
+    elif returncode == 0:
         pass
     elif returncode == 2 and BLOCK_RE.search(stdout + "\n" + stderr):
         if status == "pass":

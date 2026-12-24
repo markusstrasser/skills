@@ -51,6 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from codex_hook_compat import (
     BLOCK_RE,
     MIRRORED_REPOS,
+    MISSING_SCRIPT_RE,
     HookRef,
     load_hooks,
     matcher_tools,
@@ -68,7 +69,7 @@ SESSION_ID = "hooks-smoke"
 # because fail-open traps and 2>/dev/null hide these in production.
 DEATH_RE = re.compile(
     r"Traceback \(most recent call last\)|SyntaxError|ModuleNotFoundError"
-    r"|ImportError|command not found|/bin/sh: .*: not found",
+    r"|ImportError|command not found|/bin/sh: .*: not found|" + MISSING_SCRIPT_RE.pattern,
 )
 
 # (required, allowed) tool-input keys. CC 2.1.300 validates updatedInput: unknown

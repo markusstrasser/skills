@@ -126,6 +126,21 @@ def test_missing_script_detected(tmp_path):
     assert results[0]["status"] == "fail"
 
 
+def test_missing_script_with_stop_in_its_path_is_not_a_block(tmp_path):
+    import codex_hook_compat as compat
+
+    missing = f"python3 {tmp_path}/stop-gone.py"
+    blocking = tmp_path / "stop-block.py"
+    blocking.write_text("import sys\nprint('BLOCK: no', file=sys.stderr)\nsys.exit(2)\n")
+    shim = f"CODEX_HOOK_EVENT=Stop python3 {SCRIPTS / 'codex_hook_shim.py'} "
+    for command, expected in ((missing, "fail"), (f"{shim}'{missing}'", "fail"),
+                              (f"python3 {blocking}", "intentional_block")):
+        ref = compat.HookRef("test", "Stop", "<all>", 0, command)
+        assert compat.run_hook("test", tmp_path, ref, timeout=10).status == expected, command
+        results, rc = run_smoke(write_settings(tmp_path, command))
+        assert (results[0]["status"], rc) == (expected, int(expected == "fail")), command
+
+
 def test_malformed_json_stdout_detected(tmp_path):
     hook = tmp_path / "badjson.sh"
     hook.write_text("#!/usr/bin/env bash\necho '{\"decision\": '\nexit 0\n")
