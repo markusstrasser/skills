@@ -2710,18 +2710,22 @@ def extract_claims(
                     raw = re.sub(r"^```(?:json)?\s*\n?", "", raw)
                     raw = re.sub(r"\n?```\s*$", "", raw)
                 data = json.loads(raw)
-                findings = data.get("findings", [])
-                if isinstance(findings, list):
-                    for finding in findings:
-                        if isinstance(finding, dict):
-                            normalize_finding_keys(finding)
-                    drift = _finding_key_drift(findings)
-                    if drift:
-                        key_drift[axis] = drift
-                        print(
-                            f"warning: extraction for {axis} is off the finding schema: {drift}",
-                            file=sys.stderr,
-                        )
+                # Subscription transports do not enforce FINDING_SCHEMA. Only an explicit
+                # empty list means "no findings"; any other shape is a failed extraction.
+                findings = data.get("findings") if isinstance(data, dict) else None
+                if not isinstance(findings, list) or not all(isinstance(f, dict) for f in findings):
+                    message = 'extraction is not {"findings": [objects]}'
+                    print(f"warning: extraction for {axis} failed: {message}", file=sys.stderr)
+                    return _fail(axis, "invalid_shape", message, extraction_path)
+                for finding in findings:
+                    normalize_finding_keys(finding)
+                drift = _finding_key_drift(findings)
+                if drift:
+                    key_drift[axis] = drift
+                    print(
+                        f"warning: extraction for {axis} is off the finding schema: {drift}",
+                        file=sys.stderr,
+                    )
                 return axis, findings
             except (json.JSONDecodeError, KeyError) as e:
                 print(

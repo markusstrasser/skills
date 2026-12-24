@@ -3234,3 +3234,19 @@ class ExtractionFailureFailLoudTest(unittest.TestCase):
         self.assertIn("Findings:    0", out)
         self.assertNotIn("[DEGRADED]", out)
         self.assertEqual(ext["status"], "ok")
+
+    def test_malformed_extraction_is_degraded_not_zero_findings(self) -> None:
+        for body in ("{}", '{"findings": null}', "[]", '{"findings": ["prose"]}'):
+
+            def mock_call_llmx(body: str = body, **kwargs):
+                output_path = Path(kwargs["output_path"])
+                output_path.write_text(body)
+                return {"exit_code": 0, "size": output_path.stat().st_size, "latency": 0, "error": None}
+
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as td:
+                rc, out, review_dir = self._run_main(Path(td), mock_call_llmx)
+                ext = json.loads((review_dir / "coverage.json").read_text())["extraction"]
+                self.assertEqual(rc, 4)
+                self.assertEqual(ext["status"], "degraded")
+                self.assertEqual(ext["failed_axes"]["claude"]["error_type"], "invalid_shape")
+                self.assertIn("[DEGRADED] extraction failed for claude (invalid_shape)", out)
