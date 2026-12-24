@@ -31,6 +31,14 @@ CASES = [
     ("bg commit after heredoc", "cat > b.md <<'EOF'\nhello\nEOF\ngit commit -m real", True, True),
     ("pipe mask fg", "git commit -m x 2>&1 | tail -2", False, True),
     ("dry run bg", "git commit --dry-run", True, False),
+    ("dry run named in the message, piped", 'git commit -m "Add --dry-run flag" -- a.txt | tail -1', False, True),
+    ("dry run named in the message, bg", "git commit -m 'Add --dry-run flag' -- a.txt", True, True),
+    ("dry run of another command", "make --dry-run; git commit -m x | tail", False, True),
+    ("dry run first, real commit after", "git commit --dry-run; git commit -m x | tail", False, True),
+    ("dry run on the line before", "git commit --dry-run\ngit commit -m x | tail", False, True),
+    ("dry run piped", "git commit -m 'x; y' --dry-run 2>&1 | tail", False, False),
+    ("dry run on a continued line", "git commit -m x \\\n  --dry-run | tail", False, False),
+    ("dry run after cd with -C", 'cd /r && git -C "a b" commit --dry-run | head', False, False),
     # The PIPE rule was anchored to a LEADING `git`, so every one of these ran
     # unblocked — and `cd <repo>; git commit ... | tail` is the DOMINANT form for
     # any agent using absolute paths, not the rare one the code comment assumed.

@@ -13,7 +13,7 @@ import json
 import re
 import sys
 
-from lib_bash_cmd_strip import strip_heredocs
+from lib_bash_cmd_strip import strip_heredocs, strip_quoted
 
 # `git [globals] commit` with commit as the SUBCOMMAND word, not a substring of any
 # later word. The old `git\b[^|;&]*\bcommit\b` matched `-commit` inside a path
@@ -31,6 +31,24 @@ GIT_COMMIT = (
 )
 
 
+_COMMIT_AT = re.compile(r"(?:^|[;&|]\s*|\$\(\s*)(" + GIT_COMMIT + ")", flags=re.M)
+_PIPE_TAIL = re.compile(
+    GIT_COMMIT + r"(?:[^|;&]|&(?!&))*\|\s*(tail|head|grep|sed|awk|cat|tee|less|more|wc)\b"
+)
+# Where one commit's arguments stop: a separator, but not the & of 2>&1 or a continued line.
+_ARGS_END = re.compile(r"[;|]|(?<!\\)\n|(?<![<>])&(?!>)")
+
+
+def _is_dry_run(rest: str) -> bool:
+    """True when --dry-run is an argument of the commit that `rest` follows, not quoted text."""
+    return "--dry-run" in _ARGS_END.split(strip_quoted(rest), maxsplit=1)[0].split()
+
+
+def _starts_command(before: str) -> bool:
+    head = before.rstrip()
+    return not head or head.endswith((";", "&&", "||")) or "\n" in before[len(head) :]
+
+
 def classify(envelope: dict) -> str | None:
     ti = envelope.get("tool_input", {})
     cmd = ti.get("command", "")
@@ -40,11 +58,9 @@ def classify(envelope: dict) -> str | None:
     # -> downstream codex ran with an empty prompt).
     cmd = strip_heredocs(cmd)
     # A real git commit INVOCATION: git at a command position (start, after ; && || | & or $( ),
-    # not a mention of the words inside prose/echo arguments. Not --dry-run.
-    if (
-        not re.search(r"(?:^|[;&|]\s*|\$\(\s*)" + GIT_COMMIT, cmd, flags=re.M)
-        or "--dry-run" in cmd
-    ):
+    # not a mention of the words inside prose/echo arguments. A --dry-run commits nothing.
+    commits = [m.start(1) for m in _COMMIT_AT.finditer(cmd) if not _is_dry_run(cmd[m.end() :])]
+    if not commits:
         return None
     if ti.get("run_in_background"):
         return "BG"
@@ -62,11 +78,7 @@ def classify(envelope: dict) -> str | None:
     # above. The segment between commit and the pipe allows a single & (so `2>&1 |`
     # is caught) but breaks on ; or && (a later `... | tail` on a *chained*
     # command is not this commit's pipe).
-    if re.search(
-        r"(?:^|[;\n]|&&|\|\|)\s*" + GIT_COMMIT + r"(?:[^|;&]|&(?!&))*"
-        r"\|\s*(tail|head|grep|sed|awk|cat|tee|less|more|wc)\b",
-        cmd,
-    ):
+    if any(_starts_command(cmd[:at]) and _PIPE_TAIL.match(cmd, at) for at in commits):
         return "PIPE"
     return None
 
