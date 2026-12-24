@@ -84,3 +84,31 @@ def test_a_worker_in_such_a_worktree_hands_the_main_venv_to_agy(monkeypatch, tmp
     assert module.main("false", "task") == 0
     seen = json.loads((tmp_path / "env.json").read_text())
     assert seen == {"UV_PROJECT_ENVIRONMENT": str(main / ".venv"), "UV_NO_SYNC": "1"}
+
+
+def test_a_worktree_with_other_dependencies_says_its_gates_run_on_main_packages(monkeypatch, tmp_path, capsys):
+    main, worktree = repo_with_worktree(tmp_path, VIRTUAL)
+    module = load()
+    monkeypatch.chdir(worktree)
+    for key, value in {"LANE_HOME": str(tmp_path), "LANE_NAME": "t", "LANE_AGY_EFFORT": "xhigh",
+                       "LANE_AGY_MODEL": "neon", "LANE_WORKER": "1"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(module, "worker_command", lambda model, effort: ("gemini-4-neon-xhigh", ["unused"]))
+    monkeypatch.setattr(module, "check_selection", lambda *args: None)
+    prompts = []
+    monkeypatch.setattr(module, "run_turn", lambda command, variant, prompt, *rest: (prompts.append(prompt), (0, CONV))[1])
+
+    def run():
+        for key in ("UV_PROJECT_ENVIRONMENT", "UV_NO_SYNC", "UV_CACHE_DIR", "UV_OFFLINE"):
+            monkeypatch.setenv(key, "")
+            monkeypatch.delenv(key)
+        assert module.main("false", "task") == 0
+        assert os.environ["UV_PROJECT_ENVIRONMENT"] == str(main / ".venv")
+        return capsys.readouterr().out, prompts.pop()
+
+    log, prompt = run()
+    assert "[DEGRADED]" not in log and "main's packages" not in prompt
+    (worktree / "uv.lock").write_text("version = 2\n")
+    log, prompt = run()
+    assert "[DEGRADED] dependency files differ from the main checkout (uv.lock)" in log
+    assert "dependency files (uv.lock) differ" in prompt and prompt.endswith("task")

@@ -60,6 +60,9 @@ WAITING_CONTINUES = 6
 WAITING_TAIL = re.compile(r"\b(?:waiting|wait) (?:for|on|until)\b", re.IGNORECASE)
 HEADLESS_NOTE = ("This run is headless: nothing wakes you after you reply. Wait for each command you start to finish "
                  "before you reply, and reply only when the task is done or blocked.\n\n")
+DRIFT_NOTE = ("This checkout's dependency files ({files}) differ from the main checkout, whose Python environment you are "
+              "using. Tests and checks therefore run on main's packages. Say so in your report, and do not treat a result that depends "
+              "on a changed package as proof.\n\n")
 WAITING_PROMPT = ("Your last reply ended while you were waiting on a background command, and nothing wakes you in this "
                   "headless run. Commands started in an ended turn may have stopped with it: check each one now, rerun "
                   "any that did not finish in the foreground, and wait for its output before you reply. Then continue "
@@ -132,6 +135,16 @@ def shared_project_env(checkout):
         if packaged:
             return {}
     return {"UV_PROJECT_ENVIRONMENT": str(venv), "UV_NO_SYNC": "1"}
+
+
+def dependency_drift(checkout, venv):
+    """Dependency files that differ between this checkout and the one whose venv it borrows. The Claude hook refuses
+    to share then, because that session can build its own venv. This worker is offline with an empty uv cache, so
+    refusing would leave it with no way to run its gates; main() keeps sharing and says so instead."""
+    def read(path):
+        return path.read_bytes() if path.exists() else None
+    main_checkout = Path(venv).parent
+    return [name for name in ("pyproject.toml", "uv.lock") if read(Path(checkout) / name) != read(main_checkout / name)]
 
 
 def consumer_env():
@@ -392,10 +405,16 @@ def main(resume, prompt):
     if os.environ.get("LANE_WORKER") == "1":  # bin/lane sets it for every real worker; the unit tests do not
         os.environ["UV_CACHE_DIR"] = str(sandbox_uv_cache(Path.cwd()))
         os.environ["UV_OFFLINE"] = "1"
-        for key, value in shared_project_env(Path.cwd()).items():
+        shared = shared_project_env(Path.cwd())
+        for key, value in shared.items():
             if key not in os.environ:
                 os.environ[key] = value
                 print(f"lane-agy: {key}={value} (the main checkout's venv; no sync)")
+        if shared and os.environ["UV_PROJECT_ENVIRONMENT"] == shared["UV_PROJECT_ENVIRONMENT"]:
+            drift = " and ".join(dependency_drift(Path.cwd(), shared["UV_PROJECT_ENVIRONMENT"]))
+            if drift:
+                print(f"lane-agy: [DEGRADED] dependency files differ from the main checkout ({drift}); gates run on main's packages")
+                prompt = DRIFT_NOTE.format(files=drift) + prompt
 
     deadline = None
     wait_limit = max(0, int(os.environ.get("LANE_AGY_CAPACITY_WAIT_S", "1200")))
