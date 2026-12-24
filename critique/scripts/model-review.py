@@ -2613,6 +2613,16 @@ def extract_claims(
         }
         return axis, None
 
+    def _fallback_fits(axis: str, route: str, timeout: int) -> bool:
+        if budget is None or budget.can_start(timeout):
+            return True
+        print(
+            f"warning: {axis} extraction not retried via {route} — "
+            f"{timeout}s needed, {budget.remaining():.0f}s left",
+            file=sys.stderr,
+        )
+        return False
+
     def _extract_one(task: tuple[str, Path, str]) -> tuple[str, list[dict] | None]:
         axis, output_path, profile = task
         profile_def = dispatch_core.PROFILES[profile]
@@ -2648,8 +2658,10 @@ def extract_claims(
         if (
             result["exit_code"] != 0
             and profile_def.provider == "openai"
+            and not subscription_transport
             and result.get("error")
             and any(m in result["error"].lower() for m in GPT_QUOTA_MARKERS)
+            and _fallback_fits(axis, "ChatGPT subscription", profile_timeout)
         ):
             result = rerun_extraction_via_subscription(
                 axis,
@@ -2659,10 +2671,11 @@ def extract_claims(
                 extraction_path,
                 timeout=profile_timeout,
             )
-        # Codex subscription plan limit: the lane above IS the subscription, so retry
+        # Codex subscription plan limit: the call above WAS the subscription, so retry
         # once on the Claude subscription (never anthropic-direct). Recorded as a
         # fallback, never a silent swap (2026-10-30: quota-failed extraction read as
         # "Findings: 0").
+        claude_timeout = 1800
         if (
             result["exit_code"] != 0
             and profile_def.provider == "openai"
@@ -2671,6 +2684,7 @@ def extract_claims(
                 result.get("error_type") == "quota"
                 or any(m in str(result.get("error") or "").lower() for m in GPT_QUOTA_MARKERS)
             )
+            and _fallback_fits(axis, "Claude subscription", claude_timeout)
         ):
             print(
                 f"warning: {axis} extraction hit the codex plan limit; retrying once via "
@@ -2686,7 +2700,7 @@ def extract_claims(
                 prompt=extraction_prompt,
                 output_path=extraction_path,
                 schema=None,
-                timeout=1800,
+                timeout=claude_timeout,
             )
             fallback = {
                 "fallback_from": profile,

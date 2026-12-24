@@ -3296,6 +3296,58 @@ class ExtractionFailureFailLoudTest(unittest.TestCase):
                 self.assertIn("[DEGRADED] extraction failed for claude (invalid_shape)", out)
 
 
+class ExtractionFallbackTest(unittest.TestCase):
+    """A quota failure on the subscription used to be retried on the same subscription, and then on
+    Claude for up to 30 minutes, whatever was left of --budget-seconds."""
+
+    def _routes(self, auth: str, seconds: int | None) -> tuple[list[tuple[str, int]], dict]:
+        """Every transport call as (route, timeout) when each one hits a quota, and the coverage record."""
+        core = model_review.dispatch_core
+        routes: list[tuple[str, int]] = []
+
+        def mock_call_llmx(**kwargs):
+            routes.append((kwargs["profile"].name, kwargs["timeout"]))
+            return {"exit_code": 1, "size": 0, "latency": 0, "error": "insufficient_quota", "error_type": "quota"}
+
+        def mock_run(cmd, **kwargs):
+            routes.append(("--subscription" if "--subscription" in cmd else "other", kwargs["timeout"]))
+            return MagicMock(returncode=1, stdout="", stderr="usage limit")
+
+        profile = model_review.replace(core.PROFILES["fast_extract"], auth=auth)
+        with tempfile.TemporaryDirectory() as td, patch.dict(core.PROFILES, {"fast_extract": profile}):
+            output = Path(td) / "formal-output.md"
+            output.write_text("prose")
+            result = {"formal": {"model": "gpt-6.3-astra", "exit_code": 0, "size": 5, "output": str(output)}}
+            with (
+                patch.object(model_review, "_call_llmx", side_effect=mock_call_llmx),
+                patch.object(subprocess, "run", side_effect=mock_run),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                model_review.extract_claims(Path(td), result, model_review.DispatchBudget.from_seconds(seconds))
+            return routes, json.loads((Path(td) / "coverage.json").read_text())["extraction"]
+
+    def test_fallbacks_change_route_and_fit_the_budget(self) -> None:
+        first = ("fast_extract", 300)
+        cases = (
+            ("subscription", None, [first, ("claude_review", 1800)]),
+            ("subscription", 3600, [first, ("claude_review", 1800)]),
+            ("subscription", 320, [first]),
+            ("api", 320, [first, ("--subscription", 300)]),
+        )
+        for auth, seconds, expected in cases:
+            with self.subTest(auth=auth, seconds=seconds):
+                routes, extraction = self._routes(auth, seconds)
+                self.assertEqual(routes, expected)
+                self.assertEqual("formal" in extraction["fallbacks"], len(expected) == 2 and auth == "subscription")
+                self.assertIn("formal", extraction["failed_axes"])
+
+    def test_an_api_retry_that_no_longer_fits_is_skipped(self) -> None:
+        with patch.object(model_review.DispatchBudget, "can_start", side_effect=[True, False]):
+            routes, extraction = self._routes("api", 320)
+        self.assertEqual(routes, [("fast_extract", 300)])
+        self.assertIn("insufficient_quota", extraction["failed_axes"]["formal"]["error"])
+
+
 class MergeAcrossReviewersTest(unittest.TestCase):
     """Until 2026-12-23 one reviewer's own findings were merged with each other, which dropped
     distinct problems, and any merge counted as cross-model agreement."""
