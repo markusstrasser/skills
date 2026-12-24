@@ -1220,13 +1220,39 @@ def gate_git_stale_lock(raw_payload: str) -> GateResult:
     return GateResult(0, "", "")
 
 
+def _shell_c_script(argv: list[str | None]) -> str | None:
+    """The script of a `bash -c '<script>'` call (also sh/zsh, `-lc`, `-o pipefail -c`)."""
+    if not argv or (argv[0] or "").rsplit("/", 1)[-1] not in ("bash", "sh", "zsh"):
+        return None
+    for i, word in enumerate(argv[1:-1], 1):
+        if word is None:
+            return None
+        if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", word):
+            return argv[i + 1]
+        if not word.startswith(("-", "+")) and not re.fullmatch(r"[-+][A-Za-z]*[oO]", argv[i - 1] or ""):
+            return None  # a script file: its arguments are not options of the shell
+    return None
+
+
+def _commands_with_shell_scripts(cmd: str, depth: int = 0) -> list:
+    """`_simple_commands`, with each literal `bash -c` script in place, as the subshell it is."""
+    out = []
+    for command in _simple_commands(cmd):
+        script = _shell_c_script(command[2])
+        if script is None or depth == 3:
+            out.append(command)
+        else:
+            out += [("push", {}, []), *_commands_with_shell_scripts(script, depth + 1), ("pop", {}, [])]
+    return out
+
+
 def _git_calls(raw_payload: str, cmd: str) -> list:
     """Every git call in the command with the directory it runs in (cd, -C, subshells).
 
     Raises ValueError on a command the shell scanner cannot read; callers fail open."""
     mod = _load_module(HOOKS_DIR / "pretool_git_history_guard.py", "pretool_git_history_guard")
     base = _envelope_dir(raw_payload) or os.getcwd()
-    return list(mod.iter_git_calls(_simple_commands(cmd), base, os.environ))
+    return list(mod.iter_git_calls(_commands_with_shell_scripts(cmd), base, os.environ))
 
 
 def _is_worktree_discard(call) -> bool:
@@ -1271,14 +1297,14 @@ def gate_multiagent_commit_guard(raw_payload: str) -> GateResult:
         cmd = _jqlike_cmd(json.loads(raw_payload))
     except Exception:
         cmd = ""
-    if _GIT_DISCARD_RE.search(cmd):
+    if "git" in cmd and _GIT_DISCARD_RE.search(cmd):
         try:
             result = _check_git_discards(raw_payload, cmd)
         except Exception:
             result = GateResult(0, "", "")
         if result.code != 0:
             return result
-    if not _GIT_COMMIT_ADD_RE.search(cmd):
+    if not _GIT_COMMIT_ADD_RE.search(cmd) or not _if_matches("Bash(git*)", cmd):
         return GateResult(0, "", "")
     return _run_multiagent_commit_guard(raw_payload)
 
@@ -1297,7 +1323,7 @@ def gate_destructive_git_ref(raw_payload: str) -> GateResult:
         cmd = _jqlike_cmd(json.loads(raw_payload))
     except Exception:
         cmd = ""
-    if not _GIT_DESTRUCTIVE_RE.search(cmd):
+    if "git" not in cmd or not _GIT_DESTRUCTIVE_RE.search(cmd):
         return GateResult(0, "", "")
     dirs, unresolved = [], False
     try:
@@ -1310,6 +1336,8 @@ def gate_destructive_git_ref(raw_payload: str) -> GateResult:
                 dirs.append(call.target_dir)
     except Exception:
         return _run_destructive_git_ref(raw_payload)  # unreadable: the script judges line 1
+    if not dirs and not unresolved and not _if_matches("Bash(git*)", cmd):
+        return GateResult(0, "", "")
     payload = json.loads(raw_payload)
     payload["snapshot"] = {"dirs": dirs, "unresolved": unresolved}
     return _run_destructive_git_ref(json.dumps(payload))
@@ -3252,7 +3280,7 @@ MANIFEST: list[dict] = [
     {"name": "commit-check", "if": "Bash(git*)", "run": gate_commit_check},
     {
         "name": "multiagent-commit-guard",
-        "if": "Bash(git*)",
+        "if": None,  # the predicate skips a git call inside `bash -c '...'`
         "run": gate_multiagent_commit_guard,
     },
     # 2026-09-23 addition, placed before destructive-git-ref so that gate's backup-ref
@@ -3261,7 +3289,7 @@ MANIFEST: list[dict] = [
     {"name": "modal-run-guard", "if": None, "run": gate_modal_run_guard},
     {
         "name": "destructive-git-ref",
-        "if": "Bash(git*)",
+        "if": None,  # the predicate skips a git call inside `bash -c '...'`
         "run": gate_destructive_git_ref,
     },
     {"name": "git-stash-guard", "if": None, "run": gate_git_stash_guard},

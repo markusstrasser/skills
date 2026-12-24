@@ -2607,6 +2607,7 @@ def test_discard_beside_a_peer_blocks_wherever_it_is_launched_from(peer_repos, d
     assert _exit_in(sb, f"cd {shared}\n{discard}", clone) == 2
     assert _exit_in(sb, discard.replace("git ", f"git -C {shared} ", 1), clone) == 2
     assert _exit_in(sb, f"cd .. && cd shared && {discard}", clone) == 2
+    assert _exit_in(sb, f"bash -c 'cd {shared} && {discard}'", clone) == 2
 
 
 @pytest.mark.parametrize("discard", ["git checkout -- a.txt", "git restore a.txt"])
@@ -2690,6 +2691,8 @@ def _context(sb, command):
     "cd '{t}' && git reset -q --hard",
     "cd '{t}' && git restore a.txt",
     "git -C '{t}' checkout -- a.txt",
+    "bash -c 'cd \"{t}\" && git reset --hard HEAD'",
+    "cd '{t}' && bash -euo pipefail -c 'git checkout -- a.txt'",
 ])
 def test_snapshot_saves_the_repository_being_discarded(two_dirty_repos, command):
     sb = two_dirty_repos
@@ -2784,6 +2787,8 @@ def test_commit_check_stays_silent_otherwise(lane_repo, command):
     "git add :/",
     "for d in a b; do git -C $d add --all; done",
     "cd sub && git add .",
+    "bash -c 'set -e; git add -A'",
+    "zsh -lc \"sh -c 'git add .'\"",
 ])
 def test_git_add_sweep_blocks_in_every_shell_form(sandbox, command):
     out = run_dispatcher(
@@ -2800,6 +2805,8 @@ def test_git_add_sweep_blocks_in_every_shell_form(sandbox, command):
     "git add -u",
     "git add -- $(git diff --name-only)",
     "(git add a.txt)",
+    "bash run.sh -c 'git add -A'",
+    "bash -c 'echo \"git add -A\"'",
 ])
 def test_git_add_guard_ignores_text_and_explicit_paths(sandbox, command):
     out = run_dispatcher(
