@@ -60,9 +60,9 @@ WAITING_CONTINUES = 6
 WAITING_TAIL = re.compile(r"\b(?:waiting|wait) (?:for|on|until)\b", re.IGNORECASE)
 HEADLESS_NOTE = ("This run is headless: nothing wakes you after you reply. Wait for each command you start to finish "
                  "before you reply, and reply only when the task is done or blocked.\n\n")
-DRIFT_NOTE = ("This checkout's dependency files ({files}) differ from the main checkout, whose Python environment you are "
-              "using. Tests and checks therefore run on main's packages. Say so in your report, and do not treat a result that depends "
-              "on a changed package as proof.\n\n")
+DRIFT_NOTE = ("This checkout's dependency files ({files}) differ from the main checkout, whose Python environment you "
+              "are using. Tests and checks therefore run on main's packages. Say so in your report, and do not treat a "
+              "result that depends on a changed package as proof.\n\n")
 WAITING_PROMPT = ("Your last reply ended while you were waiting on a background command, and nothing wakes you in this "
                   "headless run. Commands started in an ended turn may have stopped with it: check each one now, rerun "
                   "any that did not finish in the foreground, and wait for its output before you reply. Then continue "
@@ -163,6 +163,15 @@ def consumer_env():
                                       and not SECRET_NAME.search(name))}
     env["GIT_OPTIONAL_LOCKS"] = "0"
     env["ZDOTDIR"] = shell_dotdir()
+    # Agent shells export GIT_CONFIG_GLOBAL=~/.claude/agent-env.gitconfig, inside the denied ~/.claude, so nearly every
+    # plain git command in an agy lane failed with "Operation not permitted" (120 of 125 lanes, 2026-12). Hand the
+    # worker a copy of these two harmless files, the ones bin/lane-codex-fence lets its workers read.
+    git_config = Path(env.get("GIT_CONFIG_GLOBAL") or "/")
+    if git_config in [Path.home() / ".claude" / name for name in ("agent-env.gitconfig", "agent.gitconfig")]:
+        copy = Path(shell_dotdir()) / git_config.name
+        if git_config.is_file():
+            shutil.copyfile(git_config, copy)
+            env["GIT_CONFIG_GLOBAL"] = str(copy)
     return env
 
 
