@@ -3250,3 +3250,75 @@ class ExtractionFailureFailLoudTest(unittest.TestCase):
                 self.assertEqual(ext["status"], "degraded")
                 self.assertEqual(ext["failed_axes"]["claude"]["error_type"], "invalid_shape")
                 self.assertIn("[DEGRADED] extraction failed for claude (invalid_shape)", out)
+
+
+class MergeAcrossReviewersTest(unittest.TestCase):
+    """Until 2026-12-23 one reviewer's own findings were merged with each other, which dropped
+    distinct problems, and any merge counted as cross-model agreement."""
+
+    @staticmethod
+    def _finding(title: str, **extra) -> dict:
+        return {
+            "category": "bug", "severity": "high", "title": title, "description": "sync path",
+            "file": "sync.py", "line": 1, "fix": "f", "confidence": 0.5, **extra,
+        }
+
+    def _merge(self, *axes: tuple[str, str, list[dict]]) -> tuple[list[dict], str]:
+        with tempfile.TemporaryDirectory() as td:
+            review_dir = Path(td)
+            dispatch_result: dict = {"review_dir": td, "axes": [a for a, _, _ in axes], "queries": len(axes)}
+            for axis, model, _ in axes:
+                output = review_dir / f"{axis}-output.md"
+                output.write_text("prose")
+                dispatch_result[axis] = {
+                    "label": f"label {axis}", "model": model, "requested_model": model,
+                    "exit_code": 0, "size": 5, "output": str(output),
+                }
+
+            def mock_call_llmx(**kwargs):
+                output_path = Path(kwargs["output_path"])
+                axis = output_path.name.removesuffix("-extraction.json")
+                body = json.dumps({"findings": {a: f for a, _, f in axes}[axis]})
+                output_path.write_text(body)
+                return {"exit_code": 0, "size": len(body), "latency": 0, "error": None}
+
+            with patch.object(model_review, "_call_llmx", side_effect=mock_call_llmx):
+                disposition = model_review.extract_claims(review_dir, dispatch_result)
+            assert disposition is not None
+            found = json.loads((review_dir / "findings.json").read_text())["findings"]
+            return found, Path(disposition).read_text()
+
+    def test_one_reviewer_keeps_its_own_overlapping_findings(self) -> None:
+        pair = [
+            self._finding("Interrupted synchronization can miss withdrawals"),
+            self._finding("Lab-only synchronization can miss withdrawals"),
+        ]
+        found, text = self._merge(("arch", "gemini-4-neon", pair))
+        self.assertEqual({f["title"] for f in found}, {f["title"] for f in pair})
+        self.assertFalse(any(f.get("cross_model") for f in found))
+        # A second reviewer's matching pair joins both entries instead of collapsing into one.
+        found, _ = self._merge(("arch", "gemini-4-neon", pair), ("formal", "gpt-6.3-astra", pair))
+        self.assertEqual([f["also_found_by"] for f in found], [["label formal"]] * 2)
+
+    def test_only_a_different_model_counts_as_agreement(self) -> None:
+        same = [self._finding("Interrupted synchronization can miss withdrawals")]
+        cases = (
+            ("gpt-6.3-astra", "gpt-6.3-astra", False),
+            ("gpt-6.3-astra", "gpt-6.3-astra (subscription)", False),
+            ("gemini-4-neon", "gpt-6.3-astra", True),
+        )
+        for first, second, agrees in cases:
+            with self.subTest(first=first, second=second):
+                (finding,), text = self._merge(("arch", first, same), ("formal", second, same))
+                self.assertEqual(finding["also_found_by"], ["label formal"])
+                self.assertEqual(bool(finding.get("cross_model")), agrees)
+                self.assertEqual(finding["confidence"], 0.7 if agrees else 0.5)
+                self.assertEqual("[CROSS-MODEL: also label formal]" in text, agrees)
+                self.assertEqual("[SAME MODEL: also label formal]" in text, not agrees)
+
+    def test_an_extractor_cannot_claim_agreement(self) -> None:
+        claimed = [self._finding("One finding", cross_model=True, also_found_by=["someone"])]
+        (finding,), text = self._merge(("arch", "gemini-4-neon", claimed))
+        self.assertNotIn("cross_model", finding)
+        self.assertNotIn("also_found_by", finding)
+        self.assertIn("(0 cross-model agreements)", text)

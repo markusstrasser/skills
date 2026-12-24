@@ -1788,6 +1788,15 @@ def _finding_key_drift(findings: list) -> dict[str, list[str]]:
     return {name: sorted(keys) for name, keys in (("unknown", unknown), ("missing", missing)) if keys}
 
 
+# Set by the merge below, never by a reviewer or extractor.
+_MERGE_KEYS = ("cross_model", "also_found_by", "source_axis", "source_model", "source_label")
+
+
+def _model_identity(name: str) -> str:
+    """The served model without the transport note a fallback appends ("x (subscription)")."""
+    return re.sub(r" \((?:subscription|metered api)\)$", "", name)
+
+
 def _subscription_extraction_prompt(prompt: str) -> str:
     """Replace transport-enforced schema with an explicit CLI-safe JSON contract."""
     return (
@@ -2756,7 +2765,11 @@ def extract_claims(
         )
         return None
 
-    # Merge findings across axes — keyword overlap for cross-model dedup
+    # Merge findings across axes — keyword overlap for cross-model dedup.
+    # An entry takes at most one finding per axis: the threshold was calibrated on pairs
+    # from different reviewers, and one reviewer's own findings that overlap this much
+    # are nearly always different problems in the same subsystem. Merging those dropped
+    # about 100 findings across 142 saved reviews (replayed 2026-12-23).
     def _fingerprint(f: dict) -> set[str]:
         """Extract significant keywords for fuzzy matching."""
         text = f"{f.get('title', '')} {f.get('file', '')} {f.get('description', '')[:200]}"
@@ -2779,30 +2792,35 @@ def extract_claims(
         return words
 
     merged_findings: list[dict] = []
-    seen: list[tuple[set[str], dict]] = []  # (keywords, finding)
+    # (keywords, finding, axes merged into it, models that reported it)
+    seen: list[tuple[set[str], dict, set[str], set[str]]] = []
     for axis, findings in axis_findings.items():
         source_label = dispatch_result[axis].get("label", axis)
         source_model = dispatch_result[axis].get("model", "unknown")
-        for f in findings:
+        model = _model_identity(source_model)
+        for extracted in findings:
+            f = {key: value for key, value in extracted.items() if key not in _MERGE_KEYS}
             f["source_axis"] = axis
             f["source_model"] = source_model
             f["source_label"] = source_label
             fp = _fingerprint(f)
-            # Check for overlap with existing findings (keyword Jaccard).
-            matched = False
-            for existing_fp, existing in seen:
+            for existing_fp, existing, axes, models in seen:
                 if (
-                    len(fp & existing_fp) > 0
+                    axis not in axes
+                    and len(fp & existing_fp) > 0
                     and len(fp & existing_fp) / len(fp | existing_fp)
                     > CROSS_MODEL_JACCARD_THRESHOLD
                 ):
                     existing.setdefault("also_found_by", []).append(source_label)
-                    existing["cross_model"] = True
-                    existing["confidence"] = min(1.0, existing.get("confidence", 0.5) + 0.2)
-                    matched = True
+                    axes.add(axis)
+                    # A second prompt to the same model is not independent agreement.
+                    if model not in models:
+                        models.add(model)
+                        existing["cross_model"] = True
+                        existing["confidence"] = min(1.0, existing.get("confidence", 0.5) + 0.2)
                     break
-            if not matched:
-                seen.append((fp, f))
+            else:
+                seen.append((fp, f, {axis}, {model}))
                 merged_findings.append(f)
 
     # Sort: cross-model agreements first, then by severity, then confidence
@@ -2828,7 +2846,8 @@ def extract_claims(
     for f in merged_findings:
         source = f.get("source_label", "unknown")
         also = f.get("also_found_by", [])
-        agreement = f" **[CROSS-MODEL: also {', '.join(also)}]**" if also else ""
+        kind = "CROSS-MODEL" if f.get("cross_model") else "SAME MODEL"
+        agreement = f" **[{kind}: also {', '.join(also)}]**" if also else ""
         conf = f.get("confidence", 0)
         extractions.append(
             f"{f['id']}. **[{f.get('severity', '?').upper()}]** {f.get('title', '?')}{agreement}\n"
