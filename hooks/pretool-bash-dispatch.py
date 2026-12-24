@@ -1108,7 +1108,7 @@ def make_subprocess_gate(path: str, *, cwd_from_envelope: bool = False, timeout:
 # the gates that run git (destructive-git-ref writes a backup ref) find the lock gone.
 _GIT_WORD_RE = re.compile(r"\bgit\b")
 _GIT_COMMIT_ADD_RE = re.compile(r"\b(?:commit|add)\b")
-_GIT_DESTRUCTIVE_RE = re.compile(r"\b(?:reset|checkout|revert)\b")
+_GIT_DESTRUCTIVE_RE = re.compile(r"\b(?:reset|checkout|revert|restore)\b")
 _GIT_DISCARD_RE = re.compile(r"\b(?:checkout|restore)\b")
 _GIT_DASH_C_RE = re.compile(r"\bgit\s+-C\s+([^\s;|&]+)")
 _run_git_stale_lock = make_subprocess_gate(
@@ -1265,6 +1265,15 @@ def gate_multiagent_commit_guard(raw_payload: str) -> GateResult:
     return _run_multiagent_commit_guard(raw_payload)
 
 
+def _needs_snapshot(call) -> bool:
+    if call.sub == "reset":
+        words = call.args[: call.args.index("--")] if "--" in call.args else call.args
+        return "--hard" in words
+    if call.sub == "checkout":  # `--`, and the --force/--ours/--theirs spellings
+        return bool(call.args) and (call.args[0] or "").startswith("--")
+    return _is_worktree_discard(call)
+
+
 def gate_destructive_git_ref(raw_payload: str) -> GateResult:
     try:
         cmd = _jqlike_cmd(json.loads(raw_payload))
@@ -1272,7 +1281,20 @@ def gate_destructive_git_ref(raw_payload: str) -> GateResult:
         cmd = ""
     if not _GIT_DESTRUCTIVE_RE.search(cmd):
         return GateResult(0, "", "")
-    return _run_destructive_git_ref(raw_payload)
+    dirs, unresolved = [], False
+    try:
+        for call in _git_calls(raw_payload, cmd):
+            if not _needs_snapshot(call):
+                continue
+            if call.target_dir is None or call.git_opts or call.git_env:
+                unresolved = True
+            elif call.target_dir not in dirs:
+                dirs.append(call.target_dir)
+    except Exception:
+        return _run_destructive_git_ref(raw_payload)  # unreadable: the script judges line 1
+    payload = json.loads(raw_payload)
+    payload["snapshot"] = {"dirs": dirs, "unresolved": unresolved}
+    return _run_destructive_git_ref(json.dumps(payload))
 
 
 # ─────────────────────────────────────────────────────────────────────────

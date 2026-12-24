@@ -4,6 +4,7 @@
 # Promotion to blocking (exit 2) requires baseline FP measurement.
 #
 # Triggered: PreToolUse:Bash globally (~/.claude/settings.json)
+# Snapshots: the working tree a reset --hard, checkout -- or restore is about to discard.
 # Detects: git revert/reset --hard/checkout -- with HEAD or branch-tip arg,
 #   when 2+ claude processes are running.
 # Rationale: HEAD is not stable under concurrency. See improvement-log
@@ -17,16 +18,35 @@ COMMAND=$(printf '%s' "$INPUT" | jq -r '(.tool_input.command // "") | .[0:500]' 
 [ -z "$COMMAND" ] && exit 0
 
 # Recoverable snapshot before working-tree-destroying ops (steal: Cursor split-to-prs).
-# reset --hard / checkout -- destroy uncommitted changes that reflog does NOT capture,
-# so a one-off `git stash create` snapshot is the only net for that data-loss case.
+# reset --hard / checkout -- / restore destroy uncommitted changes that reflog does NOT
+# capture, so a one-off `git stash create` snapshot is the only net for that data-loss case.
 # Always-on (not agent-gated): the snapshot is cheap and side-effect-free; fail open.
-if echo "$COMMAND" | grep -qE '(^|[[:space:]&;|])git[[:space:]]+(reset[[:space:]]+--hard|checkout[[:space:]]+--)'; then
-    SNAP=$(git stash create "pre-destructive" 2>/dev/null || true)
-    if [ -n "$SNAP" ]; then
-        git update-ref "refs/backup/predestruct-$(date +%s)" "$SNAP" 2>/dev/null || true
-        echo "SAFETY: working tree snapshotted -> refs/backup/predestruct-* (recover: git stash apply $SNAP)" >&2
-        ~/Projects/skills/hooks/hook-trigger-log.sh "destructive-git-ref" "snapshot" "ref=$SNAP" 2>/dev/null || true
+#
+# pretool-bash-dispatch.py resolves which directories the command discards in (cd, -C,
+# subshells) and passes them as .snapshot = {dirs: [...], unresolved: bool}. Run directly,
+# without that field, only a command that starts with the git call is snapshotted.
+snapshot() {
+    local root snap ref
+    root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
+    snap=$(git -C "$root" stash create "pre-destructive" 2>/dev/null) || return 0
+    [ -n "$snap" ] || return 0
+    # The hash keeps two snapshots in one second apart: linked worktrees share refs.
+    ref="refs/backup/predestruct-$(date +%s)-${snap:0:12}"
+    git -C "$root" update-ref "$ref" "$snap" 2>/dev/null || return 0
+    echo "SAFETY: working tree of $root snapshotted -> $ref (recover: git -C $(printf '%q' "$root") stash apply $snap)" >&2
+    ~/Projects/skills/hooks/hook-trigger-log.sh "destructive-git-ref" "snapshot" "ref=$snap" 2>/dev/null || true
+}
+
+if [ "$(printf '%s' "$INPUT" | jq -r 'has("snapshot")' 2>/dev/null)" = "true" ]; then
+    while IFS= read -r DIR; do
+        [ -n "$DIR" ] && snapshot "$DIR"
+    done < <(printf '%s' "$INPUT" | jq -r '.snapshot.dirs[]?' 2>/dev/null)
+    if [ "$(printf '%s' "$INPUT" | jq -r '.snapshot.unresolved // false' 2>/dev/null)" = "true" ]; then
+        echo "NO SNAPSHOT: this command discards uncommitted changes in a directory the hook could not work out, so nothing was saved there. Use a literal path (git -C <dir> ...) to get a snapshot." >&2
     fi
+elif echo "$COMMAND" | head -1 | grep -qE '^[[:space:]]*git[[:space:]]+(reset[[:space:]]+--hard|checkout[[:space:]]+--)'; then
+    DIR=$(printf '%s' "$INPUT" | jq -r '.tool_input.workdir // .tool_input.cwd // .cwd // ""' 2>/dev/null)
+    snapshot "${DIR:-$PWD}"
 fi
 
 # Match: git (revert|reset --hard|checkout --) ... with HEAD/HEAD~N/branch-tip arg

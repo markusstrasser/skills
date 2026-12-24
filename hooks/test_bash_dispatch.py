@@ -2642,3 +2642,85 @@ def test_bare_commit_after_cd_stays_as_permissive_as_before(peer_repos):
     assert _exit_in(sb, "git commit -m x", sb["shared"]) == 2
     assert _exit_in(sb, f"cd {sb['shared']} && git commit -m x", sb["shared"]) == 0
     assert _exit_in(sb, "git status\ngit commit -m x", sb["shared"]) == 0
+
+
+# ---------------------------------------------------------------------------
+# Snapshot before a discard (destructive-git-ref)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def two_dirty_repos(sandbox, tmp_path):
+    fake = tmp_path / "no-peers.sh"
+    fake.write_text("#!/bin/sh\necho 0\n")
+    fake.chmod(0o755)
+    env = {**sandbox["env"], "PEER_SESSION_COUNT_BIN": str(fake)}
+    repos = {}
+    for name in ("session", "target repo"):
+        repo = _seeded_repo(tmp_path / name, env)
+        (repo / "a.txt").write_text(f"{name} dirty\n")
+        repos[name] = str(repo)
+    return {**sandbox, "env": env, "session": repos["session"], "target": repos["target repo"]}
+
+
+def _snapshots(repo):
+    """Content of a.txt in every backup ref of `repo`."""
+    refs = subprocess.run(
+        ["git", "-C", repo, "for-each-ref", "--format=%(refname)", "refs/backup"],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()
+    return [
+        subprocess.run(["git", "-C", repo, "show", f"{ref}:a.txt"],
+                       capture_output=True, text=True, check=True).stdout
+        for ref in refs
+    ]
+
+
+def _context(sb, command):
+    envelope = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": sb["session"]}
+    out = run_dispatcher(envelope, sb["env"], sb["session"])
+    assert out["exit_code"] == 0, out
+    return out.get("additionalContext") or ""
+
+
+@pytest.mark.parametrize("command", [
+    "cd '{t}' && git reset --hard HEAD",
+    "git -C '{t}' reset --hard HEAD",
+    "cd '{t}' && echo " + "x" * 600 + " && git reset --hard HEAD",
+    "cd '{t}' && git reset -q --hard",
+    "cd '{t}' && git restore a.txt",
+    "git -C '{t}' checkout -- a.txt",
+])
+def test_snapshot_saves_the_repository_being_discarded(two_dirty_repos, command):
+    sb = two_dirty_repos
+    text = _context(sb, command.format(t=sb["target"]))
+    assert _snapshots(sb["target"]) == ["target repo dirty\n"]
+    assert _snapshots(sb["session"]) == []
+    assert f"working tree of {os.path.realpath(sb['target'])} snapshotted" in text
+
+
+def test_snapshot_still_covers_the_session_repository(two_dirty_repos):
+    sb = two_dirty_repos
+    assert "SAFETY" in _context(sb, "git reset --hard HEAD")
+    assert _snapshots(sb["session"]) == ["session dirty\n"]
+    assert _snapshots(sb["target"]) == []
+
+
+def test_unresolved_target_is_not_reported_as_saved(two_dirty_repos):
+    sb = two_dirty_repos
+    text = _context(sb, 'cd "$(pick-a-dir)" && git reset --hard HEAD')
+    assert "SAFETY" not in text and "NO SNAPSHOT" in text
+    assert _snapshots(sb["session"]) == []
+
+
+@pytest.mark.parametrize("command", [
+    "git restore --staged a.txt",
+    "git reset HEAD a.txt",
+    "git checkout -b topic",
+    "git log --grep 'cd x && git reset --hard'",
+    "cd /nonexistent-dir && git reset --hard",
+])
+def test_nothing_is_saved_when_nothing_here_is_discarded(two_dirty_repos, command):
+    sb = two_dirty_repos
+    assert "SNAPSHOT" not in _context(sb, command).upper()
+    assert _snapshots(sb["session"]) == []
