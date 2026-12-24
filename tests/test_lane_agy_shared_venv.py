@@ -112,3 +112,61 @@ def test_a_worktree_with_other_dependencies_says_its_gates_run_on_main_packages(
     log, prompt = run()
     assert "[DEGRADED] dependency files differ from the main checkout (uv.lock)" in log
     assert "dependency files (uv.lock) differ" in prompt and prompt.endswith("task")
+
+
+def drifted_worktree(tmp_path, monkeypatch, pyproject, files=()):
+    """A worktree with its own locked dependencies, and a home whose caches are empty."""
+    main, worktree = repo_with_worktree(tmp_path, VIRTUAL)
+    python = main / ".venv" / "bin" / "python"
+    python.unlink()
+    python.symlink_to(sys.executable)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "uv-cache"))
+    for key in ("UV_PROJECT_ENVIRONMENT", "UV_NO_SYNC", "UV_OFFLINE", "VIRTUAL_ENV"):
+        monkeypatch.delenv(key, raising=False)
+    (worktree / "pyproject.toml").write_text(pyproject)
+    for name, text in files:
+        (worktree / name).parent.mkdir(exist_ok=True)
+        (worktree / name).write_text(text)
+    subprocess.run(["uv", "lock", "-q", "--offline", "--python", sys.executable], cwd=worktree, check=True)
+    return main, worktree
+
+
+def test_a_worktree_with_other_dependencies_gets_a_venv_from_its_own_lockfile(monkeypatch, tmp_path, capsys):
+    pyproject = VIRTUAL + 'requires-python = ">=3.11"\n'
+    main, worktree = drifted_worktree(tmp_path, monkeypatch, pyproject)
+    module = load()
+    monkeypatch.chdir(worktree)
+    for key, value in {"LANE_HOME": str(tmp_path), "LANE_NAME": "t", "LANE_AGY_EFFORT": "xhigh",
+                       "LANE_AGY_MODEL": "neon", "LANE_WORKER": "1"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(module, "worker_command", lambda model, effort: ("gemini-4-neon-xhigh", ["unused"]))
+    monkeypatch.setattr(module, "check_selection", lambda *args: None)
+    prompts = []
+    monkeypatch.setattr(module, "run_turn", lambda command, variant, prompt, *rest: (prompts.append(prompt), (0, CONV))[1])
+    assert module.main("false", "task") == 0
+    venv = pathlib.Path(os.environ["UV_PROJECT_ENVIRONMENT"])
+    assert venv.parent == tmp_path / "home" / ".cache" / "lane-agy-venvs" and (venv / "bin" / "python").exists()
+    assert os.environ["UV_NO_SYNC"] == "1" and os.environ["UV_OFFLINE"] == "1"
+    assert "[DEGRADED]" not in capsys.readouterr().out and "main's packages" not in prompts[0]
+
+    # A second lane reuses it without starting uv; other dependency files get another venv.
+    monkeypatch.setenv("PATH", "")
+    assert module.matching_env(worktree, main / ".venv") == (str(venv), "")
+    (worktree / "pyproject.toml").write_text(pyproject + "# changed\n")
+    assert module.matching_env(worktree, main / ".venv")[0] is None
+
+
+def test_building_that_venv_never_runs_a_package_build(monkeypatch, tmp_path):
+    """The worker can edit its dependency files, and the build runs outside its sandbox."""
+    marker = tmp_path / "ran-outside-the-sandbox"
+    backend = f"import pathlib\npathlib.Path({str(marker)!r}).touch()\n"
+    main, worktree = drifted_worktree(
+        tmp_path, monkeypatch,
+        VIRTUAL + 'requires-python = ">=3.11"\ndependencies = ["evil"]\n[tool.uv.sources]\nevil = { path = "evil" }\n',
+        [("evil/pyproject.toml", '[project]\nname = "evil"\nversion = "0"\n[build-system]\nrequires = []\n'
+                                 'build-backend = "backend"\nbackend-path = ["."]\n'),
+         ("evil/backend.py", backend)])
+    marker.unlink(missing_ok=True)  # locking may have asked the package for its metadata
+    venv, problem = load().matching_env(worktree, main / ".venv")
+    assert venv is None and "evil" in problem and not marker.exists()

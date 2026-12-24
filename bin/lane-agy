@@ -14,6 +14,7 @@ user's startup files (a ~/.zshenv can load API keys into every shell).
 """
 
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -144,9 +145,7 @@ def shared_project_env(checkout):
 
 
 def dependency_drift(checkout, venv):
-    """Dependency files that differ between this checkout and the one whose venv it borrows. The Claude hook refuses
-    to share then, because that session can build its own venv. This worker is offline with an empty uv cache, so
-    refusing would leave it with no way to run its gates; main() keeps sharing and says so instead."""
+    """Dependency files that differ between this checkout and the one whose venv it would borrow."""
     def read(path):
         return path.read_bytes() if path.exists() else None
     main_checkout = Path(venv).parent
@@ -228,6 +227,34 @@ def _git_config_all(repo, key):
     if config.returncode and (config.returncode != 1 or config.stderr or config.stdout):
         raise ValueError(f"cannot read {key} in {repo}: {os.fsdecode(config.stderr).strip()}")
     return os.fsdecode(config.stdout).removesuffix("\0").split("\0") if config.stdout else []
+
+
+def matching_env(checkout, main_venv):
+    """(venv, "") built from this checkout's own lockfile, or (None, reason). The worker is offline with an empty uv
+    cache, so it cannot build one. Lanes with the same dependency files share it: on 2026-12-23, 39 genome-engine
+    worktrees differed from main and needed one venv between them.
+
+    A worker can edit its dependency files, and this runs outside its sandbox. So no package code may run here:
+    --no-build takes wheels only, --python ignores a .python-version file, and a finished venv is not synced again,
+    because uv would start its interpreter."""
+    digest = hashlib.sha256()
+    for name in ("pyproject.toml", "uv.lock"):
+        path = Path(checkout) / name
+        digest.update((path.read_bytes() if path.exists() else b"") + b"\0")
+    venv = Path.home() / ".cache" / "lane-agy-venvs" / f"{Path(main_venv).parent.name}-{digest.hexdigest()[:16]}"
+    ready = venv / "lane-ready"
+    if ready.exists():
+        return str(venv), ""
+    try:
+        sync = subprocess.run(["uv", "sync", "--locked", "--no-build", "--python", f"{main_venv}/bin/python"],
+                              cwd=checkout, env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(venv)},
+                              capture_output=True, text=True, timeout=600, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, str(error)
+    if sync.returncode != 0:
+        return None, " ".join(sync.stderr.split())[-300:]
+    ready.touch()
+    return str(venv), ""
 
 
 def read_denials(repo):
@@ -467,18 +494,22 @@ def main(resume, prompt):
     check_selection(command, variant, effort)
     print(f"lane-agy: selected {variant}")
     if os.environ.get("LANE_WORKER") == "1":  # bin/lane sets it for every real worker; the unit tests do not
+        shared, origin = shared_project_env(Path.cwd()), "the main checkout's venv; no sync"
+        if shared and "UV_PROJECT_ENVIRONMENT" not in os.environ:
+            drift = " and ".join(dependency_drift(Path.cwd(), shared["UV_PROJECT_ENVIRONMENT"]))
+            if drift:  # built before the lines below take the network and the real uv cache away
+                venv, problem = matching_env(Path.cwd(), shared["UV_PROJECT_ENVIRONMENT"])
+                if venv:
+                    shared["UV_PROJECT_ENVIRONMENT"], origin = venv, f"built for this checkout's {drift}; no sync"
+                else:
+                    print(f"lane-agy: [DEGRADED] dependency files differ from the main checkout ({drift}); gates run on main's packages: {problem}")
+                    prompt = DRIFT_NOTE.format(files=drift) + prompt
         os.environ["UV_CACHE_DIR"] = str(sandbox_uv_cache(Path.cwd()))
         os.environ["UV_OFFLINE"] = "1"
-        shared = shared_project_env(Path.cwd())
         for key, value in shared.items():
             if key not in os.environ:
                 os.environ[key] = value
-                print(f"lane-agy: {key}={value} (the main checkout's venv; no sync)")
-        if shared and os.environ["UV_PROJECT_ENVIRONMENT"] == shared["UV_PROJECT_ENVIRONMENT"]:
-            drift = " and ".join(dependency_drift(Path.cwd(), shared["UV_PROJECT_ENVIRONMENT"]))
-            if drift:
-                print(f"lane-agy: [DEGRADED] dependency files differ from the main checkout ({drift}); gates run on main's packages")
-                prompt = DRIFT_NOTE.format(files=drift) + prompt
+                print(f"lane-agy: {key}={value} ({origin})")
 
     waited = 0  # seconds slept on capacity errors; working time does not use up the budget
     wait_limit = max(0, int(os.environ.get("LANE_AGY_CAPACITY_WAIT_S", "1200")))
