@@ -2769,3 +2769,40 @@ def test_untracked_warning_reaches_the_model_alone(lane_repo, command):
 )
 def test_commit_check_stays_silent_otherwise(lane_repo, command):
     assert _context(lane_repo, command.format(t=lane_repo["target"])) == ""
+
+
+# ---------------------------------------------------------------------------
+# git-add-all-guard: shell forms and quoted text
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "time git add -A",
+    "if true; then git add -A; fi",
+    "(git add -A)",
+    "git add ./",
+    "git add :/",
+    "for d in a b; do git -C $d add --all; done",
+    "cd sub && git add .",
+])
+def test_git_add_sweep_blocks_in_every_shell_form(sandbox, command):
+    out = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": command}}, sandbox["env"], sandbox["cwd"]
+    )
+    assert out["exit_code"] == 2 and "git add -A" in out["block_msg"]
+
+
+@pytest.mark.parametrize("command", [
+    "git commit -m 'never; git add -A' -- a.txt",
+    "git commit -m 'why\n\ngit add -A\nsweeps' -- a.txt",
+    "echo 'then git add -A'",
+    "git add ./a.txt",
+    "git add -u",
+    "git add -- $(git diff --name-only)",
+    "(git add a.txt)",
+])
+def test_git_add_guard_ignores_text_and_explicit_paths(sandbox, command):
+    out = run_dispatcher(
+        {"tool_name": "Bash", "tool_input": {"command": command}}, sandbox["env"], sandbox["cwd"]
+    )
+    assert out["exit_code"] == 0, out

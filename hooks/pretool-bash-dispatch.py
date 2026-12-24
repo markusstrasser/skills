@@ -729,7 +729,7 @@ def _shell_command_index(words: list[tuple[str, int, int]]) -> int | None:
 # rule promoted to a hook. Redirect the full stream to a log; filter at READ.
 
 
-# --- 3. pretool-git-add-all-guard.sh (BLOCKER, if=Bash(git*)) -------------
+# --- 3. pretool-git-add-all-guard.sh (BLOCKER, no if) -------------
 
 
 def _git_add_all_offends(seg: str) -> bool:
@@ -750,12 +750,16 @@ def _git_add_all_offends(seg: str) -> bool:
         j += 2 if parts[j] in ("-C", "-c") else 1
     if j >= len(parts) or parts[j] != "add":
         return False
-    for a in parts[j + 1 :]:
-        if a in ("-A", "--all", "."):
-            return True
-        if re.fullmatch(r"-[A-Za-z]*A[A-Za-z]*", a):
-            return True
-    return False
+    return _git_add_sweeps(parts[j + 1 :])
+
+
+def _git_add_sweeps(args: list[str | None]) -> bool:
+    """True when `git add` args stage a whole tree: -A, --all, or `.` (also `./`, `:/`)."""
+    return any(
+        a in ("-A", "--all", ".", "./", ":/") or re.fullmatch(r"-[A-Za-z]*A[A-Za-z]*", a)
+        for a in args
+        if a is not None
+    )
 
 
 def gate_git_add_all_guard(raw_payload: str) -> GateResult:
@@ -764,10 +768,15 @@ def gate_git_add_all_guard(raw_payload: str) -> GateResult:
     except Exception:
         return GateResult(0, "", "")
     cmd = (data.get("tool_input") or {}).get("command", "") or ""
-    if not cmd or "add" not in cmd:
+    if "git" not in cmd or not re.search(r"\badd\b", cmd):
         return GateResult(0, "", "")
-    segments = re.split(r"&&|\|\||;|\||\n", cmd)
-    if not any(_git_add_all_offends(s) for s in segments):
+    try:
+        offends = any(
+            call.sub == "add" and _git_add_sweeps(call.args) for call in _git_calls(raw_payload, cmd)
+        )
+    except Exception:  # unreadable by the scanner: split on separators as before
+        offends = any(_git_add_all_offends(s) for s in re.split(r"&&|\|\||;|\||\n", cmd))
+    if not offends:
         return GateResult(0, "", "")
     msg = (
         "BLOCK: `git add -A` / `git add .` / `git add --all` are banned "
@@ -3194,7 +3203,8 @@ MANIFEST: list[dict] = [
     # repos pay ~0.1ms instead of spawning bash.
     {"name": "git-stale-lock", "if": None, "run": gate_git_stale_lock},
     {"name": "secret-path-guard", "if": None, "run": gate_secret_path_guard},
-    {"name": "git-add-all-guard", "if": "Bash(git*)", "run": gate_git_add_all_guard},
+    # `if: None`: the predicate skips `(git add -A)` and `then git add -A`.
+    {"name": "git-add-all-guard", "if": None, "run": gate_git_add_all_guard},
     {"name": "approval-held-guard", "if": None, "run": gate_approval_held_guard},
     {
         "name": "bash-background-ampersand",
