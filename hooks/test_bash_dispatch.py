@@ -21,6 +21,7 @@ import re
 import runpy
 import signal
 import subprocess
+from pathlib import Path
 import sys
 import time
 import uuid
@@ -2643,11 +2644,67 @@ def test_commands_that_discard_nothing_pass_beside_a_peer(peer_repos, command):
     assert _exit_in(peer_repos, command, peer_repos["shared"]) == 0
 
 
-def test_bare_commit_after_cd_stays_as_permissive_as_before(peer_repos):
-    sb = peer_repos
-    assert _exit_in(sb, "git commit -m x", sb["shared"]) == 2
-    assert _exit_in(sb, f"cd {sb['shared']} && git commit -m x", sb["shared"]) == 0
-    assert _exit_in(sb, "git status\ngit commit -m x", sb["shared"]) == 0
+@pytest.fixture
+def peer_has_staged(peer_repos):
+    """The peer in `shared` has staged a file and not committed it yet."""
+    shared, env = peer_repos["shared"], peer_repos["env"]
+    for name in ("peer.txt", "mine.txt"):
+        Path(shared, name).write_text(name)
+    subprocess.run(["git", "add", "peer.txt"], cwd=shared, env=env, check=True)
+    return peer_repos
+
+
+@pytest.mark.parametrize("command", [
+    "git commit -m x",
+    "cd {r} && git commit -m x",
+    "cd {r}; git commit -qm x",
+    "git -C {r} commit -m x",
+    "git -C {r} status\ngit -C {r} commit -m x",
+    "cd {r} && GIT_EDITOR=true git commit -m x",
+    "cd {r} && git add mine.txt && git commit -m x",
+    "cd {r} && git commit -F - <<'E'\nsubject\nE",
+    "cd {r} && git commit -m 'why --amend is banned'",
+    "cd {r} && git commit -m \"$(cat msg)\"",
+    "bash -c 'cd {r} && git commit -m x'",
+    "cd {r} && git add mine.txt && git commit -am x",
+])
+def test_a_commit_that_would_take_a_peers_staged_file_blocks(peer_has_staged, command):
+    """641 of 706 real commits were in a form the guard did not read (2026-12-23)."""
+    shared = peer_has_staged["shared"]
+    assert _exit_in(peer_has_staged, command.format(r=shared), shared) == 2
+
+
+@pytest.mark.parametrize("command", [
+    "cd {r} && git add mine.txt && git commit -m x -- mine.txt",
+    "cd {r} && git commit -m 'subject\n\nbody; git commit -m y' -- mine.txt",
+    "cd {r} && git commit -m x --only mine.txt",
+    "cd {r} && git commit --dry-run",
+    "cd {r} && echo 'git commit -m x'",
+    "cd {r} && stage-anchor --seal && git commit -m x",
+    "cd {c} && git commit -m x",
+    "cd {l} && git commit -m x",
+    "cd \"$(mktemp -d)\" && git init -q && git commit -m x",
+])
+def test_a_scoped_or_unshared_commit_passes_beside_a_peer(peer_has_staged, command):
+    sb = peer_has_staged
+    command = command.format(r=sb["shared"], c=sb["clone"], l=sb["linked"])
+    assert _exit_in(sb, command, sb["shared"]) == 0
+
+
+def test_a_commit_of_files_the_same_command_staged_passes_while_the_index_is_empty(peer_repos):
+    sb, shared = peer_repos, peer_repos["shared"]
+    Path(shared, "mine.txt").write_text("mine")
+    assert _exit_in(sb, f"cd {shared} && git add mine.txt && git commit -m x", shared) == 0
+    assert _exit_in(sb, f"cd {shared} && git add mine.txt && git commit -am x", shared) == 2
+
+
+def test_a_partial_staging_blocks_after_cd_unless_the_command_stages_the_file(peer_repos):
+    sb, clone = peer_repos, peer_repos["clone"]
+    Path(clone, "a.txt").write_text("staged\n")
+    subprocess.run(["git", "add", "a.txt"], cwd=clone, env=sb["env"], check=True)
+    Path(clone, "a.txt").write_text("staged\nunstaged\n")
+    assert _exit_in(sb, f"cd {clone} && git commit -m x -- a.txt", clone) == 2
+    assert _exit_in(sb, f"cd {clone} && git add a.txt && git commit -m x -- a.txt", clone) == 0
 
 
 # ---------------------------------------------------------------------------

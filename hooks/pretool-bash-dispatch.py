@@ -1266,27 +1266,64 @@ def _is_worktree_discard(call) -> bool:
     return mod.restore_touches_worktree(call.args)
 
 
-def _check_git_discards(raw_payload: str, cmd: str) -> GateResult:
-    """Ask the multi-agent guard about each discard, in the checkout it would run in.
+# Options of `git commit` whose next word is a value: a message, file, commit or name.
+_COMMIT_VALUE_OPT_RE = re.compile(
+    r"-[A-Za-z]*[mFCct]|--(?:message|file|author|date|trailer|template|reuse-message|reedit-message|fixup|squash|cleanup)"
+)
+_STAGING_SUBS = frozenset({"add", "rm", "mv", "apply", "merge", "cherry-pick", "revert"})
 
-    The guard reads only a command that starts with git, and commits after a `cd` must stay
-    as permissive as that makes them. So each discard is sent on its own, with its resolved
-    directory as workdir. An unresolved or missing directory, a non-repository and a linked
-    worktree pass without a subprocess."""
-    seen = set()
+
+def _commit_words(args: list[str | None]) -> list[str]:
+    """`git commit` args without message text, which could read as options (`-m 'drop --amend'`)."""
+    end = args.index("--") if "--" in args else len(args)
+    words, is_value = [], False
+    for word in args[:end]:
+        if is_value:
+            words.append("V")
+        elif word is None:
+            words.append("$_")
+        elif word.startswith("--") and "=" in word:
+            words.append(word.split("=", 1)[0] + "=V")
+        else:
+            words.append(re.sub(r"(?s)^(-[A-Za-z]*?[mF]).+", r"\1V", word))
+        is_value = not is_value and bool(_COMMIT_VALUE_OPT_RE.fullmatch(word or ""))
+    return words + [w if w is not None else "$_" for w in args[end:]]
+
+
+def _check_git_calls(raw_payload: str, cmd: str) -> GateResult:
+    """Ask the multi-agent guard about each add, commit and discard, in the checkout it would run in.
+
+    The guard reads only a command that starts with git, and until 2026-12-23 it got the raw
+    command, so a bare commit after `cd`, `git add` or a new line passed. An unresolved or
+    missing directory and a non-repository pass; so does anything but a commit in a linked
+    worktree (the guard also refuses a commit that would lose a partial staging, there too)."""
+    seen, stages_first = set(), "stage-anchor" in cmd
     for call in _git_calls(raw_payload, cmd):
         target = call.target_dir
-        if not _is_worktree_discard(call) or call.git_opts or call.git_env:
+        if call.sub == "commit":
+            words = _commit_words(call.args)
+            # An index sealed in this same command is reviewed; the seal is not there to see yet.
+            if "--dry-run" in words or re.search(r"stage-anchor\b[^\n;&|]*--seal", cmd):
+                continue
+        else:
+            stages_first = stages_first or call.sub in _STAGING_SUBS
+            if call.sub != "add" and not _is_worktree_discard(call):
+                continue
+            if (call.sub, target) in seen:
+                continue
+            words = [w if w is not None else "$_" for w in call.args]
+            if call.sub != "add":
+                seen.add((call.sub, target))
+        if call.git_opts or call.git_env or target is None or not os.path.isdir(target):
             continue
-        if target is None or target in seen or not os.path.isdir(target):
-            continue
-        seen.add(target)
         git_dir, common_dir = _find_git_dirs(target)
-        if git_dir is None or os.path.realpath(git_dir) != os.path.realpath(common_dir):
+        if git_dir is None:
+            continue
+        if call.sub != "commit" and os.path.realpath(git_dir) != os.path.realpath(common_dir):
             continue
         payload = json.loads(raw_payload)
-        words = ["git", call.sub, *(w if w is not None else "$_" for w in call.args)]
-        payload["tool_input"] = {"command": shlex.join(words), "workdir": target}
+        payload["tool_input"] = {"command": shlex.join(["git", call.sub, *words]), "workdir": target}
+        payload["stages_first"] = call.sub == "commit" and stages_first
         result = _run_multiagent_commit_guard(json.dumps(payload))
         if result.code != 0:
             return result
@@ -1298,16 +1335,14 @@ def gate_multiagent_commit_guard(raw_payload: str) -> GateResult:
         cmd = _jqlike_cmd(json.loads(raw_payload))
     except Exception:
         cmd = ""
-    if "git" in cmd and _GIT_DISCARD_RE.search(cmd):
-        try:
-            result = _check_git_discards(raw_payload, cmd)
-        except Exception:
-            result = GateResult(0, "", "")
-        if result.code != 0:
-            return result
-    if not _GIT_COMMIT_ADD_RE.search(cmd) or not _if_matches("Bash(git*)", cmd):
+    if "git" not in cmd or not (_GIT_COMMIT_ADD_RE.search(cmd) or _GIT_DISCARD_RE.search(cmd)):
         return GateResult(0, "", "")
-    return _run_multiagent_commit_guard(raw_payload)
+    try:
+        return _check_git_calls(raw_payload, cmd)
+    except Exception:  # unreadable by the scanner: the guard judges line 1 as it stands
+        if not _GIT_COMMIT_ADD_RE.search(cmd) or not _if_matches("Bash(git*)", cmd):
+            return GateResult(0, "", "")
+        return _run_multiagent_commit_guard(raw_payload)
 
 
 # A checkout without one of these only moves HEAD, and git refuses it when it would overwrite changes.

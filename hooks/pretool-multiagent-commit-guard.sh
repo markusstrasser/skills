@@ -20,8 +20,11 @@ TOOL_DIR=$(printf '%s' "$INPUT" | jq -r \
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PEER_SESSION_COUNT_BIN="${PEER_SESSION_COUNT_BIN:-$HOOK_DIR/peer-session-count.sh}"
 
-# Extract first line only — multi-line commit messages contain git substrings
-# that would false-positive the grep patterns below.
+# True when the same command stages files before this commit (set by the dispatcher).
+STAGES_FIRST=$(printf '%s' "$INPUT" | jq -r '.stages_first // false' 2>/dev/null)
+
+# pretool-bash-dispatch.py sends each git call on its own, without its message. Read only the
+# first line, for a caller that passes a raw command with a multi-line message.
 CMD_FIRST=$(echo "$CMD" | head -1)
 
 resolve_target_dir() {
@@ -139,8 +142,6 @@ _restore_only_unstages() {
 if echo "$CMD_FIRST" | grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?add[[:space:]]+(-A|--all|-p|--patch|\.[[:space:]]*$|\.[[:space:]]*&&)'; then
     : # dangerous add — continue to check
 elif echo "$CMD_FIRST" | grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(checkout[[:space:]]+--([[:space:]]|$)|restore[[:space:]])'; then
-    # pretool-bash-dispatch.py sends each discard here as its own command with the
-    # directory it runs in, so one after a `cd` is judged too.
     if [[ "$CMD_FIRST" =~ ^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?restore[[:space:]] ]] \
        && _restore_only_unstages "$CMD_FIRST"; then
         exit 0
@@ -154,7 +155,9 @@ elif echo "$CMD_FIRST" | grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^
     # Bare `git commit` (no path scope at all) is dangerous in multi-agent mode.
     if echo "$CMD_FIRST" | grep -qE '[[:space:]](--only|--include|-o|--amend|-i|--interactive|-p|--patch)([[:space:]]|$)' \
        || _pathspec_commit_is_safe "$CMD"; then
-        _PARTIAL=$(_pathspec_partial_paths "$CMD" "$TARGET_DIR")
+        # `git add f && git commit -- f` stages the whole file first, so nothing partial is lost.
+        _PARTIAL=""
+        [ "$STAGES_FIRST" = "true" ] || _PARTIAL=$(_pathspec_partial_paths "$CMD" "$TARGET_DIR")
         if [ -n "$_PARTIAL" ]; then
             "$HOOK_DIR/hook-trigger-log.sh" "multiagent-commit" "block-partial-pathspec" \
                 "paths=$(printf '%s' "$_PARTIAL" | tr '\n' ' ' | head -c 80)" "$CMD" 2>/dev/null || true
@@ -190,6 +193,12 @@ $_PARTIAL
             fi
         fi
         exit 0  # explicitly scoped — safe
+    fi
+    # Nothing is staged yet and this command stages its own files: no peer's file can be in the index.
+    if [ "$STAGES_FIRST" = "true" ] \
+       && ! echo "$CMD_FIRST" | grep -qE '[[:space:]](-[[:alnum:]]*a[[:alnum:]]*|--all)([[:space:]]|$)' \
+       && git -C "$TARGET_DIR" diff --cached --quiet 2>/dev/null; then
+        exit 0
     fi
     # Merge in progress: git FORBIDS --only ("cannot do a partial commit during a merge"),
     # and `git merge --continue` commits the identical index and was never blocked — so
