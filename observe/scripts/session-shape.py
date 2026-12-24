@@ -51,10 +51,6 @@ def _open_db(path: Path, *, wal: bool = True) -> sqlite3.Connection:
     return db
 
 
-def _table_columns(db: sqlite3.Connection, table: str) -> set[str]:
-    """Return available column names for schema-drift-tolerant queries."""
-    return {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
-
 # Structural features extracted per session
 FEATURE_NAMES = [
     "tool_diversity",       # unique tools / total tool calls
@@ -77,7 +73,6 @@ class SessionShape:
     start_ts: str
     first_message: str
     duration_min: float
-    cost_usd: float
     features: dict = field(default_factory=dict)
     anomaly_score: float = 0.0
     anomaly_reasons: list = field(default_factory=list)
@@ -265,7 +260,6 @@ def build_candidate_record(shape: SessionShape, *, threshold: float) -> dict:
             "reasons": list(shape.anomaly_reasons),
             "first_message": shape.first_message,
             "duration_min": round(shape.duration_min, 2),
-            "cost_usd": round(shape.cost_usd, 2),
         },
         "source": "scripts/session-shape.py",
     }
@@ -297,21 +291,18 @@ def main():
         sys.exit(1)
 
     db = _open_db(DB_PATH)
-    session_columns = _table_columns(db, "sessions")
-    cost_expr = "s.cost_usd" if "cost_usd" in session_columns else "0.0"
 
     since = (datetime.now(timezone.utc) - timedelta(days=args.days)).isoformat()
     # agentlogs schema: derive tools_used as a JSON object {tool_name: call_count}
     # from tool_calls joined via runs (NOT DISTINCT tool names, which collapsed
     # call volumes and pinned tool_diversity=1.0).
-    query = f"""
+    query = """
         SELECT
             s.session_uuid AS uuid,
             s.project_slug AS project,
             s.start_ts,
             s.first_message,
             s.duration_min,
-            {cost_expr} AS cost_usd,
             (SELECT json_group_object(tool_name, cnt) FROM (
                 SELECT tc.tool_name, COUNT(*) AS cnt
                 FROM tool_calls tc JOIN runs r ON r.run_id = tc.run_id
@@ -348,7 +339,6 @@ def main():
             start_ts=row["start_ts"] or "",
             first_message=(row["first_message"] or "")[:80],
             duration_min=row["duration_min"] or 0,
-            cost_usd=row["cost_usd"] or 0,
             features=extract_features(row),
         )
         shapes.append(shape)
@@ -392,7 +382,7 @@ def main():
         for s in shapes[:20]:
             score_bar = "█" * min(int(s.anomaly_score), 20)
             print(f"{short_session_id(s.uuid)}  {s.start_ts[:10]}  {s.project:<12}  "
-                  f"${s.cost_usd:>5.2f}  {s.duration_min:>5.1f}m  "
+                  f"{s.duration_min:>5.1f}m  "
                   f"score={s.anomaly_score:>5.1f}  {score_bar}")
             for reason in s.anomaly_reasons[:3]:
                 print(f"  ↳ {reason}")

@@ -72,6 +72,8 @@ def _build_db(path: Path) -> None:
     ]
     con.executemany("INSERT INTO tool_calls VALUES (?, ?, ?, ?, ?)", calls)
     events = [(i + 1, tc[0], tb) for i, tc in enumerate(calls)]
+    # agy stores a tool_result and an error for one failed call.
+    events.append((len(calls) + 1, "tc6", tb))
     con.executemany("INSERT INTO events VALUES (?, ?, ?)", events)
     con.commit()
     con.close()
@@ -92,3 +94,4 @@ def test_scan_counts_distinct_sessions_without_vendor_prefix_collapse(tmp_path, 
     assert row["distinct_sessions"] == 6
     assert len([s for s in row["sessions"] if s.startswith("codex:01b99999-")]) == 2
     assert row["invoker_primary"] == "interactive_agent"
+    assert row["interactive_agent"] + row["harness"] + row["unknown"] == row["fails"]

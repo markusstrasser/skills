@@ -68,7 +68,6 @@ class ObserveArtifactsTest(unittest.TestCase):
             start_ts="2026-04-10T12:00:00+00:00",
             first_message="help me debug a path issue",
             duration_min=12.5,
-            cost_usd=1.23,
             features={"tool_intensity": 9.0},
             anomaly_score=3.5,
             anomaly_reasons=["tool_intensity=9.00 (high, z=2.1)"],

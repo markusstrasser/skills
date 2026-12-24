@@ -85,7 +85,6 @@ def test_session_shape_cli_counts_actual_calls_and_strips_uuid_prefix(tmp_path):
             start_ts TEXT,
             first_message TEXT,
             duration_min REAL,
-            cost_usd REAL,
             transcript_lines INTEGER
         );
         CREATE TABLE runs (run_id TEXT PRIMARY KEY, session_pk INTEGER);
@@ -94,11 +93,11 @@ def test_session_shape_cli_counts_actual_calls_and_strips_uuid_prefix(tmp_path):
         """
     )
     sessions = [
-        (1, "codex:01a215be-5e56-77f0", "01a215be", "arena", now_iso, "codex run", 10.0, 0.0, 50),
-        (2, "agy:00071fa4-926c-42b5", "00071fa4", "arena", now_iso, "agy run", 10.0, 0.0, 50),
-        (3, "claude:7abc1234-1111-2222", "7abc1234", "arena", now_iso, "claude run", 10.0, 0.0, 50),
+        (1, "codex:01a215be-5e56-77f0", "01a215be", "arena", now_iso, "codex run", 10.0, 50),
+        (2, "agy:00071fa4-926c-42b5", "00071fa4", "arena", now_iso, "agy run", 10.0, 50),
+        (3, "claude:7abc1234-1111-2222", "7abc1234", "arena", now_iso, "claude run", 10.0, 50),
     ]
-    con.executemany("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", sessions)
+    con.executemany("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)", sessions)
     con.executemany("INSERT INTO runs VALUES (?, ?)", [("r1", 1), ("r2", 2), ("r3", 3)])
     # Session 1 calls `exec` 10 times; pre-fix DISTINCT collapsed this to 1 call (tool_diversity=1.0).
     calls = [(f"c1_{i}", "r1", "exec") for i in range(10)]

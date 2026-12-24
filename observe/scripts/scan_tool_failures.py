@@ -135,6 +135,8 @@ def scan(days: int = 21) -> list[dict]:
                 continue
             key, line = verdict
             e = agg[key]
+            # One call can join two matching events (agy stores a tool_result and an error).
+            new_call = r["tool_call_id"] not in e["tool_calls"]
             e["tool_calls"].add(r["tool_call_id"])
             d = (r["ts_start"] or "")[:10]
             e["days"].add(d)
@@ -142,8 +144,9 @@ def scan(days: int = 21) -> list[dict]:
             sid = r["session_uuid"]
             if sid:
                 e["sessions"].add(sid)
-            kind = invoker_kind(r["args_json"], r["vendor"])
-            e[kind] = e.get(kind, 0) + 1
+            if new_call:
+                kind = invoker_kind(r["args_json"], r["vendor"])
+                e[kind] = e.get(kind, 0) + 1
             if (r["ts_start"] or "") > e["last"]:
                 e["last"] = r["ts_start"]
                 e["sample"] = line
