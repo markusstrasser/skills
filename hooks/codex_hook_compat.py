@@ -428,7 +428,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=8, help="hooks run in parallel (1 = serial)")
     args = parser.parse_args(argv)
 
-    repos = dict.fromkeys(args.repo or REPOS)
+    if args.hooks_file and args.project_root and not args.repo:
+        repos = [args.project_root.resolve().name]  # one file on one root is one target, not one per repo
+    else:
+        repos = dict.fromkeys(args.repo or REPOS)
     events = set(args.event or [])
     results: list[HookResult] = []
     for repo in repos:

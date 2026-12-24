@@ -84,6 +84,27 @@ def test_disconnected_volume_only_degrades_bulk_checks(tmp_path, monkeypatch, ca
     assert smoke.main(args) == 1
 
 
+def test_an_explicit_hooks_file_and_root_run_each_hook_once(tmp_path, monkeypatch, capsys):
+    import codex_hook_compat as compat
+
+    monkeypatch.setattr(compat, "REPOS", ("one", "two", "three"))
+    monkeypatch.setattr(compat, "PROJECTS", tmp_path)
+    hooks_file = tmp_path / "hooks.json"
+    hooks_file.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [
+        {"type": "command", "command": "true"}, {"type": "command", "command": "true #2"}]}]}}))
+    root = tmp_path / "checkout"
+    for folder in (root, *(tmp_path / name for name in compat.REPOS)):
+        folder.mkdir()
+
+    def ran(*extra):
+        assert compat.main(["--hooks-file", str(hooks_file), "--json", *extra]) == 0
+        return [(r["repo"], r["command"]) for r in json.loads(capsys.readouterr().out)]
+
+    assert ran("--project-root", str(root)) == [("checkout", "true"), ("checkout", "true #2")]
+    assert [repo for repo, _ in ran("--project-root", str(root), "--repo", "two")] == ["two"] * 2
+    assert len(ran()) == 2 * len(compat.REPOS)
+
+
 def test_failopen_syntaxerror_detected(tmp_path):
     """The 2026-06-11 class: SyntaxError swallowed by a fail-open trap, exit 0."""
     hook = tmp_path / "dead.sh"
