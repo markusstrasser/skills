@@ -45,7 +45,7 @@ Five deterministic circuit breakers / detectors (Fable A9 & #105 remediation):
 """
 # Gov-ID: hook:pretool-circuit-breaker
 # goal: halt runaway agents mid-turn via STOP files, gate paid ML training on sha256-verified ml-diag-receipt/2 + canonical tools, warn on scratch bypasses, block 4th CLI guess until --help, and stop manage_task polling loops
-# verifier: scripts/hooks/test_pretool_circuit_breaker.py
+# verifier: hooks/test_pretool_circuit_breaker.py
 # blast_radius: shared
 from __future__ import annotations
 
@@ -64,6 +64,7 @@ if str(_HOOK_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOK_DIR))
 
 from cli_breaker_lib import (
+    AGY_ADVISORY_PREFIXES,
     CLI_HELP_HINTS,
     TRACKED_CLIS,
     detect_bare_arena_cargo,
@@ -415,12 +416,9 @@ def _telemetry_dir() -> Path:
     return Path(os.environ.get("TRANSCRIPT_TELEMETRY_DIR", "/tmp/transcript-telemetry"))
 
 
-_ALLOWED_AGY_ADVISORY_PREFIXES = ("TOOL-NEGLECT ALARM:", "LANE-CARGO ADVISORY:", "DATA-AUDIT ADVISORY:")
-
-
 def _queue_agy_advisory(sid: str, message: str, now_ts: float) -> None:
     """Append a one-shot PreInvocation advisory for transcript-telemetry-alarm.py (agy)."""
-    if not sid or not message or not message.startswith(_ALLOWED_AGY_ADVISORY_PREFIXES):
+    if not sid or not message or not message.startswith(AGY_ADVISORY_PREFIXES):
         return
     safe = re.sub(r"[^a-zA-Z0-9_-]", "", sid[:8])[:32]
     if not safe:

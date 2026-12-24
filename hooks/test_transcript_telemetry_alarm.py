@@ -819,3 +819,31 @@ def test_mixed_stream_tool_coverage_across_claude_codex_and_agy(tmp_path: Path):
         assert any(isinstance(e, tea.UserMessage) for e in res.events), f"{name} missing UserMessage"
         fin = [e for e in res.events if isinstance(e, tea.ToolFinished)]
         assert len(fin) == 1 and fin[0].command == "uv run pytest" and fin[0].exit_code == 0, f"{name} bad ToolFinished: {fin}"
+
+
+def test_canary_adds_up_unknown_lines_across_small_reads(monkeypatch, tmp_path: Path):
+    """Hooks read a few lines per tool call, so a per-read threshold of 20 never fired on real drift."""
+    monkeypatch.setenv("TRANSCRIPT_TELEMETRY_DIR", str(tmp_path / "state"))
+    mod = _load_mod()
+    adapter = sys.modules["transcript_event_adapter"]
+    drift = [{"type": "drifted_v9_event"}] * 5
+    known = [{"type": "user", "timestamp": "2026-12-03T10:00:00Z", "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}}]
+
+    def warnings(reads):
+        state = mod.default_adapter_state()
+        return [bool(adapter.parse_transcript_objects(r, state, now_ts=1_800_000_000.0)[2]) for r in reads]
+
+    assert warnings([drift] * 8) == [False, False, False, True, False, False, False, False]  # then the cooldown
+    assert not any(warnings([drift, drift, drift, known] * 3))  # a parsed event starts the count again
+
+
+def test_every_advisory_the_breaker_queues_is_shown_to_agy(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("TRANSCRIPT_TELEMETRY_DIR", str(tmp_path / "state"))
+    mod = _load_mod()
+    spec = importlib.util.spec_from_file_location("breaker_for_queue", HOOK.with_name("pretool-circuit-breaker.py"))
+    breaker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(breaker)
+    now = 1_800_000_000.0
+    for prefix in ("TOOL-NEGLECT ALARM:", "LANE-CARGO ADVISORY:", "DATA-AUDIT ADVISORY:"):
+        breaker._queue_agy_advisory("s1234567-rest", f"{prefix} text", now)
+        assert mod._pop_pending_advisory("s1234567", now) == f"{prefix} text"

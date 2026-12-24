@@ -6,7 +6,7 @@ benign git predicate checks, and worktree-aware project slugging never drift.
 """
 # Gov-ID: lib:cli-breaker
 # goal: single definition for tracked CLI matching, --help unlock, and project-slug resolution
-# verifier: scripts/hooks/test_pretool_circuit_breaker.py
+# verifier: hooks/test_pretool_circuit_breaker.py
 # blast_radius: shared
 from __future__ import annotations
 
@@ -16,6 +16,9 @@ import re
 import shlex
 from pathlib import Path
 from typing import Any
+
+# One-shot notes the PreToolUse breaker may queue for transcript-telemetry-alarm.py to show agy.
+AGY_ADVISORY_PREFIXES = ("TOOL-NEGLECT ALARM:", "LANE-CARGO ADVISORY:", "DATA-AUDIT ADVISORY:")
 
 TRACKED_CLIS: tuple[str, ...] = ("cloud.py", "land.py", "modal", "cargo", "git")
 

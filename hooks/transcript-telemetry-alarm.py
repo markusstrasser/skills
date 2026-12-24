@@ -25,7 +25,7 @@ Fail-open everywhere (Constitution P10). Opt out per repo with `.claude/telemetr
 """
 # Gov-ID: hook:transcript-telemetry-alarm
 # goal: fire deterministic slow-tool and flaky-defect alarms from transcript telemetry
-# verifier: scripts/hooks/test_transcript_telemetry_alarm.py
+# verifier: hooks/test_transcript_telemetry_alarm.py
 # blast_radius: shared
 from __future__ import annotations
 
@@ -50,6 +50,7 @@ _HOOK_DIR = Path(__file__).resolve().parent
 if str(_HOOK_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOK_DIR))
 
+from cli_breaker_lib import AGY_ADVISORY_PREFIXES  # noqa: E402
 from transcript_event_adapter import (
     ToolFinished,
     bound_adapter_state,
@@ -301,7 +302,7 @@ def _pop_pending_advisory(sid8: str, now_ts: float) -> str | None:
     """Pop one-shot TOOL-NEGLECT PreToolUse advisories queued by pretool-circuit-breaker.py (agy).
 
     Hardened against spoofing & parallel overwrites: rejects symlinks, verifies UID ownership,
-    reads a bounded JSONL queue, and allows ONLY `TOOL-NEGLECT ALARM:` prefixed messages.
+    reads a bounded JSONL queue, and allows ONLY messages that start with one of `AGY_ADVISORY_PREFIXES`.
     """
     safe = re.sub(r"[^a-zA-Z0-9_-]", "", sid8)[:32]
     if not safe:
@@ -333,7 +334,7 @@ def _pop_pending_advisory(sid8: str, now_ts: float) -> str | None:
         if not isinstance(raw, dict):
             continue
         msg = str(raw.get("message") or "").strip()[:1200]
-        if not msg.startswith(("TOOL-NEGLECT ALARM:", "LANE-CARGO ADVISORY:")):
+        if not msg.startswith(AGY_ADVISORY_PREFIXES):
             continue
         try:
             ts = float(raw.get("ts") or 0.0)

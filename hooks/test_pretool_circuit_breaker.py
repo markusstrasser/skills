@@ -2426,3 +2426,28 @@ def test_three_strike_cli_breaker_codex_rollout_classic_and_modern(monkeypatch, 
     assert blocked_c is not None and "'cargo' failed 3 consecutive times" in blocked_c
 
 
+def test_a_background_launch_does_not_clear_failure_strikes(monkeypatch, tmp_path: Path):
+    """Claude acknowledges a background launch at once. That is no result, but it was read as exit 0."""
+    _setup_dirs(monkeypatch, tmp_path)
+    mod = _load_mod(HOOK, "pretool_cb_claude_bg")
+    adapter = sys.modules["transcript_event_adapter"]
+
+    def call(tid: str, text: str, *, error: bool, background: bool = False) -> list[dict]:
+        tool_input = {"command": "cargo test", **({"run_in_background": True} if background else {})}
+        return [
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": tid, "name": "Bash", "input": tool_input}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": text, "is_error": error}]}},
+        ]
+
+    ack = "Command running in background with ID: b1. Output is being written to: /tmp/x"
+    fail = "Exit code 101\nerror: unexpected argument"
+    for name, last, strikes in (
+        ("requested", call("t3", ack, error=False, background=True), 2),
+        ("moved to the background", call("t3", ack, error=False), 2),
+        ("finished", call("t3", "ok", error=False), 0),
+    ):
+        state = {**adapter.default_adapter_state(), "cli_streaks": {}, "cli_edited_since": {}}
+        objs = call("t1", fail, error=True) + call("t2", fail, error=True) + last
+        events, _, _ = adapter.parse_transcript_objects(objs, state, now_ts=1_800_000_000.0)
+        mod._apply_transcript_events(events, state)
+        assert state["cli_streaks"]["cargo"] == strikes, name

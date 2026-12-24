@@ -17,7 +17,7 @@ Stdlib-only, Python 3.9+ compatible, fail-open everywhere.
 """
 # Gov-ID: lib:transcript-event-adapter
 # goal: single fail-open normalized transcript event adapter for Claude, agy, and Codex with 0-parsed schema-drift canary
-# verifier: scripts/hooks/test_transcript_telemetry_alarm.py
+# verifier: hooks/test_transcript_telemetry_alarm.py
 # blast_radius: shared
 from __future__ import annotations
 
@@ -72,6 +72,7 @@ _BG_START_RE = re.compile(
     re.DOTALL,
 )
 _BG_DONE_RE = re.compile(r'Task id "([^"]+)" (finished|was cancell?ed) with result:')
+_CLAUDE_BG_ACK_RE = re.compile(r"Command running in background with ID: ")
 _MSG_TS_RE = re.compile(r"timestamp=(\S+)")
 _EXIT_CODE_RE = re.compile(
     r"^(?:Command exited with code|Exit code:?|Process exited with code)\s+(-?\d+)\.?\s*$",
@@ -97,6 +98,11 @@ _CLAUDE_METADATA_TYPES = frozenset(
         "last-prompt",
         "progress",
         "file-history-snapshot",
+        "file-history-delta",
+        "ai-title",
+        "mode",
+        "repl-mode",
+        "bridge-session",
         "summary",
         "custom-title",
         "pr-link",
@@ -632,7 +638,7 @@ def _process_claude_obj(
                 elif name in ("Write", "Edit", "MultiEdit"):
                     cmd = str(inp.get("file_path") or "")
                 if tid and isinstance(starts, dict):
-                    starts[tid] = [ts, cmd, name]
+                    starts[tid] = [ts, cmd, name, is_bg]
                 out.append(
                     ToolStarted(
                         call_id=tid,
@@ -662,6 +668,7 @@ def _process_claude_obj(
                 t0: float | None = None
                 cmd = ""
                 name = "Bash"
+                is_bg = isinstance(entry, list) and len(entry) >= 4 and bool(entry[3])
                 if isinstance(entry, list) and len(entry) >= 2:
                     t0 = float(entry[0])
                     cmd = str(entry[1] or "")
@@ -680,7 +687,8 @@ def _process_claude_obj(
                         m_exit = _EXIT_CODE_RE.search(out_text[:400])
                         exit_code = int(m_exit.group(1)) if m_exit else 1
                 else:
-                    exit_code = 0
+                    # A background launch is acknowledged at once; the command has no outcome yet.
+                    exit_code = None if is_bg or _CLAUDE_BG_ACK_RE.match(out_text) else 0
                 dur_s = max(0.0, ts - t0) if t0 is not None else None
                 out.append(
                     ToolFinished(
@@ -1032,8 +1040,12 @@ def parse_transcript_objects(
                 # Unrecognized payload subtype inside response_item/event_msg.
                 non_metadata_lines += 1
 
+    # Hooks read a few lines per tool call, so unknown lines add up across reads until one parses.
+    unknown = 0 if events else int(state.get("canary_unknown_lines") or 0) + non_metadata_lines
+    state["canary_unknown_lines"] = unknown
     canary_warning: str | None = None
-    if non_metadata_lines >= CANARY_MIN_LINES and not events:
+    if unknown >= CANARY_MIN_LINES:
+        state["canary_unknown_lines"] = 0
         count = int(state.get("canary_zero_parsed") or 0) + 1
         state["canary_zero_parsed"] = count
         last_warn = float(state.get("canary_last_warn") or 0.0)
@@ -1041,7 +1053,7 @@ def parse_transcript_objects(
             state["canary_last_warn"] = now_ts
             label = source_name or "transcript"
             canary_warning = (
-                f"TRANSCRIPT PARSER CANARY: parsed 0 events from {non_metadata_lines} non-metadata "
+                f"TRANSCRIPT PARSER CANARY: parsed 0 events from {unknown} non-metadata "
                 f"JSONL lines in {label} (canary_zero_parsed={count}). Possible runtime transcript "
                 "schema drift — inspect transcript_event_adapter.py before telemetry goes blind."
             )
