@@ -2451,3 +2451,15 @@ def test_a_background_launch_does_not_clear_failure_strikes(monkeypatch, tmp_pat
         events, _, _ = adapter.parse_transcript_objects(objs, state, now_ts=1_800_000_000.0)
         mod._apply_transcript_events(events, state)
         assert state["cli_streaks"]["cargo"] == strikes, name
+
+
+def test_stop_file_reaches_a_codex_session_by_any_of_its_names(monkeypatch, tmp_path: Path):
+    _setup_dirs(monkeypatch, tmp_path)
+    mod = _load_mod(HOOK, "pretool_cb_codex_stop")
+    sid = "01a2a461-0000-7000-8000-aaaaaaaaaaaa"
+    stop = mod._stop_dir()
+    stop.mkdir(parents=True, exist_ok=True)
+    for name, blocked in ((sid, True), ("aaaaaaaa", True), ("01a2a461", True), ("bbbbbbbb", False)):
+        (stop / name).write_text("STOP (now from operator): halt")
+        assert bool(mod.check_stop_file(sid, str(tmp_path))) is blocked, name
+        (stop / name).unlink()

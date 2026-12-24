@@ -51,6 +51,7 @@ if str(_HOOK_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOK_DIR))
 
 from cli_breaker_lib import AGY_ADVISORY_PREFIXES  # noqa: E402
+from lib_hook_identity import short_id  # noqa: E402
 from transcript_event_adapter import (
     ToolFinished,
     bound_adapter_state,
@@ -385,7 +386,7 @@ def handle_payload(
         or os.environ.get("CLAUDE_SESSION_ID")
         or (transcript.stem if transcript is not None else "")
     )
-    sid8 = sid[:8]
+    sid8 = short_id(sid)
 
     telemetry_off = bool(cwd and (Path(cwd) / ".claude" / "telemetry-alarm-off").exists())
 

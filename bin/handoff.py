@@ -33,7 +33,7 @@ ATTACHED_MAX_CHARS = 4000
 
 
 def _load_ssr_module():
-    ssr_path = Path(__file__).resolve().parent / "hooks" / "session-state-refresh.py"
+    ssr_path = Path(__file__).resolve().parents[1] / "hooks" / "session-state-refresh.py"
     spec = importlib.util.spec_from_file_location("session_state_refresh_handoff", ssr_path)
     if not spec or not spec.loader:
         raise RuntimeError(f"cannot load session-state-refresh.py from {ssr_path}")
@@ -110,7 +110,7 @@ def _default_sender() -> str:
     ):
         val = os.environ.get(env_key, "").strip()
         if val:
-            return val[:8]
+            return _load_ssr_module().short_id(val)
     return "unknown-agent"
 
 

@@ -133,6 +133,47 @@ def test_a_note_posted_before_a_compaction_reaches_the_model(monkeypatch, tmp_pa
     assert "operator ruling: keep both" in out["hookSpecificOutput"]["additionalContext"]
 
 
+def test_codex_sessions_launched_together_keep_separate_identities(monkeypatch, tmp_path: Path):
+    """UUIDv7 ids created within 65 s share their first eight digits. Until 2026-12-23 those sessions
+    shared one state file and inbox: each hid the other as a peer and swallowed its messages."""
+    _setup_env(monkeypatch, tmp_path)
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    mod = _load_mod()
+    a, b = "01a2a461-0000-7000-8000-aaaaaaaaaaaa", "01a2a461-0001-7000-8000-bbbbbbbbbbbb"
+
+    def turn(sid: str, event: str = "UserPromptSubmit") -> str:
+        out = mod.handle_payload({"hook_event_name": event, "cwd": str(repo), "session_id": sid})
+        return (out.get("hookSpecificOutput") or {}).get("additionalContext", "")
+
+    turn(a, "SessionStart")
+    assert "aaaaaaaa" in turn(b, "SessionStart")  # b sees a as a live peer
+
+    monkeypatch.setattr(mod, "_resolve_env_session_id", lambda: a)
+    mod.post_inbox_message(str(repo), "broadcast from a")
+    mod.post_inbox_message(str(repo), "short address", to="bbbbbbbb")
+    mod.post_inbox_message(str(repo), "full address", to=b)
+    seen_by_b = turn(b)
+    assert all(text in seen_by_b for text in ("broadcast from a", "short address", "full address"))
+    assert turn(a) == ""
+
+    # The old address is ambiguous, so every session that shares it gets the note.
+    mod.post_inbox_message(str(repo), "old address", to="01a2a461", sender="cccc3333")
+    assert "old address" in turn(a) and "old address" in turn(b)
+    assert turn(a) == turn(b) == ""
+
+
+def test_a_running_codex_session_keeps_its_read_position_across_the_rename(monkeypatch, tmp_path: Path):
+    _setup_env(monkeypatch, tmp_path)
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    mod = _load_mod()
+    sid = "01a2a461-0000-7000-8000-aaaaaaaaaaaa"
+    path = mod.post_inbox_message(str(repo), "already read", to="01a2a461", sender="cccc3333")
+    mod._save_state("01a2a461", {"turns": 3, "offsets": {path.name: path.stat().st_size}})
+    assert mod.handle_payload({"hook_event_name": "UserPromptSubmit", "cwd": str(repo), "session_id": sid}) == {}
+
+
 def test_a_cut_or_dropped_direct_note_names_the_file_that_holds_it(monkeypatch, tmp_path: Path):
     _setup_env(monkeypatch, tmp_path)
     repo = tmp_path / "demo-repo"

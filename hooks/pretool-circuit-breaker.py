@@ -79,6 +79,7 @@ from cli_breaker_lib import (
     slug,
     unquote_json_str,
 )
+from lib_hook_identity import short_id  # noqa: E402
 from transcript_event_adapter import (
     CompactBoundary,
     ToolFinished,
@@ -214,9 +215,10 @@ def check_stop_file(
         if safe_full:
             candidates.append(safe_full)
             session_keys.add(safe_full)
-        if len(safe_full) >= 8 and safe_full[:8] not in candidates:
-            candidates.append(safe_full[:8])
-            session_keys.add(safe_full[:8])
+        for short in (short_id(safe_full), safe_full[:8]):  # peers know a Codex session by either
+            if len(short) == 8 and short not in session_keys:
+                candidates.append(short)
+                session_keys.add(short)
     if cwd:
         proj = resolve_project_slug(cwd)
         if proj and proj != "default" and proj not in candidates:
@@ -239,7 +241,7 @@ def check_stop_file(
             if mw:
                 writer = mw.group(1).strip()
                 if writer.lower() not in _GENERIC_WRITERS and (
-                    writer == safe_full or (len(safe_full) >= 8 and writer == safe_full[:8])
+                    writer in session_keys
                 ):
                     continue
         if not note:
@@ -420,7 +422,7 @@ def _queue_agy_advisory(sid: str, message: str, now_ts: float) -> None:
     """Append a one-shot PreInvocation advisory for transcript-telemetry-alarm.py (agy)."""
     if not sid or not message or not message.startswith(AGY_ADVISORY_PREFIXES):
         return
-    safe = re.sub(r"[^a-zA-Z0-9_-]", "", sid[:8])[:32]
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", short_id(sid))[:32]
     if not safe:
         return
     d = _telemetry_dir()

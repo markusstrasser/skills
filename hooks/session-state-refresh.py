@@ -36,18 +36,18 @@ Cadence:
       * Silent (`{}`) on ordinary in-between turns when nothing is unread/changed.
 
 Also ships 1-command CLI writers for peer inbox notes, peer role locks, and mid-turn STOP files:
-    python3 scripts/hooks/session-state-refresh.py --post "message" [--to broadcast|<sid8>] [--from <label>] [--cwd <dir>]
-    python3 scripts/hooks/session-state-refresh.py --claim-role coordinator [--cwd <dir>] [--session-id <sid8>]
-    python3 scripts/hooks/session-state-refresh.py --release-role [--cwd <dir>] [--session-id <sid8>]
-    python3 scripts/hooks/session-state-refresh.py --list-peers [--cwd <dir>]
-    python3 scripts/hooks/session-state-refresh.py --stop <sid8|project> "reason" [--from <label>] [--cwd <dir>]
-    python3 scripts/hooks/session-state-refresh.py --clear-stop <sid8|project> [--cwd <dir>]
+    python3 hooks/session-state-refresh.py --post "message" [--to broadcast|<sid8>] [--from <label>] [--cwd <dir>]
+    python3 hooks/session-state-refresh.py --claim-role coordinator [--cwd <dir>] [--session-id <sid8>]
+    python3 hooks/session-state-refresh.py --release-role [--cwd <dir>] [--session-id <sid8>]
+    python3 hooks/session-state-refresh.py --list-peers [--cwd <dir>]
+    python3 hooks/session-state-refresh.py --stop <sid8|project> "reason" [--from <label>] [--cwd <dir>]
+    python3 hooks/session-state-refresh.py --clear-stop <sid8|project> [--cwd <dir>]
 
 Stdlib-only, zero-LLM, <50ms, fail-open (Constitution P10).
 """
 # Gov-ID: hook:session-state-refresh
 # goal: keep mission-state, installed model seats, and peer messages fresh across long sessions
-# verifier: scripts/hooks/test_session_state_refresh.py
+# verifier: hooks/test_session_state_refresh.py
 # blast_radius: shared
 from __future__ import annotations
 
@@ -61,6 +61,12 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+_HOOK_DIR = Path(__file__).resolve().parent
+if str(_HOOK_DIR) not in sys.path:
+    sys.path.insert(0, str(_HOOK_DIR))
+
+from lib_hook_identity import short_id  # noqa: E402
 
 MISSION_MAX_LINES = 45
 MISSION_MAX_CHARS = 2200
@@ -608,7 +614,7 @@ def _scan_claude_live_sessions(
         peer_root, peer_proj = _repo_root_and_project(peer_cwd)
         if peer_proj != project and (root is None or peer_root != root):
             continue
-        peer_sid = str(meta.get("sessionId") or f"pid{pid}")[:8]
+        peer_sid = short_id(str(meta.get("sessionId") or f"pid{pid}"))
         if (exclude_sid8 and peer_sid == exclude_sid8) or peer_sid in seen_sids:
             continue
         seen_sids.add(peer_sid)
@@ -831,6 +837,7 @@ def _drain_inbox_with_alerts(
     offsets: dict[str, int],
     *,
     now_ts: float | None = None,
+    old_address: str = "",
 ) -> tuple[list[str], list[str]]:
     inbox_dir = _inbox_root() / project
     if not inbox_dir.is_dir():
@@ -841,8 +848,9 @@ def _drain_inbox_with_alerts(
     except ValueError:
         bcast_ttl = float(BROADCAST_TTL_S)
     targets = [(inbox_dir / "broadcast.jsonl", True)]
-    if sid8:
-        targets.append((inbox_dir / f"{sid8}.jsonl", False))
+    for address in dict.fromkeys((sid8, old_address)):
+        if address:
+            targets.append((inbox_dir / f"{address}.jsonl", False))
 
     broadcast_drained: list[str] = []
     direct_drained: list[str] = []
@@ -866,6 +874,7 @@ def _drain_inbox_with_alerts(
         except OSError:
             continue
 
+        first_direct = len(direct_drained)
         for raw in chunk.decode("utf-8", errors="replace").splitlines():
             if not raw.strip():
                 continue
@@ -909,12 +918,12 @@ def _drain_inbox_with_alerts(
                     f"Peer alert ({kind or 'collision'}) from {sender}: {msg[:180]}"
                 )
 
+        older = len(direct_drained) - first_direct - INBOX_MAX_MSGS
+        if older > 0:
+            direct_drained[first_direct : first_direct + older] = [f"- (+{older} older unread in {path})"]
+
     capped_broadcasts = _cap_broadcast_lines(broadcast_drained, project)
     # Direct <sid8> handoff messages keep their full 800-char limit and are never starved by broadcasts.
-    older = len(direct_drained) - INBOX_MAX_MSGS
-    if older > 0:
-        note = f"- (+{older} older unread in {inbox_dir / f'{sid8}.jsonl'})"
-        direct_drained = [note, *direct_drained[-INBOX_MAX_MSGS:]]
     return capped_broadcasts + direct_drained, alerts[-4:]
 
 
@@ -943,11 +952,13 @@ def post_inbox_message(
     _, project = _repo_root_and_project(cwd)
     inbox_dir = _inbox_root() / project
     inbox_dir.mkdir(parents=True, exist_ok=True)
+    if len(to) == 36:  # a full session id
+        to = short_id(to)
     target_name = "broadcast" if to in ("", "broadcast", "all") else re.sub(r"[^a-zA-Z0-9_-]", "", to)[:32]
     path = inbox_dir / f"{target_name}.jsonl"
     rec: dict[str, Any] = {
         "ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "from": sender or _resolve_env_session_id()[:8] or "unknown-agent",
+        "from": sender or short_id(_resolve_env_session_id()) or "unknown-agent",
         "to": target_name,
         "message": message.strip(),
     }
@@ -974,10 +985,11 @@ def handle_payload(env: dict[str, Any], *, now: float | None = None) -> dict[str
         return {}
     cwd = str(env.get("cwd") or os.getcwd())
     sid = str(env.get("session_id") or _resolve_env_session_id() or "default")
-    sid8 = sid[:8]
+    sid8 = short_id(sid)
     root, project = _repo_root_and_project(cwd)
 
-    state = _load_state(sid8)
+    # A Codex session from before short_id() keeps its read offsets under its first eight characters.
+    state = _load_state(sid8 if _state_file(sid8).is_file() else sid[:8])
     mission_text, mission_mtime = _read_mission_state(root)
     mission_changed = bool(mission_text) and mission_mtime > float(state.get("mission_mtime", 0.0) or 0.0)
 
@@ -1007,7 +1019,11 @@ def handle_payload(env: dict[str, Any], *, now: float | None = None) -> dict[str
     register_peer(cwd, sid8, role=my_role, harness=my_harness, pid=my_pid, now_ts=now_ts)
     live_peers = list_live_peers(cwd, exclude_sid8=sid8, now_ts=now_ts)
 
-    inbox_msgs, inbox_alerts = _drain_inbox_with_alerts(project, sid8, state["offsets"], now_ts=now_ts)
+    # Peers still address Codex sessions by their first eight characters. Sessions that share those
+    # each get the note: seeing one meant for a sibling beats losing it.
+    inbox_msgs, inbox_alerts = _drain_inbox_with_alerts(
+        project, sid8, state["offsets"], now_ts=now_ts, old_address=sid[:8]
+    )
     collision_warnings, collision_sig = _detect_peer_collisions(
         my_role=my_role,
         my_cwd=cwd,
@@ -1086,7 +1102,7 @@ def write_stop_file(target: str, reason: str, *, cwd: str = "", sender: str = ""
     path = stop_dir / safe_target
     who = (
         sender
-        or _resolve_env_session_id()[:8]
+        or short_id(_resolve_env_session_id())
         or "operator"
     )
     ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1137,8 +1153,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
     eff_cwd = args.cwd or os.getcwd()
-    raw_sid = (args.session_id or _resolve_env_session_id()).strip()
-    eff_sid = raw_sid[:8]
+    env_sid = _resolve_env_session_id()
+    raw_sid = (args.session_id or env_sid).strip()
+    eff_sid = short_id(env_sid if raw_sid == env_sid[:8] else raw_sid)
 
     if args.stop is not None:
         target, reason = args.stop
