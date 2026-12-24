@@ -52,18 +52,24 @@ PROBE_ATTEMPTS = 3
 DENIED = 87  # a headless permission denial ended the turn with no response
 DENIAL_CONTINUES = 3
 BACKEND_LOST = 88  # agy lost a long turn with NOT_FOUND; the conversation can continue
-WAITING = 89  # the turn ended while the worker said it was waiting on a background command
+WAITING = 89  # the turn ended while a background command it started was still open
 WAITING_CONTINUES = 6
-# agy runs long commands as background tasks. In headless -p mode nothing wakes the worker when one finishes, so a reply
-# that ends "Waiting for the test run to complete" ends the lane with SUCCESS and no gates run (ge-spans-2b exit 0 and
-# ge-readers-2b, 2026-12-02). Matched on the reply's tail only, so a report that mentions waiting earlier still ends.
-WAITING_TAIL = re.compile(r"\b(?:waiting|wait) (?:for|on|until)\b", re.IGNORECASE)
+# agy runs long commands as background tasks. In headless -p mode nothing wakes the worker when one finishes, so a turn
+# that replies too early ends the lane with SUCCESS and no gates run (two lanes, 2026-12-02). The transcript records
+# each start and ending; the reply's wording proves neither. These patterns are anchored to the start of a record (or
+# of its message) because command output and file views can quote the same text.
+RECORD_TIMES = r"(?:Created At: .*\n)?(?:Completed At: .*\n)?"
+TASK_START = re.compile(RECORD_TIMES + r"Tool is running as a background task with task id: (\S+)\nTask Description: (.*)")
+TASK_CANCELLED = re.compile(RECORD_TIMES + r'Task "([^"]+)" cancelled\.\s*')
+SYSTEM_NOTICE = re.compile(r"[^\[]*\[Message\] timestamp=\S+ sender=(\S+) priority=\S+ content=(.*)")
+TASK_ENDED = re.compile(r'Task id "([^"]+)" (?:finished|was canceled) with result:')
+TASKS_STOPPED = "[Notice] All your subagents and background tasks have been stopped"
 HEADLESS_NOTE = ("This run is headless: nothing wakes you after you reply. Wait for each command you start to finish "
                  "before you reply, and reply only when the task is done or blocked.\n\n")
 DRIFT_NOTE = ("This checkout's dependency files ({files}) differ from the main checkout, whose Python environment you "
               "are using. Tests and checks therefore run on main's packages. Say so in your report, and do not treat a "
               "result that depends on a changed package as proof.\n\n")
-WAITING_PROMPT = ("Your last reply ended while you were waiting on a background command, and nothing wakes you in this "
+WAITING_PROMPT = ("Your last reply came before a background command you started had finished, and nothing wakes you in this "
                   "headless run. Commands started in an ended turn may have stopped with it: check each one now, rerun "
                   "any that did not finish in the foreground, and wait for its output before you reply. Then continue "
                   "the task.\n\n")
@@ -331,6 +337,38 @@ def check_selection(command, variant, effort):
         raise ValueError(f"agy did not confirm {variant} with effort {effort}")
 
 
+def open_tasks(conversation):
+    """IDs of the background commands this conversation started and has no ending for. Wake-up timers do not count:
+    many never report an ending. Resuming a conversation stops its old tasks, and one system notice says so."""
+    transcript = Path.home() / ".gemini/antigravity-cli/brain" / conversation / ".system_generated/logs/transcript.jsonl"
+    pending = set()
+    with transcript.open(encoding="utf-8") as lines:
+        for line in lines:
+            record = json.loads(line)
+            kind, content = record.get("type"), record.get("content")
+            if not isinstance(content, str):
+                continue
+            if kind == "GENERIC" and record.get("status") == "RUNNING":
+                started = TASK_START.match(content)
+                if (started and started[1].startswith(f"{conversation}/")
+                        and not started[2].startswith("Timer:")):
+                    pending.add(started[1])
+            elif kind == "GENERIC":
+                cancelled = TASK_CANCELLED.fullmatch(content)
+                if cancelled:
+                    pending.discard(cancelled[1])
+            elif kind == "SYSTEM_MESSAGE":
+                notice = SYSTEM_NOTICE.match(content)
+                if not notice:
+                    continue
+                ended = TASK_ENDED.match(notice[2])
+                if ended and ended[1] == notice[1]:
+                    pending.discard(ended[1])
+                elif notice[1] == "system" and notice[2].startswith(TASKS_STOPPED):
+                    pending.clear()
+    return pending
+
+
 def run_turn(command, variant, prompt, conversation, session_file):
     args = command + ["--disable-slash-commands", "--output-format", "stream-json", "-p", prompt]
     if conversation:
@@ -380,8 +418,16 @@ def run_turn(command, variant, prompt, conversation, session_file):
         response = str(result.get("response", "")).strip()
         if result.get("denied_actions"):
             return DENIED, conversation
-        if WAITING_TAIL.search(response[-400:]):
+        try:
+            pending = open_tasks(conversation)
+        except (OSError, ValueError, AttributeError) as error:
+            print(f"lane-agy: [DEGRADED] cannot check for unfinished background commands: {error}")
+            pending = set()
+        if pending:
+            print(f"lane-agy: background commands without an ending: {', '.join(sorted(pending))}")
             return WAITING, conversation
+        if not response:
+            raise ValueError("agy reported success with an empty reply")
         return 0, conversation
     error = str(result.get("error", ""))
     quota = quota or bool(QUOTA.search(error))
@@ -444,10 +490,10 @@ def main(resume, prompt):
         if rc == WAITING:
             if conversation and waits < WAITING_CONTINUES:
                 waits += 1
-                print(f"lane-agy: the turn ended while the worker waited on a background command; continuing ({waits}/{WAITING_CONTINUES}).")
+                print(f"lane-agy: the turn ended before its background commands did; continuing ({waits}/{WAITING_CONTINUES}).")
                 attempt_prompt = WAITING_PROMPT + prompt
                 continue
-            print(f"lane-agy: the worker ended {waits + 1} turns waiting on background commands (exit {WAITING}). Run lane resume.")
+            print(f"lane-agy: the worker ended {waits + 1} turns with background commands unfinished (exit {WAITING}). Run lane resume.")
             return WAITING
         if rc == DENIED:
             if conversation and denials < DENIAL_CONTINUES:
