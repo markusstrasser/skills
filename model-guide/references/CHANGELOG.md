@@ -1,5 +1,9 @@
 # Model Guide Changelog
 
+## 2026-12-23 — Working style of Neon and Opus
+
+Added [working-style evidence](BENCHMARKS.md#working-style-neon-and-opus): Cognition's Devin A/B test, two single-task replays, reports of forged turns, and a local check of operator messages and agent transcripts. Routes stay unchanged. New rules: take completion and approvals from logs and real user turns when Neon runs the work, restate what a design must not contain, tell Opus what counts as permission to merge, and ask it for a status line per event. The outside comparisons tested Opus 5.5, so whether Neon should lead long-running work is left to the operator.
+
 ## 2026-12-21 — Grok review axis and Cursor/Grok CLI routes retired
 
 The Cursor agent CLI and the Grok Build CLI were uninstalled (operator). Both routes had been dead since 2026-10-27/28, and reviews have run on Astra or Opus since 2026-10-30. `/critique` now refuses `--axes grok` before dispatch and points to `claude` or `glm`; the `grok_review` profile is gone. Grok 4.7 stays available on the metered xAI API only (`llmx chat -p xai -m grok-4.7`), with its price, context and vendor-score notes kept in [grok-4-7.md](models/grok-4-7.md).

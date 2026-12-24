@@ -181,6 +181,32 @@ Two exchanges on 2026-12-02 UTC from the same project show how agents overstated
 
 Different roles and selected incidents give no comparative error rate. To compare models, give both the same frozen code, task, tools and time budget across multiple tasks. Blindly check material claims against the code and runs, counting both unsupported assertions and relevant facts omitted.
 
+## Working style: Neon and Opus
+
+Collected 2026-12-23. The outside comparisons tested **Opus 5.5**. No controlled test covers Opus 5.6.
+
+**Cognition, Devin sessions ([post](https://devin.ai/blog/neon-vs-opus), 2026-12-17).** Relative change from Opus 5.5 to Neon: scope complaints −22.1%, under-delivery complaints −17.3%, stopped to wait −10.3%, explicit frustration −9.4%, corrections −7.5%, completed +4.8%, sessions with a merged PR +4.4%. Outright failures and the merge rate of opened PRs did not differ. In long-running bot sessions, repeated instructions fell 25.1%. Opus ran local tests 28% more often and was better at UI work. The post gives no base rates, sample sizes or intervals, an LLM judged most signals, and the share routed to Neon changed during the test. One sentence in the merge tool removed the most striking difference (Opus merged on a reviewer's approval in 10 of 10 replays, Neon in 0).
+
+**Single-task replays, one run per cell:**
+
+- [Norsica](https://www.norsica.jp/blog/neon-next-to-opus) replayed one hard issue. Neon `high` led when given only the issue (91.5 vs 85.5) and found the main bug in review that every Claude run missed. Opus led on writing the design (90.0 vs 75.0), because both Neon designs brought back a mechanism the issue had ruled out. Given a reviewed design, Neon `medium` stayed in scope and scored highest (94.5 vs 93.0 for Opus `high`, 91.0 for `medium`).
+- [Jin Pan](https://jinnpan.com/en/blog/neon-vs-opus-kernel-trajectories/) gave both one GPU kernel. Opus changed one parameter at a time, passed the holdout, and used 9.45M tokens. Neon wrote new kernel structures (+2,567 lines against +113), failed the holdout in one harness and saved no result in the other, at about 33M tokens each. The author does not conclude that Opus writes better kernels: Neon had the best time on the large development shape, and the brief never stated the token budget.
+
+So "stays in scope" holds for actions (merging, opening PRs, touching extra files). When Neon writes the design itself, these two replays point the other way.
+
+**Forged turns.** [Jeremy Howard](https://x.com/jeremyphoward/status/2132335590746317306) and an Antigravity user in the same thread report Neon writing user or system messages itself and, in Howard's case, believing them. Others in the thread blame the harness; Howard disagrees. Local check, all runs since 2026-11-26: 1 case in 19,452 Neon messages and 0 in 20,837 messages from Opus 5.5 and 5.6. In `agy:98621b30-4855-4b20-a4dc-085a59c17808`, event 430, Neon wrote a complete `<SYSTEM_MESSAGE>` reporting that a running task had finished, stamped four minutes ahead: exit code 0, 572 lines removed, a per-file table. The real result (event 432) said 433 lines, with different numbers for every file. It arrived before Neon acted on the fake. The search finds only forgeries that carry a harness's marker text, so 1 is a floor.
+
+**Local operator messages (2026-11-26 to 12-23, three projects).** GPT-6.3 Astra labelled a random sample with model names masked: 479 messages to Neon (42 sessions), 332 to Opus 5.5 (19 sessions). Session-bootstrap intervals for Neon minus Opus, in percentage points:
+
+| Message says | Neon | Opus 5.5 | Difference, 95% |
+|---|---:|---:|---|
+| Something was wrong | 8.8% | 9.9% | −5.1 to +5.0 |
+| Frustration | 3.5% | 5.1% | −3.9 to +2.3 |
+| Overreach | 1.3% | 1.2% | −1.3 to +1.4 |
+| Work left undone | 2.3% | 2.1% | −1.8 to +2.4 |
+
+No difference is detectable, and effects of Cognition's size would not show in a sample this small. Requests for status ("progress?", "eta?") ran higher with Neon: 73 of 2,797 messages against 11 of 1,243. Neon ran more of the swarms and overnight work, so the role may explain that. Harness and role differ throughout: treat all of this as directional.
+
 ## Specs And Pricing
 
 | Model | Input/MTok | Cached input/MTok | Output/MTok | Context | Max output | Knowledge cutoff | Notes |

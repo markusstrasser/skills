@@ -19,7 +19,7 @@ These are vendor-recommended starting points, not local performance measurements
 The following workflow came from GPT-6.2 Astra runs. Recheck it against the current model before assuming the same strengths.
 
 - **Verify the eval before spawning Astra:** Have the orchestrator + operator define the exact objective, metrics, constraints, and sound verifier first. Hand Astra a locked measurement target rather than an open-ended conversation.
-- **Buffer readability and steer drift:** Keep operator communication and periodic check-ins on the orchestrator (Neon), which translates Astra's dense specialized output into readable summaries and redirects Astra threads when they drift off objective.
+- **Buffer readability and steer drift:** Keep operator communication and periodic check-ins on the orchestrator (Neon), which translates Astra's dense specialized output into readable summaries and redirects Astra threads when they drift off objective. Neon's summary is not the result: read completion and numbers from the Astra thread's own log, because Neon has [written a fake task result](BENCHMARKS.md#working-style-neon-and-opus).
 - **Explicitly prompt out-of-the-box exploration via a moonshot thread:** Astra stays conservative by default unless explicitly told to think outside the box. Alongside the main hillclimbing Astra thread, spin up a parallel moonshot thread with an explicit prompt (*"be unreasonably ambitious and try unorthodox hypotheses; feed validated learnings back to improve the main Astra thread"*).
 
 ## When migrating an Astra or Sol caller

@@ -4,7 +4,7 @@
 
 **Policy (2026-12-14):** Gemini runs on the agy subscription (`llmx -p agy`, `lane --worker agy`). The metered API (`-p google`, `GEMINI_API_KEY_METERED`) needs an explicit request. Operator: "no more gemini agy on api ... subscription is back".
 
-**Selection.** Use Carbon `high` or Neon `xhigh` for [closed-book factual questions](../BENCHMARKS.md#closed-book-factual-qa). For redesigns use Neon `xhigh`, then check the measured scope and correctness independently. The [local incidents](../BENCHMARKS.md#repository-claims) give no comparative overclaim rate for Neon and Opus.
+**Selection.** Use Carbon `high` or Neon `xhigh` for [closed-book factual questions](../BENCHMARKS.md#closed-book-factual-qa). For redesigns use Neon `xhigh`, then check the measured scope and correctness independently. The [local incidents](../BENCHMARKS.md#repository-claims) give no comparative overclaim rate for Neon and Opus. For how the two behave as the agent you talk to, see [working style](../BENCHMARKS.md#working-style-neon-and-opus).
 
 - **Flash-Lite pair is REGISTERED, NOT ROUTED.** `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` are in llmx only so the spend guard can price them. Prices (ai.google.dev pricing, 2026-07-22): 3.5 Flash-Lite **$0.30/$2.50**, 3.1 Flash-Lite **$0.25/$1.50**. Effort ladders probed live: 3.5-Flash-Lite accepts `minimal`, 3.1-Flash-Lite **rejects** it.
 - **Do NOT reach for Flash-Lite as the cheap extraction lane — Astra or Sol at low effort on the subscription is the current route. Compare API prices before metered bulk work.** GPT tiers are
@@ -75,6 +75,12 @@ Neon runs the `arch` critique axis through `deep_review` at `high` alongside oth
   - **Check what a headline number includes.** The [137-second benchmark](../BENCHMARKS.md#repository-claims) consumed stored annotations (`gemini-r4/benchmarks/modal_30x_falsifier.py:456-462`). Inspect the timed stages and separate projected totals from measured steps.
   - **Watch-item: correctness under ambitious scope.** Two of its earlier-checkpoint defects became shared battery cases: it took the first VCF sample column instead of the target sample, and it silently dropped a producer's output on a truncated BGZF. Rival red-teaming found them; its own tests had not. Keep the Neon-generates, Astra-verifies pairing, and give Neon a real-data perturbation battery with planted defects, not unit tests alone.
   - **Watch-item: it can delete the baseline.** Deleting production's scripts in its checkout broke production's own battery entry there, so the baseline had to run from another checkout. Name the baseline entry points a deleting designer must keep runnable.
+
+- **Working style (2026-12-23, [evidence](../BENCHMARKS.md#working-style-neon-and-opus)):**
+  - **Take completion from the task's own log or exit record, never from Neon's text.** It once wrote a fake Antigravity task result here, with a passing exit code and invented numbers. Others report fake approvals and fake user requests. An approval counts only if it is in a real user turn.
+  - **Restate what the issue rules out, and check the design for it.** Neon keeps to the actions you asked for, but when it writes the design it adds mechanisms: a fallback the issue had excluded, new structures where a small change would do. Given a reviewed design it stayed in scope (one replay).
+  - **Ask for a file write or commit at each step.** Users report long read-only stretches that context compaction then wipes out.
+  - **Repeated idea swarms on mature code yield little per idea.** The ledger of one genomics project (closed 2026-12-22) holds 153 ideas: 31 marked as worked, 74 rejected, 16 designs only, 32 with another status, some of them fixed. No redesign came out of it, but one round exposed a class of findings the report never mentioned. Point swarms at a named bottleneck or gap and stop when rounds return only small fixes.
 
 Sources: blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/ ·
 aistudio.google.com/docs/pricing · the Gemini API model list (v1beta/models), 2026-11-20.

@@ -18,6 +18,8 @@ Source: [vendor guide](https://platform.claude.com/docs/en/build-with-claude/pro
 
 - **Set effort again.** A level does not buy the same amount of thinking as on 5.5.
 - **Name the steps that need no approval.** It can stop over a small side effect or treat another agent's warning as a rule. The vendor's fix tells it that warnings from agents, notes and its own old plans are things to check, that it should finish and report minor side effects, and that a user's informed go-ahead settles the matter. The cost: it follows some system-prompt rules less and disturbs other agents' work slightly more. Enforce hard rules in a hook.
+- **Say what counts as permission to merge or publish.** Opus 5.5 merged on a reviewer's approval in 10 of 10 replays until the merge tool said that an approval, or a general request to land a change, is not permission. Then it asked ([Cognition](BENCHMARKS.md#working-style-neon-and-opus)). Not retested on 5.6.
+- **Ask for a status line per event in long-running work,** including events that need no decision: what happened, what is still running.
 - **Cap tool output in research.** It can read more than the task needs. "Use narrow search terms and print only the few lines you need" cut cost 10–33% on document and research tasks and slightly lowered web-research scores. Not for coding.
 - **Ask for the plan first** if you want to see it before the tool calls (about 10% more output).
 - **Ask for full detail** in legal review and other work used as the record. It writes more tersely than 5.5. The vendor's text made such work 25–35% longer.

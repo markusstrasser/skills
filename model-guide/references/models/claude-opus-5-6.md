@@ -43,6 +43,8 @@ So `low` no longer collapses on research in the vendor's runs. Whether `opus-low
 ## Watch-items
 
 - **Overcaution.** It may delay, narrow or decline safe work without saying so, and it treats rules written by agents as binding. Say which steps need no approval. When it stalls, ask it to step back and consider the goal, then delete the rules it invented.
+- **Asks again for permission it already has (early reports, 2026-12-21).** [Matthew Berman](https://moot.fyi/p/zk8f7fb0rlht0ret4aq10eui/post-by-matthewberman) found it idle after "just go do it" and forgetting approvals. A deadline worked for him. The card also has it crossing a limit in 3.9% of replayed sessions, against 2.9% for Opus 5.5, so name both lists: what needs no approval, and what always does.
+- **Silent when nothing needs deciding (measured on Opus 5.5, not retested).** In Cognition's replay it saw a PR merge, judged correctly that no decision was needed, and stopped without a word in 5 of 6 runs. In long-running work, ask for one status line per event ([evidence](../BENCHMARKS.md#working-style-neon-and-opus)).
 - **Other agents outrank you, sometimes.** Early snapshots sided with other agents' objections against the user. In multi-agent briefs, state that the user's instruction wins.
 - **Task substitution.** Check that the method you asked for is the one that ran, above all when it reports a cheaper route.
 - **Fallback in disguise.** With automatic switching on, a flagged request is answered by an older model. Read the served model on bio, cyber, math and ML work.

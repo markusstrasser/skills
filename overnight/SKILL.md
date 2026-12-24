@@ -48,7 +48,7 @@ Verify the final line count and byte count (`wc -lc <repo>/.claude/mission-state
 
 Before winding down (or after each major milestone overnight), update the `morning_summary` file concisely:
 
-- **Landed:** commits (`git log --oneline`), verified receipts/tests, and delta vs start.
+- **Landed:** commits (`git log --oneline`), verified receipts/tests, and delta vs start. Take each result from git, the task log or the exit record, not from an agent's message: one [reported the result of a task that was still running](../model-guide/references/BENCHMARKS.md#working-style-neon-and-opus).
 - **Spend & quota:** actual `$` spent vs `budget_cap`, any quota reroutes.
 - **Ruled out:** failed hypotheses with root cause (mirrored to `## Graveyard` if durable).
 - **Deferred human decisions:** numbered list of genuine taste/spend/irreversible calls awaiting Markus, each with your recommended option and evidence.
