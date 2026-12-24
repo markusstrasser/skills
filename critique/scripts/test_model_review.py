@@ -125,6 +125,50 @@ class ModelReviewDispatchTest(unittest.TestCase):
         self.assertEqual(result['claude']['exit_code'], 1)
         self.assertEqual(result['claude']['requested_auth'], 'api')
 
+    def _run_claude_override(self, *extra):
+        """main() with a Claude override and a recording transport: (profiles sent, dispatch result, receipt)."""
+        core = model_review.dispatch_core
+        project = self.review_dir / 'project'
+        project.mkdir()
+        (project / 'packet.md').write_text('packet')
+        sent, results = [], []
+        def transport(**kwargs):
+            sent.append(kwargs['profile'])
+            Path(kwargs['output_path']).write_text('No findings.')
+            return {'exit_code': 0, 'size': 12, 'latency': 0, 'error': None}
+        real_dispatch = model_review.dispatch
+        def dispatch(*args, **kwargs):
+            results.append(real_dispatch(*args, **kwargs))
+            return results[-1]
+        argv = ['model-review.py', '--context', str(project / 'packet.md'), '--topic', 'x', '--project', str(project),
+                '--axes', 'claude', '--allow-non-gpt', '--no-scout', '--no-extract',
+                '--model', 'claude=claude-sonnet-5-6', '--effort', 'claude=high', *extra]
+        with (patch.dict(core.PROFILES), patch.dict(model_review.AXES['claude']), patch('sys.argv', argv),
+              patch.object(model_review, '_call_llmx', side_effect=transport),
+              patch.object(model_review, 'dispatch', side_effect=dispatch),
+              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+            model_review.main()
+        receipt = json.loads(next(project.rglob('execution-receipt.json')).read_text())
+        return sent, results[0]['claude'], receipt['axes']['claude']
+
+    def test_claude_override_reaches_the_route_that_runs(self):
+        for extra, provider, auth in (((), 'anthropic', 'subscription'),
+                                      (('--claude-api',), 'anthropic-direct', 'api')):
+            with self.subTest(auth=auth):
+                shutil.rmtree(self.review_dir / 'project', ignore_errors=True)
+                sent, entry, receipt = self._run_claude_override(*extra)
+                self.assertEqual([(p.provider, p.auth, p.model, p.reasoning_effort) for p in sent],
+                                 [(provider, auth, 'claude-sonnet-5-6', 'high')])
+                self.assertIn('claude-sonnet-5-6, effort high', entry['label'])
+                self.assertEqual((receipt['model'], receipt['requested_auth'], receipt['requested_provider']),
+                                 ('claude-sonnet-5-6', auth, provider))
+        self.assertEqual(model_review.AXES['claude']['profile'], 'claude_review')
+
+    def test_claude_api_budget_skip_names_the_overridden_model(self):
+        sent, entry, receipt = self._run_claude_override('--claude-api', '--budget-seconds', '60')
+        self.assertEqual(sent, [])
+        self.assertEqual((entry['requested_model'], receipt['model']), ('claude-sonnet-5-6',) * 2)
+
     def test_claude_default_keeps_subscription_profile(self):
         self.ctx_files['claude'] = self.ctx_files['formal']
         result_stub = MagicMock(status='quota', error_message='limit', latency=0,

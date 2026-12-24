@@ -4053,7 +4053,11 @@ def main() -> int:
 
     args = parser.parse_args()
     api_profile = dispatch_core.PROFILES["deep_review"]
+    claude_profile = AXES["claude"]["profile"]
     try:
+        if args.claude_api:
+            # Set before anything reads the axis, so overrides, budgets, labels and receipts describe the API call.
+            AXES["claude"]["profile"] = "claude_direct_review"
         if not args.gemini_api:
             # Leave room for the CLI context and reply in Antigravity Neon's 512K window.
             dispatch_core.PROFILES["deep_review"] = replace(
@@ -4061,6 +4065,7 @@ def main() -> int:
             )
         return run_review(args, parser)
     finally:
+        AXES["claude"]["profile"] = claude_profile
         dispatch_core.PROFILES["deep_review"] = api_profile
 
 
