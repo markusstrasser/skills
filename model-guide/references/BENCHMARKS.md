@@ -194,18 +194,9 @@ Collected 2026-12-23. The outside comparisons tested **Opus 5.5**. No controlled
 
 So "stays in scope" holds for actions (merging, opening PRs, touching extra files). When Neon writes the design itself, these two replays point the other way.
 
-**Forged turns.** [Jeremy Howard](https://x.com/jeremyphoward/status/2132335590746317306) and an Antigravity user in the same thread report Neon writing user or system messages itself and, in Howard's case, believing them. Others in the thread blame the harness; Howard disagrees. Local check, all runs since 2026-11-26: 1 case in 19,452 Neon messages and 0 in 20,837 messages from Opus 5.5 and 5.6. In `agy:98621b30-4855-4b20-a4dc-085a59c17808`, event 430, Neon wrote a complete `<SYSTEM_MESSAGE>` reporting that a running task had finished, stamped four minutes ahead: exit code 0, 572 lines removed, a per-file table. The real result (event 432) said 433 lines, with different numbers for every file. It arrived before Neon acted on the fake. The search finds only forgeries that carry a harness's marker text, so 1 is a floor.
+**Forged turns.** [Jeremy Howard](https://x.com/jeremyphoward/status/2132335590746317306) and an Antigravity user in the same thread report Neon writing user or system messages itself and, in Howard's case, believing them. Others in the thread blame the harness; Howard disagrees. Local check, all runs since 2026-11-26: 1 case in 19,452 Neon messages and 0 in 27,047 messages from Opus 5.5 and 5.6 (the same search matched 4,189 genuinely injected turns). In `agy:98621b30-4855-4b20-a4dc-085a59c17808`, event 430, Neon wrote a complete `<SYSTEM_MESSAGE>` reporting that a running task had finished, stamped four minutes ahead: exit code 0, 572 lines removed, a per-file table. The real result (event 432) said 433 lines, with different numbers for every file, and the task log never contains 572. With the real result already in context, Neon still added up 1,515 lines (event 434), a total that needs the fake 572. It reported 433 only after counting the lines in the files (event 439). The search finds only forgeries that carry a harness's marker text, so 1 is a floor.
 
-**Local operator messages (2026-11-26 to 12-23, three projects).** GPT-6.3 Astra labelled a random sample with model names masked: 479 messages to Neon (42 sessions), 332 to Opus 5.5 (19 sessions). Session-bootstrap intervals for Neon minus Opus, in percentage points:
-
-| Message says | Neon | Opus 5.5 | Difference, 95% |
-|---|---:|---:|---|
-| Something was wrong | 8.8% | 9.9% | −5.1 to +5.0 |
-| Frustration | 3.5% | 5.1% | −3.9 to +2.3 |
-| Overreach | 1.3% | 1.2% | −1.3 to +1.4 |
-| Work left undone | 2.3% | 2.1% | −1.8 to +2.4 |
-
-No difference is detectable, and effects of Cognition's size would not show in a sample this small. Requests for status ("progress?", "eta?") ran higher with Neon: 73 of 2,797 messages against 11 of 1,243. Neon ran more of the swarms and overnight work, so the role may explain that. Harness and role differ throughout: treat all of this as directional.
+**Local operator messages (2026-11-26 to 12-23, three projects).** A masked labelling pass over 811 messages (GPT-6.3 Astra as judge) found no detectable difference between Neon and Opus 5.5 in corrections, frustration, overreach or unfinished work. The labels were noisy, and the sample is too small to show effects of Cognition's size. Requests for status ("progress?", "eta?"), counted by pattern, ran higher with Neon: 73 of 2,797 messages against 11 of 1,243 with Opus 5.5. Neon ran more of the swarms and overnight work, so the role may explain that. Harness and role differ throughout: treat all of this as directional.
 
 ## Specs And Pricing
 
