@@ -569,11 +569,11 @@ def sync_repo(repo: str, check: bool) -> dict:
 
     # 2. Project hooks -> .codex/hooks.json (paths absolutized)
     phooks = load_project_hooks(repo_dir)
+    hooks_path = codex_dir / "hooks.json"
     if phooks:
         transformed = {"hooks": transform_hooks(phooks, repo_dir)}
         count = sum(len(h.get("hooks", [])) for ms in transformed["hooks"].values() for h in ms)
         result["hooks"] = count
-        hooks_path = codex_dir / "hooks.json"
         new_text = json.dumps(transformed, indent=2) + "\n"
         if check:
             current = hooks_path.read_text() if hooks_path.exists() else ""
@@ -585,6 +585,14 @@ def sync_repo(repo: str, check: bool) -> dict:
             codex_dir.mkdir(exist_ok=True)
             hooks_path.write_text(new_text)
             con.ok(f"{count} project hooks -> .codex/hooks.json (merges with global)")
+    elif hooks_path.exists():
+        # Same contract as reconcile_mcp_config: a hook dropped from Claude must stop in Codex.
+        result["would_update"] += 1
+        if check:
+            con.kv("hooks", "none [WOULD REMOVE stale .codex/hooks.json]")
+        else:
+            hooks_path.unlink()
+            con.ok("no project hooks — stale .codex/hooks.json removed")
     else:
         con.kv("hooks", "no project hooks in .claude/settings.json")
 
@@ -605,6 +613,7 @@ def sync_repo(repo: str, check: bool) -> dict:
             if have:
                 con.kv("skills", ".agents/skills -> .claude/skills (ok)")
             elif check:
+                result["would_update"] += 1
                 con.kv("skills", ".agents/skills MISSING — would link")
             else:
                 (repo_dir / ".agents").mkdir(exist_ok=True)

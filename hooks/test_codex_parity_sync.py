@@ -40,3 +40,31 @@ def test_only_declared_project_servers(tmp_path):
     assert sync.load_project_mcp(project) == {}
     (project / ".mcp.json").write_text('{"mcpServers": {"example": {"command": "test"}}}')
     assert set(sync.load_project_mcp(project)) == {"example"}
+
+
+def test_check_fails_until_removed_hooks_and_missing_skill_links_are_synced(tmp_path, monkeypatch, capsys):
+    """Until 2026-12-23 both passed `--check`, so Codex kept running a hook Claude had dropped."""
+    monkeypatch.setattr(sync, "PROJECTS", tmp_path)
+    repo = tmp_path / sync.REPOS[0]
+    settings = repo / ".claude" / "settings.json"
+    (repo / ".claude" / "skills").mkdir(parents=True)
+    (repo / ".git" / "info").mkdir(parents=True)
+    hook = {"type": "command", "command": "echo ok"}
+    settings.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [hook]}]}}))
+    mirror, link = repo / ".codex" / "hooks.json", repo / ".agents" / "skills"
+
+    def run(*flags):
+        return sync.main(["--repo", repo.name, *flags])
+
+    assert run() == 0 and mirror.exists() and link.is_symlink()
+    assert run("--check") == 0
+
+    settings.write_text(json.dumps({"hooks": {}}))
+    assert run("--check") == 1 and mirror.exists()  # --check reports, never deletes
+    assert run() == 0 and not mirror.exists()
+    assert run("--check") == 0
+
+    link.unlink()
+    assert run("--check") == 1
+    assert run() == 0 and link.is_symlink()
+    assert run("--check") == 0
