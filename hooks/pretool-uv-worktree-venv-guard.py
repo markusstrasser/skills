@@ -165,6 +165,80 @@ def _is_shell_c_command_pos(seg_prefix: str) -> bool:
     return True
 
 
+# Programs whose remaining words are text, patterns or paths. Any other program ahead of a
+# `uv run` is taken for a launcher (`xargs`, `sudo`, `lane run n --`, `$W`, `./wt.sh`): a list of
+# known launchers would miss about 1 in 20 of the real worktree calls it was replayed against.
+_TEXT_COMMANDS = frozenset(
+    "echo printf print grep egrep fgrep rg ag git sed awk cat ls man which type whence alias "
+    "llmx claude codex agentlogs emb".split()
+)
+_RUNNER_OPTION = re.compile(r"-.*|\d+|\{\}|%")
+
+
+def _open_command(prefix: str) -> str:
+    """The unfinished simple command at the end of `prefix`: what follows the innermost open
+    paren or brace, a lone `&`, or a case arm. Closed `$(...)`, `${...}` and backticks collapse
+    to a placeholder, so `X=$(date +%s) ` still reads as one assignment."""
+    levels = [""]
+    i, n = 0, len(prefix)
+    while i < n:
+        ch = prefix[i]
+        if ch == "\\":
+            levels[-1] += " " if prefix[i + 1 : i + 2] == "\n" else prefix[i : i + 2]
+            i += 2
+            continue
+        if ch in "'\"`":
+            j = i + 1
+            while j < n and prefix[j] != ch:
+                j += 2 if ch != "'" and prefix[j] == "\\" else 1
+            levels[-1] += "``" if ch == "`" else prefix[i : j + 1]
+            i = j + 1
+            continue
+        if ch in "({":
+            levels.append("")
+        elif ch in ")}":
+            if len(levels) > 1:
+                levels.pop()
+                levels[-1] += "_"
+            elif ch == ")":
+                levels[-1] = ""
+        elif ch == "&" and prefix[i - 1 : i] not in ("<", ">") and prefix[i + 1 : i + 2] != ">":
+            levels[-1] = ""
+        else:
+            levels[-1] += ch
+        i += 1
+    return levels[-1].strip()
+
+
+def _is_uv_command_pos(prefix: str) -> bool:
+    """True if a `uv run` after `prefix` (its segment so far) is run, not passed as text."""
+    try:
+        toks = shlex.split(_open_command(prefix))
+    except ValueError:
+        return True
+    while not _is_shell_c_command_pos(shlex.join(toks)):
+        head = next(
+            k for k in range(len(toks)) if not _is_shell_c_command_pos(shlex.join(toks[: k + 1]))
+        )
+        if os.path.basename(toks[head]) in _TEXT_COMMANDS:
+            return False
+        rest = head + 1  # a launcher: judge what it launches (`xargs -0 echo uv run`)
+        while rest < len(toks) and _RUNNER_OPTION.fullmatch(toks[rest]):
+            rest += 1
+        toks = toks[rest:]
+    return True
+
+
+def _uv_start(cmd: str, mask: list[bool], start: int) -> int | None:
+    """Where the executable word ending in this `uv` begins (`/opt/homebrew/bin/uv` whole), or
+    None when the word is another program or an argument (`my-uv run`)."""
+    begin = start
+    while begin and (mask[begin - 1] or cmd[begin - 1] not in " \t\r\n;&|()<>`"):
+        begin -= 1
+    word = cmd[begin:start]
+    return begin if not word or word.endswith("/") else None
+
+
 def _resolve(word: str, base: Path | None, names: dict[str, str]) -> Path | None:
     text = word[1:-1] if word[:1] in "'\"" and word[-1:] == word[:1] else word
     if word[:1] != "'":
@@ -293,6 +367,9 @@ def _shared_venv_for_script(
             here = _resolve(match.group(1), here, names)
         else:
             bounds = _segment(spans, start, match.end(), len(cmd))
+            uv_start = _uv_start(cmd, mask, start)
+            if uv_start is None or not _is_uv_command_pos(cmd[bounds[0] : uv_start]):
+                continue
             if chosen_everywhere or bounds[0] in chosen_segments:
                 continue
             segment = cmd[match.end() : bounds[1]]
@@ -310,7 +387,8 @@ def _shared_venv_for_script(
 
 
 def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
-    """The command with each worktree-bound `uv run` prefixed, plus the venvs used; None if unchanged.
+    """The command with each worktree-bound `uv run` prefixed (before the whole executable
+    path, and only where the shell runs it), plus the venvs used; None if unchanged.
 
     Also inspects `bash -c` / `sh -c` / `zsh -lc` payloads (including behind `bgrun ... --`,
     `exec`, subshells `(bash -c ...)`, and command substitutions `OUT=$(bash -c ...)`) and
@@ -357,6 +435,9 @@ def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
                 inserts.append((start, shared))
         elif here is not None:
             bounds = _segment(spans, start, match.end(), len(cmd))
+            uv_start = _uv_start(cmd, mask, start)
+            if uv_start is None or not _is_uv_command_pos(cmd[bounds[0] : uv_start]):
+                continue
             segment = cmd[match.end() : bounds[1]]
             if _NO_PROJECT_ENV.search(segment):
                 continue
@@ -365,7 +446,7 @@ def rewrite(cmd: str, cwd: str) -> tuple[str, list[str]] | None:
             located = _linked_worktree_project(target) if target is not None else None
             shared = shared_env(*located) if located else None
             if shared is not None:
-                inserts.append((start, shared))
+                inserts.append((uv_start, shared))
     if not inserts:
         return None
     out = cmd

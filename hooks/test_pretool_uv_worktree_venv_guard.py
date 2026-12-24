@@ -89,6 +89,52 @@ def test_rewrites_uv_run_bound_for_a_linked_worktree() -> None:
         )
 
 
+def test_prefix_goes_before_the_whole_executable_wherever_the_shell_runs_it() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        main, wt = _repo(Path(tmp))
+        prefix = _prefix(main)
+        for before, uv in (
+            ("", "/opt/homebrew/bin/uv"),
+            ("", "~/.local/bin/uv"),
+            ("", '"$HOME"/.local/bin/uv'),
+            ("exec ", "/opt/homebrew/bin/uv"),
+            ("timeout 60 ", "uv"),
+            ("timeout 60 \\\n  ", "uv"),
+            ("X=$(date +%s) ", "uv"),
+            ("sleep 1 & ", "uv"),
+            ("make > log 2>&1 & ", "uv"),
+            ("if ", "uv"),
+            ("out=$(", "uv"),
+            ("f() { ", "uv"),
+            ("case $x in a) ", "uv"),
+            ("ls | xargs -n 1 ", "uv"),
+            ("sudo ", "uv"),
+            ("/usr/bin/time -l ", "uv"),
+            ("lane run n -- ", "uv"),
+            ("$W ", "uv"),
+            ("./wt.sh logs/a.log ", "uv"),
+            ("find . -name '*.py' -exec ", "uv"),
+        ):
+            command = f"{before}{uv} run pytest"
+            assert _command(_run(command, wt)) == f"{before}{prefix}{uv} run pytest", command
+
+
+def test_uv_run_as_an_argument_is_left_alone() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        _, wt = _repo(Path(tmp))
+        for command in (
+            "echo uv run pytest",
+            "cd . && echo uv run pytest",
+            "echo -- uv run pytest",
+            "time echo uv run pytest",
+            "ls | xargs echo uv run",
+            "rg uv run docs",
+            "my-uv run pytest",
+            "bash -c 'echo uv run pytest'",
+        ):
+            assert _run(command, wt) == {}, command
+
+
 def test_passes_where_a_separate_environment_is_right_or_unknown() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         main, wt = _repo(Path(tmp))
