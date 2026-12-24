@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import sys
+import types
 
 import pytest
 
@@ -53,3 +54,17 @@ def test_quota_429_is_capacity_only_when_agy_marks_it_retryable(monkeypatch, tmp
     rc, conversation = module.run_turn([str(fake)], "gemini-4-neon-xhigh", "p", "", tmp_path / "s")
     assert rc == expected
     assert conversation == CONV
+
+
+def test_capacity_budget_counts_waiting_and_not_work(monkeypatch, tmp_path):
+    # Two capacity errors 25 minutes of work apart used to end the lane after a single 5 s wait.
+    module, fake = load(monkeypatch, tmp_path, retryable=True)
+    for key, value in {"LANE_HOME": str(tmp_path), "LANE_NAME": "t", "LANE_AGY_EFFORT": "xhigh",
+                       "LANE_AGY_MODEL": "neon", "LANE_AGY_CAPACITY_WAIT_S": "40"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(module, "worker_command", lambda model, effort: ("gemini-4-neon-xhigh", [str(fake)]))
+    monkeypatch.setattr(module, "check_selection", lambda *args: None)
+    clock, sleeps = iter(range(0, 10**6, 1500)), []
+    monkeypatch.setattr(module, "time", types.SimpleNamespace(monotonic=lambda: next(clock), sleep=sleeps.append))
+    assert module.main("false", "task") == 85
+    assert sleeps == [5, 10, 20]

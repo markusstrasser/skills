@@ -471,7 +471,7 @@ def main(resume, prompt):
                 print(f"lane-agy: [DEGRADED] dependency files differ from the main checkout ({drift}); gates run on main's packages")
                 prompt = DRIFT_NOTE.format(files=drift) + prompt
 
-    deadline = None
+    waited = 0  # seconds slept on capacity errors; working time does not use up the budget
     wait_limit = max(0, int(os.environ.get("LANE_AGY_CAPACITY_WAIT_S", "1200")))
     delay = 5
     prompt = HEADLESS_NOTE + prompt
@@ -507,15 +507,13 @@ def main(resume, prompt):
             print("lane-agy: Antigravity usage quota exhausted (exit 86). After it resets, run lane resume.")
         if rc != 85:
             return rc
-        now = time.monotonic()
-        if deadline is None:
-            deadline = now + wait_limit
-        if now + delay > deadline:
+        if waited + delay > wait_limit:
             print(f"lane-agy: capacity retry budget of {wait_limit}s exhausted (exit 85). Run lane resume.")
             return 85
         print(f"lane-agy: Antigravity is at capacity or rate-limiting. Retrying in {delay}s.")
         print(json.dumps({"type": "system", "subtype": "api_retry", "retry_delay_ms": delay * 1000}), flush=True)
         time.sleep(delay)
+        waited += delay
         delay = min(delay * 2, 120)
         if conversation:
             attempt_prompt = "The previous turn hit a capacity limit. Continue the task where you stopped.\n\n" + prompt
