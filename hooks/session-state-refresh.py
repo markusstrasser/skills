@@ -24,8 +24,9 @@ What it emits (only what is present & relevant; typically ~120-250 tokens):
                        per-session offset cursor, never echoes own sender).
 
 Cadence:
-  - `SessionStart` / `PostCompact`: emit Mission State + Live Seats + Capacity + Live
-    Peers (if any) + any Collision Banner + any unread Inbox.
+  - `SessionStart` (also fires right after a compaction): emit Mission State + Live Seats +
+    Capacity + Live Peers (if any) + any Collision Banner + any unread Inbox.
+  - `PostCompact`: nothing. Its output never reaches the model.
   - `UserPromptSubmit` / `PreInvocation`:
       * ALWAYS drain unread peer inbox messages immediately (plus collision banner if
         an unread message or newly-appeared live peer flags a collision/wrong-repo).
@@ -888,6 +889,8 @@ def _drain_inbox_with_alerts(
             ts_label = raw_ts[5:16].replace("T", " ") if len(raw_ts) >= 16 else raw_ts
             prefix = f"[{ts_label} from {sender}]" if ts_label else f"[from {sender}]"
             entry = f"- {prefix} {msg[:INBOX_MAX_CHARS_PER_MSG]}"
+            if len(msg) > INBOX_MAX_CHARS_PER_MSG:
+                entry += f" [cut at {INBOX_MAX_CHARS_PER_MSG} of {len(msg)} characters; full text in {path}]"
             if is_broadcast:
                 broadcast_drained.append(entry)
             else:
@@ -908,7 +911,11 @@ def _drain_inbox_with_alerts(
 
     capped_broadcasts = _cap_broadcast_lines(broadcast_drained, project)
     # Direct <sid8> handoff messages keep their full 800-char limit and are never starved by broadcasts.
-    return capped_broadcasts + direct_drained[-INBOX_MAX_MSGS:], alerts[-4:]
+    older = len(direct_drained) - INBOX_MAX_MSGS
+    if older > 0:
+        note = f"- (+{older} older unread in {inbox_dir / f'{sid8}.jsonl'})"
+        direct_drained = [note, *direct_drained[-INBOX_MAX_MSGS:]]
+    return capped_broadcasts + direct_drained, alerts[-4:]
 
 
 def _drain_inbox(
@@ -960,6 +967,11 @@ def post_inbox_message(
 def handle_payload(env: dict[str, Any], *, now: float | None = None) -> dict[str, Any]:
     now_ts = time.time() if now is None else now
     event = str(env.get("hook_event_name") or "UserPromptSubmit")
+    if event == "PostCompact":
+        # Neither Claude nor Codex shows PostCompact output to the model. Draining the inbox here
+        # marked peer notes read that nobody saw (0 of 35 delivered to compacting Codex sessions,
+        # 2026-12). SessionStart fires seconds later and delivers them.
+        return {}
     cwd = str(env.get("cwd") or os.getcwd())
     sid = str(env.get("session_id") or _resolve_env_session_id() or "default")
     sid8 = sid[:8]
@@ -969,7 +981,7 @@ def handle_payload(env: dict[str, Any], *, now: float | None = None) -> dict[str
     mission_text, mission_mtime = _read_mission_state(root)
     mission_changed = bool(mission_text) and mission_mtime > float(state.get("mission_mtime", 0.0) or 0.0)
 
-    is_start = event in ("SessionStart", "PostCompact")
+    is_start = event == "SessionStart"
     if is_start:
         state["turns"] = 0
         do_refresh = True

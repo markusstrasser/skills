@@ -119,6 +119,46 @@ def test_peer_inbox_delivers_once_and_skips_self_echo(monkeypatch, tmp_path: Pat
     assert "check bench.py line 42" not in re_start["hookSpecificOutput"]["additionalContext"]
 
 
+def test_a_note_posted_before_a_compaction_reaches_the_model(monkeypatch, tmp_path: Path):
+    """PostCompact output is never shown to the model. Until 2026-12-23 that event drained the inbox, so
+    the SessionStart that follows found nothing unread and the note was lost without a trace."""
+    _setup_env(monkeypatch, tmp_path)
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    mod = _load_mod()
+    mod.post_inbox_message(str(repo), "operator ruling: keep both", to="aaaa1111", sender="bbbb2222")
+    event = {"cwd": str(repo), "session_id": "aaaa1111"}
+    assert mod.handle_payload({"hook_event_name": "PostCompact", **event}) == {}
+    out = mod.handle_payload({"hook_event_name": "SessionStart", "source": "compact", **event})
+    assert "operator ruling: keep both" in out["hookSpecificOutput"]["additionalContext"]
+
+
+def test_a_cut_or_dropped_direct_note_names_the_file_that_holds_it(monkeypatch, tmp_path: Path):
+    _setup_env(monkeypatch, tmp_path)
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    mod = _load_mod()
+
+    def drain(sid8: str) -> str:
+        out = mod.handle_payload({"hook_event_name": "UserPromptSubmit", "cwd": str(repo), "session_id": sid8})
+        return out["hookSpecificOutput"]["additionalContext"]
+
+    path = mod.post_inbox_message(str(repo), "x" * 900 + " END", to="aaaa1111", sender="bbbb2222")
+    ctx = drain("aaaa1111")
+    assert " END" not in ctx
+    assert f"[cut at 800 of 904 characters; full text in {path}]" in ctx
+
+    for i in range(10):
+        path = mod.post_inbox_message(str(repo), f"note-{i}.", to="cccc3333", sender="bbbb2222")
+    ctx = drain("cccc3333")
+    assert [i for i in range(10) if f"note-{i}." in ctx] == list(range(2, 10))
+    assert f"(+2 older unread in {path})" in ctx
+
+    mod.post_inbox_message(str(repo), "short", to="dddd4444", sender="bbbb2222")
+    ctx = drain("dddd4444")
+    assert "[cut at" not in ctx and "older unread" not in ctx
+
+
 def test_peer_inbox_drops_stale_broadcasts_and_shows_date(monkeypatch, tmp_path: Path):
     _, inbox_dir, _ = _setup_env(monkeypatch, tmp_path)
     repo = tmp_path / "demo-repo"
@@ -241,7 +281,7 @@ def test_mission_state_line_truncation_preserves_heading_graveyard(monkeypatch, 
 
     mod = _load_mod()
     out = mod.handle_payload(
-        {"hook_event_name": "PostCompact", "cwd": str(repo), "session_id": "trunc2222"}
+        {"hook_event_name": "SessionStart", "cwd": str(repo), "session_id": "trunc2222"}
     )
     ctx = out["hookSpecificOutput"]["additionalContext"]
     assert "## Graveyard" in ctx
