@@ -189,7 +189,10 @@ def lint_settings(files: list[Path], *, check_coverage: bool) -> list[SmokeResul
             out.append(SmokeResult(str(path), "settings", "<all>", "", 1, "fail", str(exc)))
             continue
         # Discover new hooks without running code from an unreviewed checkout.
-        if check_coverage and refs and path != GLOBAL_SETTINGS and path.parent.parent.name not in SMOKE_REPOS:
+        # A project with a root ARCHIVED.md needs no coverage.
+        project = path.parent.parent
+        if (check_coverage and refs and path != GLOBAL_SETTINGS and project.name not in SMOKE_REPOS
+                and not (project / "ARCHIVED.md").is_file()):
             out.append(SmokeResult(
                 str(path), "coverage", "<all>", "", 1, "fail",
                 "Command hooks outside the smoke set. Review before adding this project to SMOKE_REPOS.",

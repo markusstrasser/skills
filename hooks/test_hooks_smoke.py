@@ -33,9 +33,11 @@ def test_default_smoke_covers_only_reviewed_projects_once(tmp_path, monkeypatch)
 
     monkeypatch.setattr(smoke, "HOME", tmp_path)
     files = []
-    for name in ("hutter", "iq-sex-differences", "unreviewed"):
+    for name in ("hutter", "iq-sex-differences", "archived", "unreviewed"):
         folder = tmp_path / "Projects" / name / ".claude"
         folder.mkdir(parents=True)
+        if name == "archived":
+            (folder.parent / "ARCHIVED.md").write_text("Work moved elsewhere.\n")
         files.append(write_settings(folder, f"echo {name}"))
     hooks, _, _ = smoke.collect(None, True)
     assert sorted(h.command for h in hooks) == ["echo hutter", "echo iq-sex-differences"]
