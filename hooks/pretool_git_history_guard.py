@@ -162,8 +162,21 @@ def _resolve_dir(word, base, shell_vars, environ):
     return os.path.normpath(os.path.join(base, value))
 
 
-def find_ops(commands, base_dir, environ) -> list[HistoryOp]:
-    """Walk the dispatcher's simple commands in order, tracking cd and assignments.
+@dataclass
+class GitCall:
+    """One git invocation: subcommand, its words, and the directory it runs in."""
+
+    sub: str | None
+    args: list
+    target_dir: str | None  # None: the directory could not be resolved
+    git_opts: list[str]  # --git-dir / --work-tree
+    git_env: dict[str, str]  # GIT_DIR and friends set on this command
+    shell_vars: dict = field(default_factory=dict)
+    arg_dir: str | None = None  # directory after -C, whether or not the repo options resolved
+
+
+def iter_git_calls(commands, base_dir, environ):
+    """Yield a GitCall per git command, tracking cd and assignments in order.
 
     ``commands`` holds ``(kind, assignments, argv)`` triples from the dispatcher's
     ``_simple_commands``; ``push``/``pop`` mark a subshell so its ``cd`` is undone.
@@ -171,7 +184,6 @@ def find_ops(commands, base_dir, environ) -> list[HistoryOp]:
     cwd = os.path.normpath(base_dir) if base_dir else None
     shell_vars: dict[str, str | None] = {}
     stack: list[tuple[str | None, dict]] = []
-    ops: list[HistoryOp] = []
     for kind, assigns, argv in commands:
         if kind == "push":
             stack.append((cwd, dict(shell_vars)))
@@ -201,16 +213,21 @@ def find_ops(commands, base_dir, environ) -> list[HistoryOp]:
             cwd = None
             continue
         if prog == "git":
-            op = _parse_git(argv[1:], assigns, cwd, shell_vars, environ)
-            if op is not None:
-                ops.append(op)
-    return ops
+            call = _parse_git(argv[1:], assigns, cwd, shell_vars, environ)
+            if call is not None:
+                yield call
+
+
+def find_ops(commands, base_dir, environ) -> list[HistoryOp]:
+    """The history-rewriting git calls among the dispatcher's simple commands."""
+    ops = (_history_op(call, environ) for call in iter_git_calls(commands, base_dir, environ))
+    return [op for op in ops if op is not None]
 
 
 # ── git argument semantics ──────────────────────────────────────────────────
 
 
-def _parse_git(args, assigns, cwd, shell_vars, environ) -> HistoryOp | None:
+def _parse_git(args, assigns, cwd, shell_vars, environ) -> GitCall | None:
     target = cwd
     resolved = True
     git_opts: list[str] = []
@@ -247,26 +264,54 @@ def _parse_git(args, assigns, cwd, shell_vars, environ) -> HistoryOp | None:
         break
     if j >= len(args):
         return None
-    sub, rest = args[j], args[j + 1 :]
-    if sub == "commit":
-        op = _amend_op(rest)
-    elif sub == "reset":
-        op = _reset_op(rest, shell_vars, environ, target)
-    elif sub == "rebase":
-        op = _rebase_op(rest, shell_vars, environ, target)
-    else:
-        return None
-    if op is None:
-        return None
+    git_env: dict[str, str] = {}
     for name in _GIT_REPO_ENV:
         if name in assigns:
             value = _expand(assigns[name], shell_vars, environ, target)
             resolved = resolved and value is not None
-            op.git_env[name] = value or ""
-    op.git_opts = git_opts
-    op.target_dir = target if resolved else None
+            git_env[name] = value or ""
+    return GitCall(
+        args[j], args[j + 1 :], target if resolved else None, git_opts, git_env,
+        dict(shell_vars), target,
+    )
+
+
+def _history_op(call: GitCall, environ) -> HistoryOp | None:
+    sub, rest = call.sub, call.args
+    if sub == "commit":
+        op = _amend_op(rest)
+    elif sub == "reset":
+        op = _reset_op(rest, call.shell_vars, environ, call.arg_dir)
+    elif sub == "rebase":
+        op = _rebase_op(rest, call.shell_vars, environ, call.arg_dir)
+    else:
+        return None
+    if op is None:
+        return None
+    op.git_env = call.git_env
+    op.git_opts = call.git_opts
+    op.target_dir = call.target_dir
     op.display = " ".join(["git", sub, *(w if w is not None else "…" for w in rest)])[:100]
     return op
+
+
+def restore_touches_worktree(args) -> bool:
+    """False for `git restore --staged` without --worktree: that only unstages."""
+    staged = worktree = False
+    for word in args:
+        if word is None:
+            continue
+        if word == "--":
+            break
+        if word == "--staged":
+            staged = True
+        elif word == "--worktree":
+            worktree = True
+        elif re.match(r"-[A-Za-z]", word):
+            cluster = word[1:].split("s", 1)[0]  # -s takes the rest as its tree
+            staged = staged or "S" in cluster
+            worktree = worktree or "W" in cluster
+    return worktree or not staged
 
 
 def _skip_short_cluster(cluster: str, value_letters: set[str]) -> int:

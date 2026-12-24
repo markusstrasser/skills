@@ -117,6 +117,16 @@ if "--" in tokens:
     done
 }
 
+# `git restore --staged` without --worktree only unstages: nothing is lost. Options are
+# read from the first simple command, before any `--`.
+_restore_only_unstages() {
+    local seg="${1%%[;&|]*}"
+    seg="${seg%% -- *} "
+    [[ "$seg" =~ [[:space:]](--staged|-[A-RT-Za-rt-z]*S[A-Za-z]*)[[:space:]] ]] || return 1
+    [[ "$seg" =~ [[:space:]](--worktree|-[A-Za-rt-z]*W[A-Za-z]*)[[:space:]] ]] && return 1
+    return 0
+}
+
 # Block dangerous git patterns that sweep in or destroy other agents' changes:
 # - git add -A / --all / . — sweeps all changes
 # - git add -p — interactive staging shows hunks from all agents' modifications
@@ -128,7 +138,13 @@ if "--" in tokens:
 #   staged.
 if echo "$CMD_FIRST" | grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?add[[:space:]]+(-A|--all|-p|--patch|\.[[:space:]]*$|\.[[:space:]]*&&)'; then
     : # dangerous add — continue to check
-elif echo "$CMD_FIRST" | grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(checkout[[:space:]]+--|restore[[:space:]])'; then
+elif echo "$CMD_FIRST" | grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(checkout[[:space:]]+--([[:space:]]|$)|restore[[:space:]])'; then
+    # pretool-bash-dispatch.py sends each discard here as its own command with the
+    # directory it runs in, so one after a `cd` is judged too.
+    if [[ "$CMD_FIRST" =~ ^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?restore[[:space:]] ]] \
+       && _restore_only_unstages "$CMD_FIRST"; then
+        exit 0
+    fi
     : # destructive discard — continue to check
 elif echo "$CMD_FIRST" | grep -qE '^[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?commit([[:space:]]|$)'; then
     # Allow safe forms that scope the commit explicitly:

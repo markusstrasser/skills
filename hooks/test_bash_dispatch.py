@@ -2546,3 +2546,99 @@ def test_modal_gates_share_ast_classifier_and_resolve_shell_vars(sandbox, tmp_pa
     ctx = d_aud.get("additionalContext") or ""
     assert "capture_output=True" in ctx
     assert "subprocess.run(timeout=)" in ctx
+
+
+# ---------------------------------------------------------------------------
+# Working-tree discards beside a live peer (multiagent-commit-guard)
+# ---------------------------------------------------------------------------
+
+
+def _seeded_repo(path, env):
+    path.mkdir()
+    for args in (
+        ["init", "-q"],
+        ["config", "user.email", "t@t.co"],
+        ["config", "user.name", "t"],
+    ):
+        subprocess.run(["git", *args], cwd=path, env=env, check=True)
+    (path / "a.txt").write_text("base\n")
+    subprocess.run(["git", "add", "a.txt"], cwd=path, env=env, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=path, env=env, check=True)
+    return path
+
+
+@pytest.fixture
+def peer_repos(sandbox, tmp_path):
+    """`shared` holds one live peer; its clone and its linked worktree hold none."""
+    env = sandbox["env"]
+    shared = _seeded_repo(tmp_path / "shared", env)
+    clone, linked = tmp_path / "clone", tmp_path / "linked"
+    subprocess.run(["git", "clone", "-q", str(shared), str(clone)], env=env, check=True)
+    subprocess.run(
+        ["git", "worktree", "add", "-q", "--detach", str(linked)], cwd=shared, env=env, check=True
+    )
+    fake = tmp_path / "peers.sh"
+    fake.write_text(
+        '#!/bin/sh\ncase "$(cd "$1" && pwd -P)" in\n'
+        f'"{os.path.realpath(shared)}"|"{os.path.realpath(linked)}") echo 1 ;;\n*) echo 0 ;;\nesac\n'
+    )
+    fake.chmod(0o755)
+    return {**sandbox, "env": {**env, "PEER_SESSION_COUNT_BIN": str(fake)},
+            "shared": str(shared), "clone": str(clone), "linked": str(linked)}
+
+
+def _exit_in(sb, command, cwd):
+    envelope = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}
+    return run_dispatcher(envelope, sb["env"], cwd)["exit_code"]
+
+
+@pytest.mark.parametrize("discard", [
+    "git checkout -- a.txt",
+    "git restore a.txt",
+    "git restore --staged --worktree a.txt",
+    "git restore -SW a.txt",
+    "git restore --source=HEAD a.txt",
+])
+def test_discard_beside_a_peer_blocks_wherever_it_is_launched_from(peer_repos, discard):
+    sb = peer_repos
+    shared, clone = sb["shared"], sb["clone"]
+    assert _exit_in(sb, discard, shared) == 2
+    assert _exit_in(sb, f"cd {shared} && {discard}", clone) == 2
+    assert _exit_in(sb, f"cd {shared}\n{discard}", clone) == 2
+    assert _exit_in(sb, discard.replace("git ", f"git -C {shared} ", 1), clone) == 2
+    assert _exit_in(sb, f"cd .. && cd shared && {discard}", clone) == 2
+
+
+@pytest.mark.parametrize("discard", ["git checkout -- a.txt", "git restore a.txt"])
+def test_discard_without_a_peer_in_that_checkout_passes(peer_repos, discard):
+    sb = peer_repos
+    shared = sb["shared"]
+    for target in (sb["clone"], sb["linked"]):
+        assert _exit_in(sb, discard, target) == 0
+        assert _exit_in(sb, f"cd {target} && {discard}", shared) == 0
+        assert _exit_in(sb, discard.replace("git ", f"git -C {target} ", 1), shared) == 0
+    # The target does not exist yet, or cannot be read: never judge the session's repo instead.
+    assert _exit_in(sb, f"git clone -q {shared} new && cd new && {discard}", shared) == 0
+    assert _exit_in(sb, f'cd "$(mktemp -d)" && {discard}', shared) == 0
+
+
+@pytest.mark.parametrize("command", [
+    "git restore --staged a.txt",
+    "git restore -S a.txt",
+    "git restore --staged add.py",  # `add` sends the raw command to the guard as well
+    "git restore --staged a.txt && git commit -m x -- a.txt",
+    "git checkout main",
+    "git checkout -b topic",
+    "git checkout --detach",
+    "echo 'git checkout -- a.txt'",
+    "git log --grep 'cd x && git restore a.txt'",
+])
+def test_commands_that_discard_nothing_pass_beside_a_peer(peer_repos, command):
+    assert _exit_in(peer_repos, command, peer_repos["shared"]) == 0
+
+
+def test_bare_commit_after_cd_stays_as_permissive_as_before(peer_repos):
+    sb = peer_repos
+    assert _exit_in(sb, "git commit -m x", sb["shared"]) == 2
+    assert _exit_in(sb, f"cd {sb['shared']} && git commit -m x", sb["shared"]) == 0
+    assert _exit_in(sb, "git status\ngit commit -m x", sb["shared"]) == 0

@@ -1109,6 +1109,7 @@ def make_subprocess_gate(path: str, *, cwd_from_envelope: bool = False, timeout:
 _GIT_WORD_RE = re.compile(r"\bgit\b")
 _GIT_COMMIT_ADD_RE = re.compile(r"\b(?:commit|add)\b")
 _GIT_DESTRUCTIVE_RE = re.compile(r"\b(?:reset|checkout|revert)\b")
+_GIT_DISCARD_RE = re.compile(r"\b(?:checkout|restore)\b")
 _GIT_DASH_C_RE = re.compile(r"\bgit\s+-C\s+([^\s;|&]+)")
 _run_git_stale_lock = make_subprocess_gate(
     str(HOOKS_DIR / "pretool-git-stale-lock.sh"), cwd_from_envelope=True, timeout=10
@@ -1201,11 +1202,64 @@ def gate_git_stale_lock(raw_payload: str) -> GateResult:
     return GateResult(0, "", "")
 
 
+def _git_calls(raw_payload: str, cmd: str) -> list:
+    """Every git call in the command with the directory it runs in (cd, -C, subshells).
+
+    Raises ValueError on a command the shell scanner cannot read; callers fail open."""
+    mod = _load_module(HOOKS_DIR / "pretool_git_history_guard.py", "pretool_git_history_guard")
+    base = _envelope_dir(raw_payload) or os.getcwd()
+    return list(mod.iter_git_calls(_simple_commands(cmd), base, os.environ))
+
+
+def _is_worktree_discard(call) -> bool:
+    """`git checkout -- <paths>`, or a `git restore` that writes the working tree."""
+    if call.sub == "checkout":
+        return call.args[:1] == ["--"]
+    if call.sub != "restore":
+        return False
+    mod = _load_module(HOOKS_DIR / "pretool_git_history_guard.py", "pretool_git_history_guard")
+    return mod.restore_touches_worktree(call.args)
+
+
+def _check_git_discards(raw_payload: str, cmd: str) -> GateResult:
+    """Ask the multi-agent guard about each discard, in the checkout it would run in.
+
+    The guard reads only a command that starts with git, and commits after a `cd` must stay
+    as permissive as that makes them. So each discard is sent on its own, with its resolved
+    directory as workdir. An unresolved or missing directory, a non-repository and a linked
+    worktree pass without a subprocess."""
+    seen = set()
+    for call in _git_calls(raw_payload, cmd):
+        target = call.target_dir
+        if not _is_worktree_discard(call) or call.git_opts or call.git_env:
+            continue
+        if target is None or target in seen or not os.path.isdir(target):
+            continue
+        seen.add(target)
+        git_dir, common_dir = _find_git_dirs(target)
+        if git_dir is None or os.path.realpath(git_dir) != os.path.realpath(common_dir):
+            continue
+        payload = json.loads(raw_payload)
+        words = ["git", call.sub, *(w if w is not None else "$_" for w in call.args)]
+        payload["tool_input"] = {"command": shlex.join(words), "workdir": target}
+        result = _run_multiagent_commit_guard(json.dumps(payload))
+        if result.code != 0:
+            return result
+    return GateResult(0, "", "")
+
+
 def gate_multiagent_commit_guard(raw_payload: str) -> GateResult:
     try:
         cmd = _jqlike_cmd(json.loads(raw_payload))
     except Exception:
         cmd = ""
+    if _GIT_DISCARD_RE.search(cmd):
+        try:
+            result = _check_git_discards(raw_payload, cmd)
+        except Exception:
+            result = GateResult(0, "", "")
+        if result.code != 0:
+            return result
     if not _GIT_COMMIT_ADD_RE.search(cmd):
         return GateResult(0, "", "")
     return _run_multiagent_commit_guard(raw_payload)
