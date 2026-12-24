@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 HOOK = Path(__file__).resolve().parent / "transcript-telemetry-alarm.py"
@@ -57,6 +58,36 @@ def test_slow_local_harness_bg_task_triggers_once_and_excludes_llmx(monkeypatch,
 
     # Re-reading same file with no new lines -> silent (incremental cursor)
     assert mod.handle_payload({"conversationId": "s1", "transcriptPath": str(tr), "cwd": str(tmp_path)}, now=now + 5) == {}
+
+
+def test_canceled_bg_task_still_counts_as_slow(monkeypatch, tmp_path: Path):
+    """agy reports a killed task as `was canceled with result:`. Until 2026-12-23 only `finished` was
+    read, so a harness that was killed for being slow never raised the speed alarm."""
+    monkeypatch.setenv("TRANSCRIPT_TELEMETRY_DIR", str(tmp_path / "state"))
+    mod = _load_mod()
+    tr = tmp_path / "transcript.jsonl"
+    _append(tr, {
+        "type": "GENERIC",
+        "created_at": "2026-12-03T10:00:00Z",
+        "content": "Tool is running as a background task with task id: c1/task-1 Task Description: cargo nextest run",
+    })
+    _append(tr, {
+        "type": "SYSTEM_MESSAGE",
+        "created_at": "2026-12-03T10:09:33Z",
+        "content": '[Message] timestamp=2026-12-03T10:09:33Z sender=c1/task-1 content=Task id "c1/task-1" was canceled with result:\nTool execution was canceled\nExit code: 0',
+    })
+    events, state = [], mod.default_adapter_state()
+    for line in tr.read_text().splitlines():
+        sys.modules["transcript_event_adapter"]._process_agy_obj(json.loads(line), state, 0.0, events)
+    (done,) = [e for e in events if isinstance(e, mod.ToolFinished)]
+    assert done.duration_s == 573.0
+    assert done.exit_code is None  # neither a pass that clears failure strikes nor a failure that adds one
+    assert state["bg_starts"] == {}
+
+    out = mod.handle_payload(
+        {"conversationId": "c1", "transcriptPath": str(tr), "cwd": str(tmp_path)}, now=1_800_000_000.0
+    )
+    assert "HARNESS SPEED ALARM (cargo, 9.6 min" in out["injectSteps"][0]["systemMessage"]["systemMessage"]
 
 
 def test_slow_repeat_120s_triggers_on_second_run(monkeypatch, tmp_path: Path):

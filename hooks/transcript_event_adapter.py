@@ -71,7 +71,7 @@ _BG_START_RE = re.compile(
     r"Tool is running as a background task with task id:\s*([A-Za-z0-9._/-]+)(?:\s+Task Description:\s*(.*))?",
     re.DOTALL,
 )
-_BG_DONE_RE = re.compile(r'Task id "([^"]+)" finished with result:')
+_BG_DONE_RE = re.compile(r'Task id "([^"]+)" (finished|was cancell?ed) with result:')
 _MSG_TS_RE = re.compile(r"timestamp=(\S+)")
 _EXIT_CODE_RE = re.compile(
     r"^(?:Command exited with code|Exit code:?|Process exited with code)\s+(-?\d+)\.?\s*$",
@@ -556,8 +556,6 @@ def _process_agy_obj(
         return True
 
     if t == "SYSTEM_MESSAGE":
-        if "finished with result:" not in c:
-            return True
         m = _BG_DONE_RE.search(c)
         if not m:
             return True
@@ -576,7 +574,8 @@ def _process_agy_obj(
             dur_s = max(0.0, end_ts - t0_bg)
         elif isinstance(entry, str):
             cmd = entry
-        m_exit = _EXIT_CODE_RE.search(c[:800])
+        # A canceled task ran for this long but never returned, so it has no exit code.
+        m_exit = _EXIT_CODE_RE.search(c[:800]) if m.group(2) == "finished" else None
         exit_code = int(m_exit.group(1)) if m_exit else None
         out.append(
             ToolFinished(
