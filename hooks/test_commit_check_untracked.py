@@ -56,7 +56,7 @@ def test_cd_pathspec_commit_names_the_untracked_files():
     with tempfile.TemporaryDirectory() as t:
         repo, root, home = setup(t)
         out = parse(f"cd {repo} && git commit -q -F - -- lane" + MESSAGE, root, home)
-        assert out.startswith("WARN:"), out
+        assert out.startswith("UNTRACKED:"), out
         assert "2 untracked file(s)" in out
         assert "lane/RESULT.md" in out and "lane/derived/out.csv" in out
         assert "raw.csv" not in out  # ignored files are not flagged
@@ -66,7 +66,7 @@ def test_dash_c_commit_with_a_variable_pathspec():
     with tempfile.TemporaryDirectory() as t:
         repo, root, home = setup(t)
         out = parse(f'P="lane"; git -C {repo} commit -q -F - -- $P/derived' + MESSAGE, root, home)
-        assert out.startswith("WARN:1 untracked file(s)"), out
+        assert out.startswith("UNTRACKED:1 untracked file(s)"), out
         assert "lane/derived/out.csv" in out
 
 

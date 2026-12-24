@@ -960,7 +960,7 @@ def gate_modal_script_audit(raw_payload: str) -> GateResult:
 # --- 20. pretool-ast-precommit.sh (BLOCKER, if=Bash(git commit*)) ----------
 
 
-# --- 21. pretool-commit-check.sh (BLOCKER+ADVISORY, if=Bash(git commit*)) --
+# --- 21. pretool-commit-check.sh (BLOCKER+ADVISORY, if=Bash(git*)) --
 
 
 def gate_commit_check(raw_payload: str) -> GateResult:
@@ -968,8 +968,14 @@ def gate_commit_check(raw_payload: str) -> GateResult:
         cmd = (json.loads(raw_payload).get("tool_input") or {}).get("command", "") or ""
     except Exception:
         cmd = ""
+    if "commit" not in cmd:
+        return GateResult(0, "", "")
     try:
         mod = _load_module(HOOKS_DIR / "commit-check-parse.py", "commit_check_parse")
+        if not _if_matches("Bash(git commit*)", cmd):
+            # `git -C dir commit`: only the untracked check applies, never the message blocks.
+            files = mod.untracked_under_pathspecs(cmd, _envelope_dir(raw_payload) or os.getcwd())
+            return GateResult(0, "", _advisory(mod.untracked_message(files)) if files else "")
         result = _run_entry(mod.main, raw_payload)
     except Exception:
         return GateResult(0, "", "")
@@ -981,6 +987,9 @@ def gate_commit_check(raw_payload: str) -> GateResult:
         _log_trigger("commit-check", "block", msg[:100], cmd)
         return GateResult(2, f"[commit-check]: BLOCKED: {msg}\n{msg}\n", "")
     # Advisory format/trailer warnings retired 2026-11-27 (94.5% ignored spam across 22,468 rows).
+    # The untracked-files warning is not one of them: without it new files drop out silently.
+    if text.startswith("UNTRACKED:"):
+        return GateResult(0, "", _advisory(text.splitlines()[0][len("UNTRACKED:") :]))
     return GateResult(0, "", "")
 
 
@@ -3230,7 +3239,7 @@ MANIFEST: list[dict] = [
     },
     {"name": "modal-cost-guard", "if": None, "run": gate_modal_cost_guard},
     {"name": "modal-script-audit", "if": None, "run": gate_modal_script_audit},
-    {"name": "commit-check", "if": "Bash(git commit*)", "run": gate_commit_check},
+    {"name": "commit-check", "if": "Bash(git*)", "run": gate_commit_check},
     {
         "name": "multiagent-commit-guard",
         "if": "Bash(git*)",

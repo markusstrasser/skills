@@ -4,7 +4,9 @@
 Reads hook JSON from stdin, outputs one of:
   SKIP        — not a git commit
   BLOCK:msg   — must block (Co-Authored-By)
-  WARN:msg    — advisory warnings (pipe-separated)
+  WARN:msg    — advisory warnings (pipe-separated); the dispatcher drops these
+  UNTRACKED:msg — files the commit leaves out, on a first line of its own; the
+                dispatcher forwards it
   OK          — all checks pass
 
 Correction rate logging: warnings are logged to ~/.claude/commit-check-log.jsonl
@@ -91,7 +93,10 @@ def _expand(text, env):
 
 
 def _pathspec_commit(cmd, default_cwd):
-    """(workdir, pathspecs) of a `git [-C dir] commit ... -- <paths>` in cmd, or None.
+    """(workdir, pathspecs, added) of a `git [-C dir] commit ... -- <paths>` in cmd, or None.
+
+    `added` holds the absolute paths an earlier `git add` in the same command names: they are
+    still untracked when the hook runs, but not when the commit does.
 
     Only the `--` form is read. `cd dir` segments before the commit and `-C dir` set the workdir;
     simple VAR=value assignments in the command are expanded, and a pathspec that still holds a `$`
@@ -99,6 +104,7 @@ def _pathspec_commit(cmd, default_cwd):
     """
     head = re.split(r"<<-?\s*['\"]?[A-Za-z_]+['\"]?", cmd, maxsplit=1)[0]
     env = {}
+    added = []
     for m in ASSIGNMENT.finditer(head):
         value = m.group(2)
         env[m.group(1)] = value[1:-1] if value[:1] in "\"'" else value
@@ -111,21 +117,25 @@ def _pathspec_commit(cmd, default_cwd):
         if len(toks) > 1 and toks[0] == "cd":
             workdir = os.path.join(workdir, os.path.expanduser(_expand(toks[1], env)))
             continue
-        if "git" not in toks or "commit" not in toks[toks.index("git"):]:
+        if "git" not in toks:
             continue
-        g = toks.index("git")
-        c = toks.index("commit", g)
+        c = toks.index("git") + 1
         wd = workdir
-        opts = toks[g + 1:c]
-        for i, tok in enumerate(opts[:-1]):
-            if tok == "-C":
-                wd = os.path.join(wd, os.path.expanduser(_expand(opts[i + 1], env)))
-        rest = toks[c + 1:]
+        while c < len(toks) and toks[c].startswith("-"):
+            if toks[c] == "-C" and c + 1 < len(toks):
+                wd = os.path.join(wd, os.path.expanduser(_expand(toks[c + 1], env)))
+            c += 2 if toks[c] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+        sub, rest = toks[c] if c < len(toks) else "", toks[c + 1:]
+        if sub == "add":
+            added += [os.path.normpath(os.path.join(wd, _expand(t, env)))
+                      for t in rest if not t.startswith("-")]
+        if sub != "commit":
+            continue
         if "--" not in rest:
             return None
         specs = [_expand(t, env) for t in rest[rest.index("--") + 1:]]
         specs = [s for s in specs if s and "$" not in s]
-        return (wd, specs) if specs else None
+        return (wd, specs, added) if specs else None
     return None
 
 
@@ -140,7 +150,7 @@ def untracked_under_pathspecs(cmd, default_cwd):
     spec = _pathspec_commit(cmd, default_cwd)
     if not spec:
         return []
-    workdir, specs = spec
+    workdir, specs, added = spec
     try:
         r = subprocess.run(
             ["git", "-C", workdir, "ls-files", "--others", "--exclude-standard", "-z", "--", *specs],
@@ -150,7 +160,12 @@ def untracked_under_pathspecs(cmd, default_cwd):
         return []
     if r.returncode != 0:
         return []
-    return [f for f in r.stdout.split("\0") if f]
+    left_out = []
+    for name in filter(None, r.stdout.split("\0")):
+        path = os.path.normpath(os.path.join(workdir, name))
+        if not any(path == a or path.startswith(a + os.sep) for a in added):
+            left_out.append(name)
+    return left_out
 
 
 def untracked_message(files):
@@ -192,7 +207,7 @@ def main():
     # Message checks read "git commit" only; `git -C dir commit` gets the untracked check alone,
     # since the wrapper's staged-file checks run in the hook's cwd, not in dir.
     if "git commit" not in cmd:
-        print("WARN:" + untracked_message(untracked) if untracked else "SKIP")
+        print("UNTRACKED:" + untracked_message(untracked) if untracked else "SKIP")
         return
 
     # Blocking: Co-Authored-By: Claude
@@ -224,11 +239,14 @@ def main():
         if m_match:
             msg = m_match.group(1)
 
+    if untracked:
+        print("UNTRACKED:" + untracked_message(untracked))
     if not msg.strip():
-        print("WARN:" + untracked_message(untracked) if untracked else "SKIP")
+        if not untracked:
+            print("SKIP")
         return
 
-    warnings = [untracked_message(untracked)] if untracked else []
+    warnings = []
     suggestions = []
     lines = msg.strip().split("\n")
     subject = lines[0].strip()
@@ -308,8 +326,9 @@ def main():
             pass
 
     # --- Log for correction rate measurement ---
-    if warnings or suggestions:
-        log_check(subject, warnings, suggestions)
+    logged = ([untracked_message(untracked)] if untracked else []) + warnings
+    if logged or suggestions:
+        log_check(subject, logged, suggestions)
 
     # --- Output ---
     all_msgs = warnings + [f"Suggest: {s}" for s in suggestions]

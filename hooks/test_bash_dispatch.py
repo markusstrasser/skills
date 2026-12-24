@@ -2724,3 +2724,48 @@ def test_nothing_is_saved_when_nothing_here_is_discarded(two_dirty_repos, comman
     sb = two_dirty_repos
     assert "SNAPSHOT" not in _context(sb, command).upper()
     assert _snapshots(sb["session"]) == []
+# ---------------------------------------------------------------------------
+# Untracked files a pathspec commit leaves out (commit-check)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def lane_repo(two_dirty_repos):
+    lane = os.path.join(two_dirty_repos["target"], "lane")
+    os.mkdir(lane)
+    for name in ("kept.md", "new.md"):
+        with open(os.path.join(lane, name), "w") as f:
+            f.write(name)
+    subprocess.run(
+        ["git", "-C", two_dirty_repos["target"], "add", "lane/kept.md"], check=True
+    )
+    return two_dirty_repos
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd '{t}' && git commit -m '[x] Add the lane' -- lane",
+        "git -C '{t}' commit -m '[x] Add the lane' -- lane",
+        "git -C '{t}' commit -m 'no scope, no body' -- lane",
+    ],
+)
+def test_untracked_warning_reaches_the_model_alone(lane_repo, command):
+    text = _context(lane_repo, command.format(t=lane_repo["target"]))
+    assert text.startswith("1 untracked file(s)") and "lane/new.md" in text
+    assert "scope" not in text and "NOBODY" not in text and "Suggest" not in text
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -C '{t}' commit -m 'no scope, no body' -- a.txt",
+        "cd '{t}' && git commit -m 'no scope, no body' -- a.txt",
+        "cd '{t}' && git add lane/new.md && git commit -m 'x' -- lane",
+        "git -C '{t}' add lane && git -C '{t}' commit -m 'x' -- lane",
+        "git -C '{t}' log --grep commit -- lane",
+        "git -C '{t}' log --grep 'git commit Co-Authored-By: Claude'",
+    ],
+)
+def test_commit_check_stays_silent_otherwise(lane_repo, command):
+    assert _context(lane_repo, command.format(t=lane_repo["target"])) == ""
