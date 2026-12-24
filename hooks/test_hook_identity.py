@@ -9,6 +9,7 @@ fired; "once per session" reminders were once per reboot.
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -103,3 +104,16 @@ def test_no_wired_hook_reads_the_variables_claude_code_never_sets():
                    for line in text.splitlines()):
                 offenders.append(f"{path.name}: {token}")
     assert offenders == [], offenders
+
+
+def test_verifier_headers_name_files_that_exist():
+    # Ten headers still named paths from an old layout, so a reader was sent to a missing test.
+    root = HOOKS_DIR.parent
+    missing = []
+    for source in sorted([*HOOKS_DIR.glob("*.py"), *HOOKS_DIR.glob("*.sh")]):
+        for header in re.findall(r"^# verifier:(.*)", source.read_text(), re.MULTILINE):
+            for path in re.findall(r"[\w./-]+\.(?:py|sh)\b", header):
+                local = path.removeprefix("skills/")
+                if not (root / local).is_file() and not ("/" not in local and (HOOKS_DIR / local).is_file()):
+                    missing.append(f"{source.name}: {path}")
+    assert not missing

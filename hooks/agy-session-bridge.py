@@ -19,7 +19,6 @@ Fail-open by design: emits `{}` and exits 0 on any internal error.
 """
 # Gov-ID: hook:agy-session-bridge
 # goal: bridge Claude project CLAUDE.md, checkpoints, plans, and active-agents into agy SessionStart
-# verifier: scripts/test_agy_session_bridge.py
 # blast_radius: shared
 from __future__ import annotations
 

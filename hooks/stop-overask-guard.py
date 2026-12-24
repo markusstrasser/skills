@@ -28,7 +28,7 @@ and also tolerates raw `agy` camelCase payloads (`continuationActive`, `terminat
 """
 # Gov-ID: hook:stop-overask-guard
 # goal: stop agents from pausing or deferring on cheap, reversible, already-authorized actions with zero noise
-# verifier: scripts/hooks/test_stop_overask_guard.py
+# verifier: hooks/test_stop_overask_guard.py
 # blast_radius: shared
 from __future__ import annotations
 

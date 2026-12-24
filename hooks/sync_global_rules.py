@@ -27,7 +27,7 @@ Usage:
 """
 # Gov-ID: tool:sync_global_rules
 # goal: keep global rules single-sourced across Claude Code, agy, and Codex with zero drift
-# verifier: scripts/tests/test_sync_global_rules.py
+# verifier: hooks/test_sync_global_rules.py
 # blast_radius: shared
 from __future__ import annotations
 

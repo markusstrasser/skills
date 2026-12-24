@@ -33,7 +33,7 @@ Fail-open by design: any internal shim failure emits a safe allow / `{}` and exi
 """
 # Gov-ID: hook:agy_hook_shim
 # goal: share Claude/Codex hooks in Antigravity (agy) without duplicating scripts
-# verifier: scripts/test_agy_hook_shim.py
+# verifier: hooks/test_agy_hook_shim.py
 # blast_radius: shared
 from __future__ import annotations
 

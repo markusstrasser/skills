@@ -35,7 +35,7 @@ and Antigravity (`--dialect agy`) enforce both gates with zero extra process spa
 """
 # Gov-ID: lib:ml-diag-gate
 # goal: gate live paid ML launches on sha256-verified ml-diag-receipt/2 + required canonical tools and warn on scratch bypasses of stale canonical tools
-# verifier: scripts/hooks/test_pretool_circuit_breaker.py
+# verifier: hooks/test_pretool_circuit_breaker.py
 # blast_radius: shared
 from __future__ import annotations
 
