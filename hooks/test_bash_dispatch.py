@@ -2048,10 +2048,15 @@ def test_git_readonly_fastpaths_skip_subprocesses(git_sandbox, monkeypatch):
     raw = json.dumps(
         {"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": git_sandbox["cwd"]}
     )
-    bd.gate_git_stale_lock(raw)
-    bd.gate_multiagent_commit_guard(raw)
-    bd.gate_destructive_git_ref(raw)
-    assert called == []
+    for command in ("git status", "git log --grep restore", "git diff -- restore.py",
+                    "git restore --staged a.py"):
+        raw = json.dumps(
+            {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": git_sandbox["cwd"]}
+        )
+        bd.gate_git_stale_lock(raw)
+        bd.gate_multiagent_commit_guard(raw)
+        bd.gate_destructive_git_ref(raw)
+        assert called == [], command
 
     # Positive controls: a real lock triggers stale-lock; commit triggers multiagent;
     # reset triggers destructive-git-ref.
@@ -2691,6 +2696,8 @@ def _context(sb, command):
     "cd '{t}' && git reset -q --hard",
     "cd '{t}' && git restore a.txt",
     "git -C '{t}' checkout -- a.txt",
+    "git -C '{t}' checkout HEAD -- a.txt",
+    "git -C '{t}' checkout --detach --force",
     "bash -c 'cd \"{t}\" && git reset --hard HEAD'",
     "cd '{t}' && bash -euo pipefail -c 'git checkout -- a.txt'",
 ])
@@ -2721,6 +2728,8 @@ def test_unresolved_target_is_not_reported_as_saved(two_dirty_repos):
     "git reset HEAD a.txt",
     "git checkout -b topic",
     "git log --grep 'cd x && git reset --hard'",
+    "git checkout --detach",
+    'git -C "$UNSET_DIR" checkout --detach',
     "cd /nonexistent-dir && git reset --hard",
 ])
 def test_nothing_is_saved_when_nothing_here_is_discarded(two_dirty_repos, command):

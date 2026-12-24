@@ -1127,6 +1127,7 @@ def make_subprocess_gate(path: str, *, cwd_from_envelope: bool = False, timeout:
 _GIT_WORD_RE = re.compile(r"\bgit\b")
 _GIT_COMMIT_ADD_RE = re.compile(r"\b(?:commit|add)\b")
 _GIT_DESTRUCTIVE_RE = re.compile(r"\b(?:reset|checkout|revert|restore)\b")
+_GIT_UNSTABLE_REF_RE = re.compile(r"\b(?:reset|checkout|revert)\b")  # the script's HEAD advisory
 _GIT_DISCARD_RE = re.compile(r"\b(?:checkout|restore)\b")
 _GIT_DASH_C_RE = re.compile(r"\bgit\s+-C\s+([^\s;|&]+)")
 _run_git_stale_lock = make_subprocess_gate(
@@ -1309,12 +1310,16 @@ def gate_multiagent_commit_guard(raw_payload: str) -> GateResult:
     return _run_multiagent_commit_guard(raw_payload)
 
 
+# A checkout without one of these only moves HEAD, and git refuses it when it would overwrite changes.
+_CHECKOUT_DISCARD_RE = re.compile(r"--|-f|--force|--ours|--theirs|--pathspec-from-file(?:=.*)?")
+
+
 def _needs_snapshot(call) -> bool:
     if call.sub == "reset":
         words = call.args[: call.args.index("--")] if "--" in call.args else call.args
         return "--hard" in words
-    if call.sub == "checkout":  # `--`, and the --force/--ours/--theirs spellings
-        return bool(call.args) and (call.args[0] or "").startswith("--")
+    if call.sub == "checkout":
+        return any(_CHECKOUT_DISCARD_RE.fullmatch(word or "") for word in call.args)
     return _is_worktree_discard(call)
 
 
@@ -1336,8 +1341,10 @@ def gate_destructive_git_ref(raw_payload: str) -> GateResult:
                 dirs.append(call.target_dir)
     except Exception:
         return _run_destructive_git_ref(raw_payload)  # unreadable: the script judges line 1
-    if not dirs and not unresolved and not _if_matches("Bash(git*)", cmd):
-        return GateResult(0, "", "")
+    if not dirs and not unresolved and not (
+        _GIT_UNSTABLE_REF_RE.search(cmd) and _if_matches("Bash(git*)", cmd)
+    ):
+        return GateResult(0, "", "")  # e.g. `git log --grep restore`: no subprocess
     payload = json.loads(raw_payload)
     payload["snapshot"] = {"dirs": dirs, "unresolved": unresolved}
     return _run_destructive_git_ref(json.dumps(payload))
